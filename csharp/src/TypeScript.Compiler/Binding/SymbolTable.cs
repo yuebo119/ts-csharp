@@ -147,8 +147,17 @@ internal sealed class SymbolTable : IReadOnlyDictionary<Utf8String, Symbol>, ICo
                 yield return value;
     }
 
-    public IEnumerator<KeyValuePair<Utf8String, Symbol>> GetEnumerator() => entries is Dictionary<Utf8String, Symbol> table
-        ? table.GetEnumerator() : ReadSmall().GetEnumerator();
+    // Pattern-based struct enumerator: foreach over a SymbolTable-typed value pays no boxing and
+    // no iterator allocation (the previous interface path boxed Dictionary.Enumerator or ran a
+    // compiler iterator for the small group on every member walk). Async loops hold it across
+    // awaits, so it must stay a plain struct rather than a ref struct.
+    public Enumerator GetEnumerator() => new(this);
+
+    IEnumerator<KeyValuePair<Utf8String, Symbol>> IEnumerable<KeyValuePair<Utf8String, Symbol>>.GetEnumerator() =>
+        entries is Dictionary<Utf8String, Symbol> table ? table.GetEnumerator() : ReadSmall().GetEnumerator();
+
+    IEnumerator IEnumerable.GetEnumerator() =>
+        ((IEnumerable<KeyValuePair<Utf8String, Symbol>>)this).GetEnumerator();
 
     private IEnumerable<KeyValuePair<Utf8String, Symbol>> ReadSmall()
     {
@@ -157,7 +166,39 @@ internal sealed class SymbolTable : IReadOnlyDictionary<Utf8String, Symbol>, ICo
                 yield return new(group[i].Key, group[i].Value!);
     }
 
-    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    public struct Enumerator
+    {
+        private readonly Entry[]? group;
+        private readonly int count;
+        private Dictionary<Utf8String, Symbol>.Enumerator dictionary;
+        private readonly bool isDictionary;
+        private int index;
+
+        internal Enumerator(SymbolTable table)
+        {
+            if (table.entries is Dictionary<Utf8String, Symbol> current)
+            {
+                group = null;
+                count = 0;
+                dictionary = current.GetEnumerator();
+                isDictionary = true;
+            }
+            else
+            {
+                group = (Entry[]?)table.entries;
+                count = table.count;
+                dictionary = default;
+                isDictionary = false;
+            }
+            index = -1;
+        }
+
+        public bool MoveNext() => isDictionary ? dictionary.MoveNext() : ++index < count;
+
+        public readonly KeyValuePair<Utf8String, Symbol> Current => isDictionary
+            ? dictionary.Current
+            : new(group![index].Key, group[index].Value!);
+    }
 
     bool ICollection<KeyValuePair<Utf8String, Symbol>>.IsReadOnly => true;
     void ICollection<KeyValuePair<Utf8String, Symbol>>.Add(KeyValuePair<Utf8String, Symbol> item) => throw new NotSupportedException();

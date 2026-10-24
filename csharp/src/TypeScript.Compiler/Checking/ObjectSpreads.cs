@@ -153,14 +153,24 @@ internal sealed class ObjectSpreads(TypeContext context, CheckerLinks links, Typ
     {
         var result = context.NewObjectType(ObjectFlags.Anonymous | ObjectFlags.MembersResolved | flags, symbol);
         result.Members = members;
-        var named = new List<Symbol>(members.Count);
+        // Two exact passes instead of a List plus ToArray: NamedAsync is a deterministic flag
+        // filter (alias resolution is cached), so counting first buys an exact-size array. The
+        // enumerator is the table's struct form, so neither pass allocates.
+        int namedCount = 0;
         foreach (var (name, member) in members)
             if (await structuredMembers.NamedAsync(name, member, cancellation).ConfigureAwait(false))
-                named.Add(member);
+                namedCount++;
+        var named = new Symbol[namedCount];
+        int filled = 0;
+        foreach (var (name, member) in members)
+            if (await structuredMembers.NamedAsync(name, member, cancellation).ConfigureAwait(false))
+                named[filled++] = member;
+        if (filled != named.Length)
+            Array.Resize(ref named, filled);
         // TypeOrder is a total order (unique symbol ids break every tie), so the in-place sort
         // matches the previously used stable Order() while skipping its iterator machinery.
-        named.Sort(algebra.Order);
-        result.Properties = named.ToArray();
+        Array.Sort(named, algebra.Order);
+        result.Properties = named;
         result.CallSignatures = result.ConstructSignatures = [];
         result.IndexInfos = indexes;
         return result;
