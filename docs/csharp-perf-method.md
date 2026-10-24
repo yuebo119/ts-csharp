@@ -88,6 +88,15 @@
 - 需要纯编译墙钟时：用外部计时（不含该旗标运行），或按本条减掉约 350ms 的统计开销后标注为估算。
 
 
+### 7.1c 相位 `Alloc * (summed)` 在并行相位不可用（r59 实测，2026-10-24）
+
+`--extendedDiagnostics` 的相位分配桶（`Alloc parse/bind/check/emit (summed)`）来自相位作用域的 **进程级** `GC.GetTotalAllocatedBytes()` 差分（`CompilationCapture.cs` 的作用域构造）。parse+bind、check 等并行相位里多个作用域重叠打开时，同一段进程分配被每个打开的作用域各记一次，**读数虚增且倍率不定**。
+
+- r23 已记录 check 相位的「多 checker 分配 ×3.3」假象；r59 在 parse+bind 上复测同病并量化：512 个单行文件夹具 `Alloc bind (summed)` 读 **34.97MB（≈66KB/文件）**，而临时探针（`TSHARP_BIND_PROBE`，量后回退）在 `BindAsync` 内三检查点实测真实分配仅 **3.2KB/文件**（ctor 912B + visit 2280B），lib.es5.d.ts 绑定 520KB 每进程一次。**虚增 ~16×**。
+- 使用纪律：并行相位（parse/bind/check/emit）的相位分配数字**禁止**用于跨实现对比或立项论证；只可用于同二进制同相位的历史对照（同偏置）。跨相位/跨实现的分配结论只能用进程级 `CLR allocated bytes`（无重叠问题）或临时作用域内探针（r40/r41/r59 模式，量后回退）。
+- 修复（改 per-thread 计数）不可行：相位作用域跨 await 线程跳跃（`ParseStack` 的 ForceYielding 路径），per-thread 差分会漏计，两害相权维持进程级 + 本条纪律。
+
+
 ## 8. 一次标准测量的命令模板
 
 ```powershell
