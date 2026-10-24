@@ -593,6 +593,11 @@ public sealed partial class ConfigParser(IFileSystem fileSystem, Utf8String curr
         Utf8StringComparer comparer = fileSystem.CaseSensitive ? Utf8StringComparer.Ordinal : Utf8StringComparer.OrdinalIgnoreCase;
         var literals = new HashSet<Utf8String>(literalFiles, comparer);
         var wildcards = new List<Utf8String>();
+        // 有序集合的索引面：wildcardSet 顶替 List.Contains 的线性扫（O(n²) → O(1)），
+        // wildcardStems 只作 RemoveAll 的 O(1) 早退门：受害者 p 必然等于 stem+e（组内更低优先级扩展名），
+        // 此时 p 自己的 stem 与当前 stem 在 comparer 下相同，所以 stem 未登记过就不可能有受害者。
+        var wildcardSet = new Dictionary<Utf8String, int>(comparer);
+        var wildcardStems = new HashSet<Utf8String>(comparer);
         var jsonFiles = new List<Utf8String>();
         bool allowJs = options.AllowJs ?? options.CheckJs ?? false;
         bool resolveJson = options.ResolveJsonModule ?? options.EmitModuleResolutionKind == ModuleResolutionKind.Bundler
@@ -613,7 +618,7 @@ public sealed partial class ConfigParser(IFileSystem fileSystem, Utf8String curr
         Utf8String[][] groups = [[Utf8Literals.Ts, Utf8Literals.Tsx, Utf8Literals.DTs, Utf8Literals.Js, Utf8Literals.Jsx], [Utf8Literals.Cts, Utf8Literals.DCts, Utf8Literals.Cjs], [Utf8Literals.Mts, Utf8Literals.DMts, Utf8Literals.Mjs]];
         foreach (Utf8String file in candidates)
         {
-            if (literals.Contains(file) || wildcards.Contains(file, comparer))
+            if (literals.Contains(file) || wildcardSet.ContainsKey(file))
                 continue;
             if (file.EndsWith(".json"u8, StringComparison.Ordinal))
             {
@@ -622,18 +627,42 @@ public sealed partial class ConfigParser(IFileSystem fileSystem, Utf8String curr
                 continue;
             }
             Utf8String[]? group = groups.FirstOrDefault(g => g.Any(e => file.EndsWith(e, StringComparison.Ordinal)));
+            int rank = -1;
             if (group is not null)
             {
                 Utf8String extension = group.OrderByDescending(e => e.Length).First(e => file.EndsWith(e, StringComparison.Ordinal));
                 Utf8String stem = file[..^extension.Length];
-                int rank = Array.IndexOf(group, extension);
-                if (group.Take(rank).Any(
-                    e => !(e == Utf8Literals.DTs && (extension == ".js"u8 || extension == ".jsx"u8))
-                        && (literals.Contains(stem + e) || wildcards.Contains(stem + e, comparer))))
+                rank = Array.IndexOf(group, extension);
+                bool suppressed = false;
+                for (int index = 0; index < rank && !suppressed; index++)
+                {
+                    Utf8String e = group[index];
+                    if (!(e == Utf8Literals.DTs && (extension == ".js"u8 || extension == ".jsx"u8))
+                        && (literals.Contains(stem + e) || wildcardSet.ContainsKey(stem + e)))
+                        suppressed = true;
+                }
+                if (suppressed)
                     continue;
-                wildcards.RemoveAll(p => group.Skip(rank + 1).Any(e => comparer.Equals(p, stem + e)));
+                if (wildcardStems.Contains(stem))
+                {
+                    for (int index = wildcards.Count - 1; index >= 0; index--)
+                    {
+                        Utf8String p = wildcards[index];
+                        for (int lower = rank + 1; lower < group.Length; lower++)
+                        {
+                            if (comparer.Equals(p, stem + group[lower]))
+                            {
+                                wildcardSet.Remove(p);
+                                wildcards.RemoveAt(index);
+                                break;
+                            }
+                        }
+                    }
+                }
+                wildcardStems.Add(stem);
             }
             wildcards.Add(file);
+            wildcardSet[file] = rank;
         }
         return literals.Concat(wildcards).Concat(jsonFiles).ToArray();
     }
