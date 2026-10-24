@@ -50,6 +50,10 @@
 | 展开路径尾部定长元数手写倒扫（替 Reverse().TakeWhile().Count() 双迭代器） | `ExpressionContexts.ElementAsync` | r35 |
 | emit 按属主派发（每属主一 task，不再经共享队列阻塞在属主闸门） | `IncrementalProgram.EmitCoreAsync` | r54（相位级 30 对；`TSHARP_EMIT_ORDER=queue` 可回旧队列） |
 | `phase:emitTotal` 相位作用域（emit 侧墙钟可见；此前只有逐文件求和的 `Emit time`） | `IncrementalProgram.EmitCoreAsync` | r54 |
+| r58 批次（`docs/csharp-perf-report-r58.md`，config 相位三因子；AB2 配对：tiny-files −18.0%、tiny-files-noemit −30.2%、host-paths −27.2%，4 负载 CI 排除 1.0，受影响 9 项 geomean 0.882） | | |
+| `FilePattern.Matches` 零分配重写（span 组件枚举 + 双缓冲 NFA，消逐组件 bool 数组与全路径重切分） | `Hosts/FilePattern.cs` | r58（92e21e2） |
+| SelectFiles 后处理 O(n²)→O(n)（wildcardSet 有序索引 + wildcardStems 早退门，消 `List.Contains` 线性扫与 `RemoveAll` 谓词内 `stem+e` 每元素分配） | `Configuration/ConfigParser.cs` | r58（da6d4e1） |
+| ReadDirectory 链接感知 visited（仅符号链接/junction 做 RealPath；`SymbolicLinks` 未回填的实现退回旧行为，根目录保持 RealPath） | `Hosts/FileMatcher.cs` | r58（d97d935） |
 
 ## 全量重读轮（2026-10-14/15，独立会话；原始证据 `docs/csharp-perf-report-fresh-2026-10-14.md`；锚点：入库量具 `csharp/tools/perf-{fixtures,verify,measure}.mjs` 与 8 个提交 f14ff4b…e264e59）
 
@@ -108,7 +112,7 @@ skipLibCheck 口径校准（2026-10-15 补，比较本报告数字前须对齐�
 | Kind 跳转表分派（类型模式链改造） | 实测上限 0.02~0.3% 检查墙钟（微基准差价 +0.46~2.73 ns/节点） | r30 §0 P1 |
 | Utf8String 构造期缓存哈希 | 实测上限 0.3~0.5%（省 ~6ns/查找 × 40~60 万次），且有净负风险 | r30 §0 P3 |
 | 诊断 params span（专项） | 目标市场不成立：host-paths 是启动地板负载（196/203 ms 为进程启动）；降级为触碰诊断文件时的顺手卫生项 | r30 §0 P2 |
-| host-paths 诊断归因 | 负载形态为启动地板；x1.87 是 .NET AOT 运行时初始化对 Go 二进制初始化的 substrate 差距，本仓不可修 | r30 §0 |
+| host-paths 诊断归因 | 负载形态为启动地板；x1.87 是 .NET AOT 运行时初始化对 Go 二进制初始化的 substrate 差距，本仓不可修。**r58 更正：host-paths 墙钟差的主项是 config 相位（glob×深度 ~33ms，同机 tsc7-cs 达 Go 平价），已由 r58 三因子修复（AB2 −27.2%，CI [0.698,0.734]）；substrate/启动残差 ~10ms 与 --version 差同阶，与 r54 §5 的环境性结论一致。诊断 params span 部分的否决维持** | r30 §0 + r58 |
 | recStamp 25.3 MB / resolveMembers 78 MB 回收 | 内部是保留结构本体（成员表/类型对象），非临时容器 | r27 §1 |
 | watch/LSP 长驻形态深审计 | r28 F1 已让每次触发复用池；深审计超出 CLI 战役范围（记录，非永久否决） | r30 §2 |
 | sourceMap 形态 Track 片段级 span 分类 | 仅 sourceMap 编译付费；该形态成为目标负载再议 | r30 §2 |
@@ -145,6 +149,8 @@ skipLibCheck 口径校准（2026-10-15 补，比较本报告数字前须对齐�
 | 「checker 并行效率不足」三候选：(a) 每 checker 固定构造成本 / (b) 内存带宽或 GC 饱和 / (c) 并行区串行尾巴 | **三条同批全部证伪**（r37 P0，`docs/csharp-perf-plan-r37.md` §3/§4）：(a) checkConstruct 墙钟 ≤55 ms、constructEach 8 checker 求和 0.154 s；(b) 进程分配 c8/c1 仅 +26%（76→96 MB）、GC 暂停 0.06→0.14 s，而 check 线程时间 ×3.4~4.7，且并行效率已 6.6~6.9×；(c) diagnosticsTotal−checkPool = 20~50 ms、globalDiag/fileDiag/affected ≈ 0。**真因是 (d) 每 checker 重复派生（check ×3.39~4.73、emit ×2.73~3.37，parse/bind ×1.0）+ (e) 单文件关键路径** | 翻案前提：先做 §5 L1「共享只读派生缓存」原型；若 L1 落地后净收益仍 <1.3× 再议并行度本身 | r37 §3/§4 |
 
 ## 待勘区（未否决、未做完，勿重复立项评估）
+
+**r58 config 相位轮（2026-10-24，`docs/csharp-perf-report-r58.md`，已发布，3 commits 92e21e2/da6d4e1/d97d935）**：外部同机横评（hozuki/tsc7-cs，23 负载配对，批 AB1-cross）暴露 config 相位差距（tsc7-cs 1~3ms vs 本仓 34~53ms），微探针钉开三因子并全部实施。门禁：0/0、8 夹具 BYTECHECK-OK（r58-base 逐字节）、safety 95/96 ⊆ 基线、ARCHITECTURE-OK；S3 双回退确认（b：tiny Parse 12.0→94.1ms；c：深树 ReadDirectory 3.7→43.0ms）。AB2 全量 23 负载配对（vs 修改前 AOT，控制组 0.982）：tiny-files 0.820 [0.787,0.923]、host-paths 0.728 [0.698,0.734]、tiny-files-noemit 0.698 [0.659,0.728]、tiny-files-noemit-on-error 0.895 [0.784,0.974] 共 4 项 CI 排除 1.0；受影响 9 项 geomean 0.882；huge-file/checkers 族/启动族中性（符合机制预期）。对 Go 锚不重写（Go 参考二进制不在本机；tiny 族改善预计使重负载 11 项均值从 x1.384 下移，待空闲机 Go 批次重锚）。横评工具沉淀：`built/perf-cross/`（AB1/AB2 批次、manifests、probe/ 四支脚本 decomp/phase/inc/ConfigProbe）。
 
 **r37 移交四件（2026-10-15，`docs/csharp-perf-plan-r37.md`）**：①**L1 checker 去重（首位）**——每 checker 重复派生共享结构（全局/lib 作用域 + 惰性类型解析）：官方口径 medium check 线程时间 c1→c8 = 0.52→1.76 s（×3.39）、`partitionSum/checkPool` 并行效率已达 6.6~6.9× 但净收益仅 1.96×；`tiny512`（512 个互不导入文件）同样 ×5.7，证明重复来自每 checker 的全局/lib 解析而非跨文件导入。候选路径：以共享 `Symbol`/`SyntaxNode` 为键的读穿共享只读缓存（原 checkpoint P2-11 的通用化）。预期两口径 Total −13~17%。②**L2 emit 去重（新晋）**——`Emit time (summed)` c1→c8 = 0.44→1.21 s（×2.73），占 c8 Total ~28%；假设是 emit 借池 checker 与「该文件当初的 checker」不亲和、缓存冷而重复派生。**emit 侧当前零探针，先补探针后动工。** ③**L3 单文件关键路径（口径相关）**——夹具默认口径（检查声明文件）下 `lib.dom.d.ts`（110,506 节点，权重 10× 次大文件，`limit=maxWeight` 使其独占一个 checker）检查耗时 = 整个 check 墙钟（medium 1.50 / dtsheavy 1.60 / tiny512 1.42 s）；`huge` 的 `big.ts` 固定 2.87 s。r35 W1–W3 在此获得明确靶点与度量；**单文件内并行切分只留评估、不动工**。④**L4 默认 lib 层固定成本**——Config 0.13 + Program 0.21~0.48 s/进程，对小负载是单进程最大固定项；预解析+预绑定 lib 只读产物。
 **口径纪律（r37 新增，必须遵守）**：官方 harness workload 生成器写死 `skipLibCheck: true, lib: ["es5"]`（`csharp/tools/performance-cli.mjs:50`），本仓 perf 夹具默认不设（`csharp/tools/perf-fixtures.mjs`）——(e) 只在后者可见，(d) 两口径都在。**任何 checker 相位数字必须带口径**，否则不可比。
