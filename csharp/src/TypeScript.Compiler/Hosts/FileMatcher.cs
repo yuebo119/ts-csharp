@@ -18,14 +18,18 @@ public static class FileMatcher
             if (!roots.Any(root => CompilerPath.Contains(root, candidate, fileSystem.CaseSensitive)))
                 roots.Add(candidate);
         var results = Enumerable.Range(0, Math.Max(1, includePatterns.Length)).Select(_ => new List<Utf8String>()).ToArray();
-        var pending = new Stack<(Utf8String Path, int Depth)>();
+        var pending = new Stack<(Utf8String Path, int Depth, bool Link)>();
         foreach (Utf8String root in roots.AsEnumerable().Reverse())
-            pending.Push((root, depth));
+            pending.Push((root, depth, true));
         var visited = new HashSet<Utf8String>(fileSystem.CaseSensitive ? Utf8StringComparer.Ordinal : Utf8StringComparer.OrdinalIgnoreCase);
         while (pending.TryPop(out var item))
         {
             cancellation.ThrowIfCancellationRequested();
-            if (!visited.Add(fileSystem.RealPath(item.Path)))
+            // visited 承担去重与链接环检测，只有符号链接/junction 需要 RealPath 归一；
+            // 普通目录的名字来自父目录枚举、拼写与磁盘一致，直接登记。根目录按链接处理
+            // （用户拼写可能是链接或大小写变体）。不回填 SymbolicLinks 的实现按未知处理，
+            // 对全部子目录退回 RealPath 的旧行为。
+            if (!visited.Add(item.Link ? fileSystem.RealPath(item.Path) : item.Path))
                 continue;
             DirectoryEntries entries = fileSystem.GetAccessibleEntries(item.Path);
             foreach (Utf8String file in entries.Files)
@@ -49,7 +53,7 @@ public static class FileMatcher
                 Utf8String path = CompilerPath.Combine(item.Path, child);
                 if (!excludePatterns.Any(p => p.Matches(path, true))
                     && (includePatterns.Length == 0 || includePatterns.Any(p => p.Matches(path, true))))
-                    pending.Push((path, item.Depth > 1 ? item.Depth - 1 : -1));
+                    pending.Push((path, item.Depth > 1 ? item.Depth - 1 : -1, entries.SymbolicLinks?.Contains(child) ?? true));
             }
         }
         return results.SelectMany(r => r).ToArray();
