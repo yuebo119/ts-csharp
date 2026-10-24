@@ -118,6 +118,27 @@ internal sealed class ExpressionContexts(TypeContext context, TypeAlgebra algebr
         }
     }
 
+    // Non-delegate form of CachedAsync: the caller's own method body plays the action role between
+    // the frame's push and its disposal, so hot callers (object literals) avoid the per-call
+    // closure display class and delegate. Reentrancy keeps the same LIFO list discipline.
+    internal async ValueTask<CachedFrame> EnterCachedAsync(SyntaxNode node, CancellationToken cancellation = default)
+    {
+        var type = await GetAsync(node, cancellation: cancellation).ConfigureAwait(false);
+        contexts.Add((node, type, true));
+        return new(this);
+    }
+
+    internal readonly struct CachedFrame : IAsyncDisposable
+    {
+        private readonly ExpressionContexts owner;
+        internal CachedFrame(ExpressionContexts owner) => this.owner = owner;
+        public ValueTask DisposeAsync()
+        {
+            owner.contexts.RemoveAt(owner.contexts.Count - 1);
+            return ValueTask.CompletedTask;
+        }
+    }
+
     internal InferenceContext? InferenceFor(SyntaxNode node)
     {
         for (int i = inferences.Count - 1; i >= 0; i--)

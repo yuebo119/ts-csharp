@@ -43,6 +43,11 @@ internal sealed class ObjectLiterals(TypeContext context, CheckerLinks links, Ch
 {
     private readonly Dictionary<Type, Type> regular = [];
     private readonly Dictionary<SyntaxNode, Utf8String?> effectiveNames = [];
+    // Scratch for GrammarAsync's duplicate detection, rented LIFO: nested literal checks (computed-name
+    // expressions re-enter the checker) each rent their own dictionary, and a throw simply skips the
+    // return, so the pool self-heals by allocating a fresh one on the next call.
+    private readonly Stack<Dictionary<Utf8String, int>> seenScratch = [];
+
 
     internal async ValueTask<Type> CheckAsync(
         ObjectLiteralExpressionNode node,
@@ -71,183 +76,108 @@ internal sealed class ObjectLiterals(TypeContext context, CheckerLinks links, Ch
                 cancellation).ConfigureAwait(false);        host.DeferExpression(node);
         bool destructuring = ReferenceSyntax.AssignmentTarget(node) is not null;
         await GrammarAsync(node, destructuring, cancellation).ConfigureAwait(false);
-        return await contexts.CachedAsync(node, async () =>
+        // The frame is CachedAsync's non-delegate form: this method's own continuation plays the
+        // action role, so no closure display class or delegate is created per literal.
+        await using var frame = await contexts.EnterCachedAsync(node, cancellation).ConfigureAwait(false);
+        return await CreateLiteralAsync(node, symbol, destructuring, mode, cancellation).ConfigureAwait(false);
+    }
+
+    private async ValueTask<Type> CreateLiteralAsync(
+        ObjectLiteralExpressionNode node,
+        Symbol? symbol,
+        bool destructuring,
+        CheckMode mode,
+        CancellationToken cancellation)
+    {
+        // `all` answers spread-override questions and `ordered` feeds index signatures or the
+        // spread path; a literal with neither spread nor computed name never reads either one, so
+        // both stay unallocated for the common case.
+        SymbolTable? all = null;
+        // The property count is the table's exact final size unless a spread resets it.
+        var table = new SymbolTable(node.Properties!.Count);
+        bool needsOrdered = HasSpreadOrComputedName(node);
+        List<Symbol>? ordered = needsOrdered ? [] : null;
+        Type spreadType = context.EmptyObjectType;
+        var contextual = await contexts.ApparentAsync(node, cancellation: cancellation).ConfigureAwait(false);
+        bool patternContext = contextual is not null && patterns.TryGetValue(contextual, out var pattern)
+            && pattern.Kind is SyntaxKind.ObjectBindingPattern or SyntaxKind.ObjectLiteralExpression;
+        bool isConst = await contexts.ConstAsync(node, cancellation).ConfigureAwait(false);
+        var checkFlags = isConst ? CheckFlags.Readonly : 0;
+        var flags = ObjectFlags.FreshLiteral;
+        bool computedPattern = false, stringKey = false, numberKey = false, symbolKey = false;
+        int offset = 0;
+        foreach (var declaration in node.Properties!)
+            if (declaration is INamedNode { Name: ComputedPropertyNameNode computed })
+                await ComputedAsync(computed, cancellation).ConfigureAwait(false);
+        Diagnostics.CompilationCapture.ProbeMark propertyMark = Diagnostics.CompilationCapture.Mark();
+        foreach (var declaration in node.Properties)
         {
-            // `all` answers spread-override questions and `ordered` feeds index signatures or the
-            // spread path; a literal with neither spread nor computed name never reads either one, so
-            // both stay unallocated for the common case.
-            SymbolTable? all = null;
-            // The property count is the table's exact final size unless a spread resets it.
-            var table = new SymbolTable(node.Properties!.Count);
-            bool needsOrdered = HasSpreadOrComputedName(node);
-            List<Symbol>? ordered = needsOrdered ? [] : null;
-            Type spreadType = context.EmptyObjectType;
-            var contextual = await contexts.ApparentAsync(node, cancellation: cancellation).ConfigureAwait(false);
-            bool patternContext = contextual is not null && patterns.TryGetValue(contextual, out var pattern)
-                && pattern.Kind is SyntaxKind.ObjectBindingPattern or SyntaxKind.ObjectLiteralExpression;
-            bool isConst = await contexts.ConstAsync(node, cancellation).ConfigureAwait(false);
-            var checkFlags = isConst ? CheckFlags.Readonly : 0;
-            var flags = ObjectFlags.FreshLiteral;
-            bool computedPattern = false, stringKey = false, numberKey = false, symbolKey = false;
-            int offset = 0;
-            foreach (var declaration in node.Properties!)
-                if (declaration is INamedNode { Name: ComputedPropertyNameNode computed })
-                    await ComputedAsync(computed, cancellation).ConfigureAwait(false);
-            Diagnostics.CompilationCapture.ProbeMark propertyMark = Diagnostics.CompilationCapture.Mark();
-            foreach (var declaration in node.Properties)
+            cancellation.ThrowIfCancellationRequested();
+            var member = symbols.Declaration(declaration);
+            var computed = declaration is INamedNode { Name: ComputedPropertyNameNode computedName }
+                ? await ComputedAsync(computedName, cancellation).ConfigureAwait(false) : null;
+            if (declaration is PropertyAssignmentNode or ShorthandPropertyAssignmentNode or MethodDeclarationNode)
             {
-                cancellation.ThrowIfCancellationRequested();
-                var member = symbols.Declaration(declaration);
-                var computed = declaration is INamedNode { Name: ComputedPropertyNameNode computedName }
-                    ? await ComputedAsync(computedName, cancellation).ConfigureAwait(false) : null;
-                if (declaration is PropertyAssignmentNode or ShorthandPropertyAssignmentNode or MethodDeclarationNode)
+                Diagnostics.CompilationCapture.ProbeMark initMark = Diagnostics.CompilationCapture.Mark();
+                var type = declaration is MethodDeclarationNode method
+                    ? await host.ObjectMethodAsync(method, mode, cancellation).ConfigureAwait(false)
+                    : await PropertyAsync(declaration, destructuring, mode, cancellation).ConfigureAwait(false);
+                Diagnostics.CompilationCapture.Report(Diagnostics.AllocationProbes.ObjectPropertyInit, initMark);
+                Diagnostics.CompilationCapture.ProbeMark bookMark = Diagnostics.CompilationCapture.Mark();
+                flags |= type.ObjectFlags & ObjectFlags.PropagatingFlags;
+                var nameType = computed is not null && (computed.Flags & TypeFlags.StringOrNumberLiteralOrUnique) != 0
+                    ? computed
+                    : null;
+                var property = new Symbol(SymbolFlags.Property | SymbolFlags.Transient | member!.Flags,
+                    nameType is null ? member.Name : MappedMembers.PropertyName(nameType))
+                { CheckFlags = checkFlags | (nameType is not null ? CheckFlags.Late : 0) };
+                var data = links.Values.Get(property);
+                if (nameType is not null)
+                    data.NameType = nameType;
+                if (destructuring && DefaultValue(declaration))
+                    property.Flags |= SymbolFlags.Optional;
+                else if (patternContext && (contextual!.ObjectFlags & ObjectFlags.ObjectLiteralPatternWithComputedProperties) == 0)
                 {
-                    Diagnostics.CompilationCapture.ProbeMark initMark = Diagnostics.CompilationCapture.Mark();
-                    var type = declaration is MethodDeclarationNode method
-                        ? await host.ObjectMethodAsync(method, mode, cancellation).ConfigureAwait(false)
-                        : await PropertyAsync(declaration, destructuring, mode, cancellation).ConfigureAwait(false);
-                    Diagnostics.CompilationCapture.Report(Diagnostics.AllocationProbes.ObjectPropertyInit, initMark);
-                    Diagnostics.CompilationCapture.ProbeMark bookMark = Diagnostics.CompilationCapture.Mark();
-                    flags |= type.ObjectFlags & ObjectFlags.PropagatingFlags;
-                    var nameType = computed is not null && (computed.Flags & TypeFlags.StringOrNumberLiteralOrUnique) != 0
-                        ? computed
-                        : null;
-                    var property = new Symbol(SymbolFlags.Property | SymbolFlags.Transient | member!.Flags,
-                        nameType is null ? member.Name : MappedMembers.PropertyName(nameType))
-                    { CheckFlags = checkFlags | (nameType is not null ? CheckFlags.Late : 0) };
-                    var data = links.Values.Get(property);
-                    if (nameType is not null)
-                        data.NameType = nameType;
-                    if (destructuring && DefaultValue(declaration))
-                        property.Flags |= SymbolFlags.Optional;
-                    else if (patternContext && (contextual!.ObjectFlags & ObjectFlags.ObjectLiteralPatternWithComputedProperties) == 0)
-                    {
-                        var implied = await properties.PropertyAsync(
+                    var implied = await properties.PropertyAsync(
+                        contextual,
+                        member.Name,
+                        cancellation: cancellation).ConfigureAwait(false);
+                    if (implied is not null)
+                        property.Flags |= implied.Flags & SymbolFlags.Optional;
+                    else if (!(await host.IndexesAsync(
+                        contextual,
+                        cancellation).ConfigureAwait(false)).Any(i => i.KeyType == context.StringType))
+                        await host.TypeExpressionErrorAsync(
+                            ((INamedNode)declaration).Name!,
+                            DiagnosticCode.ObjectLiteralMayOnlySpecifyKnownPropertiesAnd0DoesNotExistInType1,
                             contextual,
-                            member.Name,
-                            cancellation: cancellation).ConfigureAwait(false);
-                        if (implied is not null)
-                            property.Flags |= implied.Flags & SymbolFlags.Optional;
-                        else if (!(await host.IndexesAsync(
-                            contextual,
-                            cancellation).ConfigureAwait(false)).Any(i => i.KeyType == context.StringType))
-                            await host.TypeExpressionErrorAsync(
-                                ((INamedNode)declaration).Name!,
-                                DiagnosticCode.ObjectLiteralMayOnlySpecifyKnownPropertiesAnd0DoesNotExistInType1,
-                                contextual,
-                                cancellation).ConfigureAwait(false);
-                    }
-                    property.DeclarationList = property.DeclarationList.AddRange(member.Declarations);
-                    property.Parent = member.Parent;
-                    property.ValueDeclaration = member.ValueDeclaration;
-                    data.ResolvedType = type;
-                    data.Target = member;
-                    member = property;
-                    if (all is not null)
-                        all[property.Name] = property;
-                    if (contextual is not null && (mode & CheckMode.Inferential) != 0 && (mode & CheckMode.SkipContextSensitive) == 0
-                        && declaration is PropertyAssignmentNode or MethodDeclarationNode && host.ContextSensitive(declaration))
-                        contexts.InferenceFor(node)!.IntraExpressionSites.Add(
-                            (declaration is PropertyAssignmentNode p ? p.Initializer! : declaration, type));
-                    Diagnostics.CompilationCapture.Report(Diagnostics.AllocationProbes.ObjectPropertyBook, bookMark);
-                }
-                else if (declaration is SpreadAssignmentNode spread)
-                {
-                    // The override check compares this spread with the properties collected before
-                    // it, so materialize the table before the ordered list is reset for the
-                    // post-spread bookkeeping below.
-                    if (all is null)
-                    {
-                        all = new();
-                        if (ordered is not null)
-                            foreach (var property in ordered) all[property.Name] = property;
-                    }
-                    if (ordered is { Count: > 0 } orderedBeforeSpread)
-                    {
-                        spreadType = await spreads.GetAsync(
-                            spreadType,
-                            await CreateAsync().ConfigureAwait(false),
-                            symbol,
-                            flags,
-                            isConst,
                             cancellation).ConfigureAwait(false);
-                        orderedBeforeSpread.Clear();
-                        table = new();
-                        stringKey = numberKey = symbolKey = false;
-                    }
-                    var type = await views.ReducedAsync(
-                        await host.CheckExpressionAsync(
-                            spread.Expression!,
-                            mode & CheckMode.Inferential,
-                            cancellation).ConfigureAwait(false),
-                        cancellation).ConfigureAwait(false);
-                    bool validSpread = await bindings.ValidSpreadAsync(type, cancellation).ConfigureAwait(false);
-                    if (validSpread)
-                    {
-                        type = await spreads.MergeEmptyAsync(type, isConst, cancellation).ConfigureAwait(false);
-                        if (context.StrictNullChecks)
-                        {
-                            var spreadProperties = await properties.GetAsync(type, cancellation).ConfigureAwait(false);
-                            foreach (var right in spreadProperties)
-                                if ((right.Flags & SymbolFlags.Optional) == 0 && (right.CheckFlags & CheckFlags.Partial) == 0
-                                    && all.TryGetValue(right.Name, out var left))
-                                    host.SpreadOverride(left.ValueDeclaration!, left, spread);
-                        }
-                        offset = ordered?.Count ?? 0;
-                        if (spreadType != context.ErrorType && !((spreadType.Flags & TypeFlags.Any) != 0 && spreadType.Alias is not null))
-                            spreadType = await spreads.GetAsync(
-                                spreadType,
-                                type,
-                                symbol,
-                                flags,
-                                isConst,
-                                cancellation).ConfigureAwait(false);
-                    }
-                    else
-                    {
-                        host.ExpressionError(spread, DiagnosticCode.SpreadTypesMayOnlyBeCreatedFromObjectTypes);
-                        spreadType = context.ErrorType;
-                    }
-                    continue;
                 }
-                else if (declaration is GetAccessorDeclarationNode or SetAccessorDeclarationNode)
-                    host.DeferExpression(declaration);
-                else
-                    throw new InvalidOperationException("Unexpected object literal member");
-                if (computed is not null && (computed.Flags & TypeFlags.StringOrNumberLiteralOrUnique) == 0)
-                {
-                    if (await relations.RelatedAsync(
-                        computed,
-                        context.StringNumberSymbolType,
-                        RelationKind.Assignable,
-                        cancellation).ConfigureAwait(false))
-                    {
-                        if (await relations.RelatedAsync(
-                            computed,
-                            context.NumberType,
-                            RelationKind.Assignable,
-                            cancellation).ConfigureAwait(false))
-                            numberKey = true;
-                        else if (await relations.RelatedAsync(
-                            computed,
-                            context.ESSymbolType,
-                            RelationKind.Assignable,
-                            cancellation).ConfigureAwait(false))
-                            symbolKey = true;
-                        else
-                            stringKey = true;
-                        computedPattern |= destructuring;
-                    }
-                }
-                else
-                    table[member!.Name] = member;
-                ordered?.Add(member!);
+                property.DeclarationList = property.DeclarationList.AddRange(member.Declarations);
+                property.Parent = member.Parent;
+                property.ValueDeclaration = member.ValueDeclaration;
+                data.ResolvedType = type;
+                data.Target = member;
+                member = property;
+                if (all is not null)
+                    all[property.Name] = property;
+                if (contextual is not null && (mode & CheckMode.Inferential) != 0 && (mode & CheckMode.SkipContextSensitive) == 0
+                    && declaration is PropertyAssignmentNode or MethodDeclarationNode && host.ContextSensitive(declaration))
+                    contexts.InferenceFor(node)!.IntraExpressionSites.Add(
+                        (declaration is PropertyAssignmentNode p ? p.Initializer! : declaration, type));
+                Diagnostics.CompilationCapture.Report(Diagnostics.AllocationProbes.ObjectPropertyBook, bookMark);
             }
-            Diagnostics.CompilationCapture.Report(Diagnostics.AllocationProbes.ObjectProperty, propertyMark);
-            if (spreadType == context.ErrorType || (spreadType.Flags & TypeFlags.Any) != 0 && spreadType.Alias is not null)
-                return context.ErrorType;
-            if (spreadType != context.EmptyObjectType)
+            else if (declaration is SpreadAssignmentNode spread)
             {
+                // The override check compares this spread with the properties collected before
+                // it, so materialize the table before the ordered list is reset for the
+                // post-spread bookkeeping below.
+                if (all is null)
+                {
+                    all = new();
+                    if (ordered is not null)
+                        foreach (var property in ordered) all[property.Name] = property;
+                }
                 if (ordered is { Count: > 0 } orderedBeforeSpread)
                 {
                     spreadType = await spreads.GetAsync(
@@ -259,42 +189,127 @@ internal sealed class ObjectLiterals(TypeContext context, CheckerLinks links, Ch
                         cancellation).ConfigureAwait(false);
                     orderedBeforeSpread.Clear();
                     table = new();
-                    stringKey = numberKey = false;
+                    stringKey = numberKey = symbolKey = false;
                 }
-                return (await algebra.MapAsync(spreadType, async part => part == context.EmptyObjectType
-                    ? await CreateAsync().ConfigureAwait(false) : part, cancellation: cancellation).ConfigureAwait(false))!;
+                var type = await views.ReducedAsync(
+                    await host.CheckExpressionAsync(
+                        spread.Expression!,
+                        mode & CheckMode.Inferential,
+                        cancellation).ConfigureAwait(false),
+                    cancellation).ConfigureAwait(false);
+                bool validSpread = await bindings.ValidSpreadAsync(type, cancellation).ConfigureAwait(false);
+                if (validSpread)
+                {
+                    type = await spreads.MergeEmptyAsync(type, isConst, cancellation).ConfigureAwait(false);
+                    if (context.StrictNullChecks)
+                    {
+                        var spreadProperties = await properties.GetAsync(type, cancellation).ConfigureAwait(false);
+                        foreach (var right in spreadProperties)
+                            if ((right.Flags & SymbolFlags.Optional) == 0 && (right.CheckFlags & CheckFlags.Partial) == 0
+                                && all.TryGetValue(right.Name, out var left))
+                                host.SpreadOverride(left.ValueDeclaration!, left, spread);
+                    }
+                    offset = ordered?.Count ?? 0;
+                    if (spreadType != context.ErrorType && !((spreadType.Flags & TypeFlags.Any) != 0 && spreadType.Alias is not null))
+                        spreadType = await spreads.GetAsync(
+                            spreadType,
+                            type,
+                            symbol,
+                            flags,
+                            isConst,
+                            cancellation).ConfigureAwait(false);
+                }
+                else
+                {
+                    host.ExpressionError(spread, DiagnosticCode.SpreadTypesMayOnlyBeCreatedFromObjectTypes);
+                    spreadType = context.ErrorType;
+                }
+                continue;
             }
-            return await CreateAsync().ConfigureAwait(false);
-
-            async ValueTask<Type> CreateAsync()
+            else if (declaration is GetAccessorDeclarationNode or SetAccessorDeclarationNode)
+                host.DeferExpression(declaration);
+            else
+                throw new InvalidOperationException("Unexpected object literal member");
+            if (computed is not null && (computed.Flags & TypeFlags.StringOrNumberLiteralOrUnique) == 0)
             {
-                // Index signatures only exist for computed string/number/symbol keys; the common
-                // literal has none, so the list is built only when a key kind demands it.
-                List<IndexInfo>? indexes = null;
-                bool readOnly = await contexts.ConstAsync(node, cancellation).ConfigureAwait(false);
-                IReadOnlyList<Symbol> orderedSymbols = ordered ?? [];
-                if (stringKey)
-                    (indexes ??= []).Add(await IndexAsync(context.StringType, orderedSymbols.Skip(offset), readOnly, cancellation).ConfigureAwait(false));
-                if (numberKey)
-                    (indexes ??= []).Add(await IndexAsync(context.NumberType, orderedSymbols.Skip(offset), readOnly, cancellation).ConfigureAwait(false));
-                if (symbolKey)
-                    (indexes ??= []).Add(await IndexAsync(context.ESSymbolType, orderedSymbols.Skip(offset), readOnly, cancellation).ConfigureAwait(false));
-                Diagnostics.CompilationCapture.ProbeMark typeMark = Diagnostics.CompilationCapture.Mark();
-                var result = await spreads.ObjectAsync(
-                    symbol,
-                    table,
-                    indexes ?? [],
-                    flags | ObjectFlags.ObjectLiteral | ObjectFlags.ContainsObjectOrArrayLiteral, cancellation).ConfigureAwait(false);
-                Diagnostics.CompilationCapture.Report(Diagnostics.AllocationProbes.ObjectType, typeMark);
-                if (contextual is null && JsLiteral(node))
-                    result.ObjectFlags |= ObjectFlags.JSLiteral;
-                if (computedPattern)
-                    result.ObjectFlags |= ObjectFlags.ObjectLiteralPatternWithComputedProperties;
-                if (destructuring)
-                    patterns[result] = node;
-                return result;
+                if (await relations.RelatedAsync(
+                    computed,
+                    context.StringNumberSymbolType,
+                    RelationKind.Assignable,
+                    cancellation).ConfigureAwait(false))
+                {
+                    if (await relations.RelatedAsync(
+                        computed,
+                        context.NumberType,
+                        RelationKind.Assignable,
+                        cancellation).ConfigureAwait(false))
+                        numberKey = true;
+                    else if (await relations.RelatedAsync(
+                        computed,
+                        context.ESSymbolType,
+                        RelationKind.Assignable,
+                        cancellation).ConfigureAwait(false))
+                        symbolKey = true;
+                    else
+                        stringKey = true;
+                    computedPattern |= destructuring;
+                }
             }
-        }, cancellation).ConfigureAwait(false);
+            else
+                table[member!.Name] = member;
+            ordered?.Add(member!);
+        }
+        Diagnostics.CompilationCapture.Report(Diagnostics.AllocationProbes.ObjectProperty, propertyMark);
+        if (spreadType == context.ErrorType || (spreadType.Flags & TypeFlags.Any) != 0 && spreadType.Alias is not null)
+            return context.ErrorType;
+        if (spreadType != context.EmptyObjectType)
+        {
+            if (ordered is { Count: > 0 } orderedBeforeSpread)
+            {
+                spreadType = await spreads.GetAsync(
+                    spreadType,
+                    await CreateAsync().ConfigureAwait(false),
+                    symbol,
+                    flags,
+                    isConst,
+                    cancellation).ConfigureAwait(false);
+                orderedBeforeSpread.Clear();
+                table = new();
+                stringKey = numberKey = false;
+            }
+            return (await algebra.MapAsync(spreadType, async part => part == context.EmptyObjectType
+                ? await CreateAsync().ConfigureAwait(false) : part, cancellation: cancellation).ConfigureAwait(false))!;
+        }
+        return await CreateAsync().ConfigureAwait(false);
+
+        async ValueTask<Type> CreateAsync()
+        {
+            // Index signatures only exist for computed string/number/symbol keys; the common
+            // literal has none, so the list is built only when a key kind demands it.
+            List<IndexInfo>? indexes = null;
+            bool readOnly = await contexts.ConstAsync(node, cancellation).ConfigureAwait(false);
+            IReadOnlyList<Symbol> orderedSymbols = ordered ?? [];
+            if (stringKey)
+                (indexes ??= []).Add(await IndexAsync(context.StringType, orderedSymbols.Skip(offset), readOnly, cancellation).ConfigureAwait(false));
+            if (numberKey)
+                (indexes ??= []).Add(await IndexAsync(context.NumberType, orderedSymbols.Skip(offset), readOnly, cancellation).ConfigureAwait(false));
+            if (symbolKey)
+                (indexes ??= []).Add(await IndexAsync(context.ESSymbolType, orderedSymbols.Skip(offset), readOnly, cancellation).ConfigureAwait(false));
+            Diagnostics.CompilationCapture.ProbeMark typeMark = Diagnostics.CompilationCapture.Mark();
+            var result = await spreads.ObjectAsync(
+                symbol,
+                table,
+                indexes ?? [],
+                flags | ObjectFlags.ObjectLiteral | ObjectFlags.ContainsObjectOrArrayLiteral, cancellation).ConfigureAwait(false);
+            Diagnostics.CompilationCapture.Report(Diagnostics.AllocationProbes.ObjectType, typeMark);
+            if (contextual is null && JsLiteral(node))
+                result.ObjectFlags |= ObjectFlags.JSLiteral;
+            if (computedPattern)
+                result.ObjectFlags |= ObjectFlags.ObjectLiteralPatternWithComputedProperties;
+            if (destructuring)
+                patterns[result] = node;
+            return result;
+        }
     }
 
     internal async ValueTask<Type> PropertyAsync(SyntaxNode node, bool destructuring, CheckMode mode, CancellationToken cancellation)
@@ -418,7 +433,20 @@ internal sealed class ObjectLiterals(TypeContext context, CheckerLinks links, Ch
 
     private async ValueTask GrammarAsync(ObjectLiteralExpressionNode node, bool destructuring, CancellationToken cancellation)
     {
-        var seen = new Dictionary<Utf8String, int>(Utf8StringComparer.Ordinal);
+        var seen = seenScratch.Count > 0 ? seenScratch.Pop() : new Dictionary<Utf8String, int>(Utf8StringComparer.Ordinal);
+        try
+        {
+            await GrammarCoreAsync(node, destructuring, seen, cancellation).ConfigureAwait(false);
+        }
+        finally
+        {
+            seen.Clear();
+            seenScratch.Push(seen);
+        }
+    }
+
+    private async ValueTask GrammarCoreAsync(ObjectLiteralExpressionNode node, bool destructuring, Dictionary<Utf8String, int> seen, CancellationToken cancellation)
+    {
         bool grammarErrors = SemanticSyntax.Source(node)?.ParseDiagnostics.Count == 0;
         void Error(SyntaxNode location, DiagnosticCode code)
         {
