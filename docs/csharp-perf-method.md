@@ -13,7 +13,7 @@
 
 | 组件 | 路径 | 作用 |
 | --- | --- | --- |
-| 驱动 | `csharp/tools/performance-cli.mjs`（官方）<br>`tools/perf-cli.mjs`（本地分支） | 配对调度、统计、产物比对 |
+| 驱动 | `csharp/tools/performance-cli.mjs`（官方）<br>`csharp/tools/performance-cli-local.mjs`（本地分支，2026-10-24 按 §1 契约重建，配套 `performance-common-local.mjs`） | 配对调度、统计、产物比对 |
 | 公共层 | `tools/perf-common.mjs` | 进程启动、环境注入、输出采集 |
 | 指标采集 | `csharp/tools/performance-metrics.ps1` | 峰值 RSS（`PeakWorkingSet64`）等 |
 | 编译器自报 | `tsc --extendedDiagnostics --pretty false` | 分阶段时间 + 分阶段分配字节数（`Alloc * (summed)`） |
