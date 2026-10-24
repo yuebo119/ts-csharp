@@ -54,6 +54,9 @@
 | `FilePattern.Matches` 零分配重写（span 组件枚举 + 双缓冲 NFA，消逐组件 bool 数组与全路径重切分） | `Hosts/FilePattern.cs` | r58（92e21e2） |
 | SelectFiles 后处理 O(n²)→O(n)（wildcardSet 有序索引 + wildcardStems 早退门，消 `List.Contains` 线性扫与 `RemoveAll` 谓词内 `stem+e` 每元素分配） | `Configuration/ConfigParser.cs` | r58（da6d4e1） |
 | ReadDirectory 链接感知 visited（仅符号链接/junction 做 RealPath；`SymbolicLinks` 未回填的实现退回旧行为，根目录保持 RealPath） | `Hosts/FileMatcher.cs` | r58（d97d935） |
+| r61 批次（W3 首期，`docs/csharp-perf-report-r61.md`；确定性分配：own objectLiteral −27.1%、进程 −0.68%；墙钟不宣告） | | |
+| `ExpressionContexts.EnterCachedAsync` + `CachedFrame`（CachedAsync 的非委托帧形式，`await using` 同 LIFO 弹栈；热调用方免每调用闭包显示类与委托） | `ExpressionContexts.cs` / `ObjectLiterals.CheckCoreAsync` | r61（f535a7f） |
+| GrammarAsync `seen` 字典实例级 LIFO 池（计算属性名重入安全，异常不归还即自愈） | `ObjectLiterals.seenScratch` | r61（f535a7f） |
 
 ## 全量重读轮（2026-10-14/15，独立会话；原始证据 `docs/csharp-perf-report-fresh-2026-10-14.md`；锚点：入库量具 `csharp/tools/perf-{fixtures,verify,measure}.mjs` 与 8 个提交 f14ff4b…e264e59）
 
@@ -149,6 +152,8 @@ skipLibCheck 口径校准（2026-10-15 补，比较本报告数字前须对齐�
 | 「checker 并行效率不足」三候选：(a) 每 checker 固定构造成本 / (b) 内存带宽或 GC 饱和 / (c) 并行区串行尾巴 | **三条同批全部证伪**（r37 P0，`docs/csharp-perf-plan-r37.md` §3/§4）：(a) checkConstruct 墙钟 ≤55 ms、constructEach 8 checker 求和 0.154 s；(b) 进程分配 c8/c1 仅 +26%（76→96 MB）、GC 暂停 0.06→0.14 s，而 check 线程时间 ×3.4~4.7，且并行效率已 6.6~6.9×；(c) diagnosticsTotal−checkPool = 20~50 ms、globalDiag/fileDiag/affected ≈ 0。**真因是 (d) 每 checker 重复派生（check ×3.39~4.73、emit ×2.73~3.37，parse/bind ×1.0）+ (e) 单文件关键路径** | 翻案前提：先做 §5 L1「共享只读派生缓存」原型；若 L1 落地后净收益仍 <1.3× 再议并行度本身 | r37 §3/§4 |
 
 ## 待勘区（未否决、未做完，勿重复立项评估）
+
+**W3 字面量形状结构体化（用户已立项，2026-10-25 起；契约 = r35 §7 移交① + 方案 §4.W3 census 表）**：r61 已发首期（外围双站点，见上表）。剩余按普查序：①**每属性 Symbol/LinkStore 融合**（own objectPropertyBook 1,383,720 = 300 B/属性，4608 属性；触碰 Symbol 布局或 LinkStore 读路径，r27 隔离批次强制）；②ArrayLiterals 同型闭包（`ArrayLiterals.cs:29`，复用 EnterCachedAsync）；③**LiteralShape 核心与逃逸判定**（own objectType 639,072 物化 + mutable 族 2.5 MB，多会话主攻）；④`AddRange` 站点受 r32 表2 约束不动。弹性锚：medium 1:4.2（r35 §2 实测），全部兑现预期 medium 分配 −30% ≈ 墙钟 −7%。
 
 **r60 吸收轮归因（2026-10-24 深夜，`docs/csharp-perf-report-r60.md`，零产品改动）**：AB3b 后对三大残余差距做 AOT 口径探针（全部量后回退）。①**medium-checkers-1 的 100ms emit 是纯串行数学**：`ParallelTransformMinStatements=512` 使 medium（48 语句）在任何 checker 数下都不触发 JS/声明重叠，每文件 emit 串行 1.56ms（print 0.4-0.5 + transform 0.25 + write 0.2 ×2 pass）vs tsc7-cs 0.39ms；ck4 只是 4 属主并行掩盖。②**pr 族分解（AOT 稳态）**：graph 7.7-8.6ms（3 份 tsconfig，config 地板 ~2.5ms/份）+ lib 项目 program 7.3ms + app 项目 program 12.4ms（**每项目独立 parse+bind lib.es5 ~5ms ×2**）+ emit 4.6ms ≈ 34ms 工具内。③**系统性结论**：config 2.5 vs 0.7ms/份、check 0.47 vs 0.2ms/文件、emit 1.56 vs 0.39ms/文件——均匀 2~3× 每操作乘数横跨所有相位，r34 已测 async 残差 0.22%、r57 已定价表示层内存通道，指向分配/表示形态（**W3 字面量形状结构体化是已放行的正解路径，r35 §7 移交①**），非可单点吸收的 tsc7-cs 代码（其形状与本仓等价，均匀更便宜）。**新登记线索（均单独低于判据，待 W3 或专门轮次顺带）**：config 地板、per-project lib 重 parse。**测量陷阱**：JIT 开发二进制 vs AOT 产品混对比会产生 7~9× 假信号（method.md §4 的实测新样本，pr 族 800ms 假差异即此）。
 
