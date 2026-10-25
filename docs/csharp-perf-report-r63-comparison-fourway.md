@@ -6,9 +6,20 @@
 > **实现与构建**：Go 参考 = TypeScript `6ed638d3a5`（r38 锚），go1.27.1、`-tags=noembed -trimpath`，GOGC=100 出厂默认，sha256 `b14f5ce4…`；本仓 = r63（`8dff569`，NativeAOT+ServerGC+DATAS off）；tsc7-cs = hozuki `107ded1`（同形态）；tsrs = oxc-project/tsrs `0.19.0-ts7.1.0-beta`（跟 TypeScript@`3e9236361fa9`，cargo 1.99.1 release，rustc 1.99.1）。
 > **已知口径项**：①help 负载对 tsrs 排除（其 `--help` 只打印 Usage 摘要，无完整帮助文本，stdout 不可比）；tsrs 版本行后缀 `(tsrs …)` 已按包装信息归一化（同性质于既有的 Version 映射）。②三批控制组 medianRatio 0.9994 / 0.9777 / 0.9697——tsrs 批存在约 3% 臂间偏置（不利于 tsrs 方向），其比值读数应视为下限。③tsrs 跟的是 7.1.0-beta（比 Go 参考新几个提交），medium/huge-file 夹具上产物与 Go 逐字节一致，语义面无观察差异。
 
+## 0. 实现与版本（四个二进制均为各自仓库的默认生产/发布形态）
+
+| 实现 | `--version` 输出 | 源版本 | 生产构建命令 | 优化形态 | libs 形态 | 二进制 |
+| --- | --- | --- | --- | --- | --- | ---: |
+| **Go 参考** | `Version 7.1.0-dev` | microsoft/TypeScript `6ed638d3a5`（r38 锚） | `CGO_ENABLED=0 GOAMD64=v1 go build -tags=noembed -trimpath`（go1.27.1） | go build 默认优化（Go 无 debug/release 之分，此即生产） | noembed，108 个 lib.d.ts 外置 exe 同目录 | 36.5 MB |
+| **本仓 r63** | `Version 7.1.0-dev` | ts-csharp `8dff569`（r63） | `dotnet publish -c Release -r win-x64 -p:PublishAot=true -p:TypeScriptExecutableName=tsc -p:EmbedTypeScriptLibraries=false -p:UseSharedCompilation=false`（.NET 11 rc.2，README 生产发布命令） | NativeAOT Release | noembed（本仓发布矩阵默认），lib/ 外置 | 29.4 MB |
+| **tsc7-cs** | `Version 7.1.0-dev` | hozuki/tsc7-cs `107ded1` | `dotnet publish src/tsc -c Release -r win-x64 -p:PublishAot=true`（其 README 生产命令，默认内嵌） | NativeAOT Release | **内嵌**（发布目录仅 exe+pdb） | 24.6 MB |
+| **tsrs** | `Version 7.1.0-beta (tsrs 0.19.0-ts7.1.0-beta, microsoft/TypeScript@3e9236361fa9)` | oxc-project/tsrs `0.19.0-ts7.1.0-beta` | `cargo build --release -p tsrs_cli`（rustc 1.99.1，其 AGENTS.md 规定性能数字必须用 release） | cargo release | **内嵌**（发布目录仅 exe） | 26.2 MB |
+
+**形态差异披露**：Go 与本仓为 noembed + 外置 lib 目录，tsc7-cs 与 tsrs 为内嵌。method.md §4 实测内嵌形态对纯启动负载约 −3.5~4%（多映射 ~5 MB 镜像），即**内嵌方在本表启动族读数上略吃亏**，方向不改变结论。tsrs 跟的 TypeScript 提交（`3e9236361fa9`，7.1.0-beta）比 Go 参考锚（`6ed638d3a5`，7.1.0-dev）略新，但本表全部夹具上四实现产物逐字节全等，语义面无观察差异。
+
 ## 1. 主表（中位墙钟 ms；括号内为对 Go 比值，Go=1.000，<1 快于 Go）
 
-| 负载 | Go (ms) | 本仓 r63 | tsc7-cs | tsrs |
+| 负载 | Go 7.1.0-dev (ms) | 本仓 r63（7.1.0-dev） | tsc7-cs（7.1.0-dev） | tsrs（7.1.0-beta） |
 | --- | ---: | ---: | ---: | ---: |
 | version（启动） | 60.3 | 58.8（0.975）| 51.0（0.888） | 42.7（0.756） |
 | empty-project | 58.1 | 60.6（1.044）| 53.0（0.923） | 44.4（0.792） |
