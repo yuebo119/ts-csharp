@@ -30,6 +30,22 @@ public sealed partial class SyntaxPrinter
 
     private readonly List<SourceCommentRange> commentScratch = [];
 
+    // Source comments before position 0 belong to the file header: the reference compiler emits
+    // them exactly once. Transforms synthesize nodes with Pos 0, and every such node's token-level
+    // comment query rescans from 0, so queries at 0 resume from the last emitted header comment
+    // instead of restarting (measured: one file's 5-line banner became 28 copies / 92k lines on a
+    // real project). Comments after the header (for example a line comment directly above the
+    // first statement) still stream out, because the resume point sits behind them.
+    private int headerCommentEnd;
+
+    // Comments are emitted in source order and never move backwards: the trailing query of a token
+    // and the leading query of the following token can both reach the same range (measured: a
+    // `catch { /* ignore */ }` block printed its comment twice, and array-element trailing comments
+    // were dropped). Resuming every query behind the last emitted comment keeps the stream monotone.
+    private int commentCursor;
+
+    private int ResumePosition(int position) => position == 0 ? headerCommentEnd : position;
+
     private List<SourceCommentRange> ScanComments(Utf8String text, int position, bool trailing)
     {
         var scratch = commentScratch;
@@ -44,7 +60,11 @@ public sealed partial class SyntaxPrinter
         // empty backing list it allocates) is skipped outright for generated or comment-free files.
         if (!sourceHasComments || commentsDisabled || sourceFile is null || position < 0 || position == containerPos || elided && position != 0)
             return false;
-        bool omitReferences = !elided && position == 0 && sourceFile.IsDeclarationFile;
+        int requested = position;
+        position = ResumePosition(position);
+        if (position >= sourceFile.Source.Length)
+            return false;
+        bool omitReferences = !elided && requested == 0 && sourceFile.IsDeclarationFile;
         if (detachedComments.TryPeek(out var detached) && detached.Pos == position)
             position = detachedComments.Pop().End;
         var ranges = ScanComments(sourceFile.Source.Text, position, trailing: false);
@@ -58,7 +78,10 @@ public sealed partial class SyntaxPrinter
         var comments = CollectionsMarshal.AsSpan(ranges)[..keep];
         if (comments.Length != 0 && position != comments[0].Pos && LineOf(position) != LineOf(comments[0].Pos))
             writer.WriteLine();
-        return Comments(comments, before: false);
+        var emitted = Comments(comments, before: false);
+        if (emitted && requested == 0)
+            headerCommentEnd = Math.Max(headerCommentEnd, comments[^1].End);
+        return emitted;
     }
 
     private void TrailingComments(int position, bool prefixSpace = true)
@@ -66,12 +89,18 @@ public sealed partial class SyntaxPrinter
         if (!sourceHasComments || commentsDisabled || sourceFile is null || position < 0 || containerEnd != -1
             && (position == containerEnd || position == declarationListContainerEnd))
             return;
+        int requested = position;
+        position = ResumePosition(position);
+        if (position >= sourceFile.Source.Length)
+            return;
         var ranges = ScanComments(sourceFile.Source.Text, position, trailing: true);
         int keep = 0;
         for (int i = 0; i < ranges.Count; i++)
             if (ShouldWrite(ranges[i]))
                 ranges[keep++] = ranges[i];
-        Comments(CollectionsMarshal.AsSpan(ranges)[..keep], before: prefixSpace, none: !prefixSpace);
+        var span = CollectionsMarshal.AsSpan(ranges)[..keep];
+        if (Comments(span, before: prefixSpace, none: !prefixSpace) && requested == 0)
+            headerCommentEnd = Math.Max(headerCommentEnd, span[^1].End);
     }
 
     private void ListComments(int position)
@@ -79,12 +108,22 @@ public sealed partial class SyntaxPrinter
         if (!sourceHasComments || commentsDisabled || sourceFile is null || position < 0 || containerEnd != -1
             && (position == containerEnd || position == declarationListContainerEnd))
             return;
-        Comments(CollectionsMarshal.AsSpan(ScanComments(sourceFile.Source.Text, position, trailing: true)), before: false);
+        int requested = position;
+        position = ResumePosition(position);
+        if (position >= sourceFile.Source.Length)
+            return;
+        var span = CollectionsMarshal.AsSpan(ScanComments(sourceFile.Source.Text, position, trailing: true));
+        if (Comments(span, before: false) && requested == 0)
+            headerCommentEnd = Math.Max(headerCommentEnd, span[^1].End);
     }
 
     private void DetachedComments(int position)
     {
         if (!sourceHasComments || sourceFile is null || position < 0)
+            return;
+        int requested = position;
+        position = ResumePosition(position);
+        if (position >= sourceFile.Source.Length)
             return;
         var leading = CommentRanges(sourceFile.Source.Text, position, trailing: false);
         if (commentsDisabled)
@@ -119,6 +158,8 @@ public sealed partial class SyntaxPrinter
                     writable.Add(comment);
             Comments(CollectionsMarshal.AsSpan(writable), before: false);
             detachedComments.Push((position, comments[^1].End));
+            if (requested == 0)
+                headerCommentEnd = Math.Max(headerCommentEnd, comments[^1].End);
         }
     }
 
@@ -126,6 +167,7 @@ public sealed partial class SyntaxPrinter
     {
         if (comments.Length == 0)
             return false;
+        commentCursor = Math.Max(commentCursor, comments[^1].End);
         if (before && !writer.AtLineStart && !writer.HasTrailingWhitespace)
             writer.Write(" "u8);
         bool separator = false;
