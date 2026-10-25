@@ -115,14 +115,20 @@ internal sealed partial class Checker : ITypePropertyHost, ITypeViewHost, ICompo
     public bool IsReadonly(Symbol symbol)
     {
         return (symbol.CheckFlags & CheckFlags.Readonly) != 0
-            || (symbol.Flags & SymbolFlags.Property) != 0
+            // A mapped member's readonly-ness is decided when the member is created (the mapped
+            // type bakes the original modifier into CheckFlags.Readonly, see MappedMembers). Its
+            // value declaration is carried for access-modifier queries, so the declaration branch
+            // below would misread the *original* declaration's readonly and reject writes that the
+            // reference implementation allows (measured: 244 spurious TS2540s on a real project).
+            || (symbol.CheckFlags & CheckFlags.Mapped) == 0
+            && ((symbol.Flags & SymbolFlags.Property) != 0
                 && symbol.ValueDeclaration is { } declaration
                 && SemanticSyntax.HasModifier(declaration, SyntaxKind.ReadonlyKeyword)
             || (symbol.Flags & SymbolFlags.Variable) != 0
                 && AssignmentMarks.Constant(symbol)
             || (symbol.Flags & SymbolFlags.Accessor) != 0
                 && (symbol.Flags & SymbolFlags.SetAccessor) == 0 || (symbol.Flags & SymbolFlags.EnumMember) != 0
-            || symbol.Declarations.AnyOfType<CallExpressionNode>(d => ReadonlyDescriptorAsync(d).GetAwaiter().GetResult());
+            || symbol.Declarations.AnyOfType<CallExpressionNode>(d => ReadonlyDescriptorAsync(d).GetAwaiter().GetResult()));
     }
 
     public CheckFlags AccessFlags(Symbol symbol, bool write)
