@@ -4,7 +4,7 @@
 > 数据来源：`built/perf-cross/AB5a-go-vs-r63`（Go vs 本仓 r63）、`built/perf-cross/AB5b-go-vs-tsc7`（Go vs tsc7-cs），两批同日同 Go 二进制、本地门控驱动（method.md §1，污染对计入）、23 负载 × 15 对、逐对产物逐字节断言全过；控制组 medianRatio 0.9994 / 0.9777。
 > **Go 参考**：TypeScript 仓 `6ed638d3a5`（r38 锚提交）worktree 重建，go1.27.1、`-tags=noembed -trimpath`、CGO_ENABLED=0、GOAMD64=v1，GOGC=100（出厂默认），sha256 `b14f5ce4da68…`。
 > **本仓节点**：r63（git `8dff569`，NativeAOT + ServerGC + DATAS off，不内嵌 lib）。**tsc7-cs**：hozuki/tsc7-cs `107ded1`（同形态）。
-> **tsrs 列为文献口径，非本批数据**：ts-rust（tsrs 前身，已并入 oxc-project/tsrs）2026-10-20 第三方同机配对（周杰DotNet 文章，hez2010 仓 harness，3 预热 5 样本中位）；Cloudflare 厂商口径（同 worker 数较 TS 7.0 快至多 8×/内存 −70%）为非 paired 宣称，不与下表混读。
+> **tsrs 列为文献口径，非本批数据**：ts-rust（tsrs 前身，已并入 oxc-project/tsrs）2026-10-20 第三方同机配对（hez2010 仓 harness，3 预热 5 样本中位）；Cloudflare 厂商口径（同 worker 数较 TS 7.0 快至多 8×/内存 −70%）为非 paired 宣称，不与下表混读。
 
 ## 1. 耗时比值（Go = 1.000，越小越快；>1 表示慢于 Go）
 

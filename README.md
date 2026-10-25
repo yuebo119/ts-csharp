@@ -142,11 +142,7 @@ flowchart LR
 | [ts-rust](https://github.com/pingdotgg/ts-rust)                                                    | Rust | Theo Browne 用大模型把 TypeScript 的 Go 版编译器整个移植成 Rust，现已并入 tsrs                                                                                    |
 | [tsrs](https://github.com/oxc-project/tsrs)                                                        | Rust | Cloudflare 与 VoidZero 协作、并入 Oxc 工具链的移植，与 TypeScript 团队密切合作；明确不做 fork，覆盖 LSP 与内容映射；同 worker 数下较 TypeScript 7.0 快至多 8 倍、内存少约 70%（Cloudflare 口径） |
 
-本节背景与项目概况整理自：
-
-周杰DotNet[《TypeScript-Go 编译器，有人用 C# 重写吗？》](https://mp.weixin.qq.com/s/SIdbv7K8Yj4zavexxrmCLA)（2026-10-20）
-
-Cloudflare 博客[《Introducing tsrs: a Port of TypeScript to Rust》](https://blog.cloudflare.com/typescript-rust-port/)（2026-10-20）
+tsrs 项目信息整理自 Cloudflare 博客[《Introducing tsrs: a Port of TypeScript to Rust》](https://blog.cloudflare.com/typescript-rust-port/)（2026-10-20）。
 
 
 
