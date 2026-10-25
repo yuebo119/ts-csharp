@@ -153,7 +153,7 @@ skipLibCheck 口径校准（2026-10-15 补，比较本报告数字前须对齐�
 
 ## 待勘区（未否决、未做完，勿重复立项评估）
 
-**r65 立项：VS Code 真实负载残留（`docs/csharp-perf-report-r65-plan-vscode-residuals.md`，归因完成待实施）**：①**诊断根因族（高价值真 bug）**：映射类型（Partial/Required）成员 private/protected 判定丢失，最小复现 `probe/partial`（Go 0 报 / 本仓 TS2322）；本仓是 Go 严格超集（VS Code noEmit 114 vs 10、多报 104 漏报 0）；候选修法①映射成员继承 original.ValueDeclaration（一行级）②AccessFlags 无声明→无修饰符语义③关系判定改 ModifierFlags（表3 隔离批次）。②**三类注释缺陷**（371/10818 文件）：A1 数组元素 trailing（查询在逗号前，Go 在逗号后；字面量无 trailing 通道）；A2 变换重建节点 CommentRange 未传播（rewriter 统一 SetOriginal + GetCommentRange 沿 Original 回退）；A3 catch 注释双挂（SyntheticComment 旁路）。③门禁已固化：`comment-shapes` 夹具（8 形态）入逐字节族，基线 label `r64-gate`（与 Go 18 产物全等后入库）。
+**r65 立项：VS Code 真实负载残留（`docs/csharp-perf-report-r65-plan-vscode-residuals.md`）**：**§2 诊断根因族已实施发布（da4e450）**：映射成员两条判定路径分层（继承 VD+Parent 供 access modifier + IsReadonly 对 Mapped 跳过声明分支），VS Code noEmit 诊断 298→49（多报 288→39、漏报 0、TS2352/T2540 归零）；门禁全绿含隔离巨文件 1.006。**剩余 39 条超集**（TS2345 20/TS70xx 9/TS2339 5 等）与 **§1 三类注释缺陷**（A1 数组 trailing 查询在逗号前；A2 rewriter 统一 SetOriginal + CommentRange 沿 Original 回退；A3 catch 注释双挂）待实施。③门禁已固化：`comment-shapes` 夹具（8 形态）入逐字节族，基线 label `r64-gate`。
 
 **W3 字面量形状结构体化（用户已立项，2026-10-25 起；契约 = r35 §7 移交① + 方案 §4.W3 census 表；核心设计 = `docs/csharp-perf-plan-r63-literalshape.md`）**：r61（闭包+seen 池）、r62（ArrayLiterals 闭包 + 融合裁决并入核心）、r63（SymbolTable 结构枚举器 + ObjectAsync 双趟直填，进程累计 −1.24%，objectType 帧 −34.6%，隔离巨文件 1.001）已发。census 的 AddRange 站点核查为已免费（空表+单声明走引用共享路径），划掉。**核心设计 r63 定稿并自纠一处致命误判：注解声明字面量在 assignability 时必然触发成员解析（membersTable 759,208÷1536≈490B/个吻合），延迟物化对 medium 节省为零，真实收益 = 形状直读 assignability（表3 纪律：前置分派过隔离巨文件批次）**。分期：期 A 形状前置分派（带属性名节点引用，诊断字节等价三钉子见设计 §3.5）→ 期 B 加宽/联合接线 → 期 C 全形覆盖。期 A 预期 medium 进程再 −3~4% 进入墙钟可宣告区间。
 
