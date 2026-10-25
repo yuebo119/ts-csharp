@@ -30,6 +30,16 @@
 
 `vs/base/common/map.js`：本仓输出 `[(_c = Symbol.toStringTag, Symbol.iterator)]()`，Go 为 `[Symbol.iterator]()`。**computed property name 的临时变量泄漏进属性键**（预设计方案应仅在键需多引用时生成临时变量，或该变量不应出现在产出里）。形态独立于注释，可能覆盖多个文件。
 
+**机制细化（2026-10-25 取证）**：Go 同文件也生成 temp（`_a`/`_b`/`_c` 文件级编号），差异在**发给了哪个 computed key**：
+
+| 位置 | 源码形态 | Go | 本仓 |
+| --- | --- | --- | --- |
+| `ResourceMap` 类 | 字段 `readonly [Symbol.toStringTag] = 'ResourceMap'` | 类体首个方法处 flush：`*[(_a = Symbol.toStringTag, Symbol.iterator)]()` | 同（一致） |
+| `LinkedMap.keys()` 方法内 | **对象字面量** `{ [Symbol.iterator]() {...} }` | 无 temp | **错发 `_c`** |
+| `LinkedMap` 类 | 字段 `[Symbol.toStringTag] = 'LinkedMap'` | 类体方法处 flush `_c` | **漏发**（对象字面量处已消耗） |
+
+定位：`ClassFieldsTransformer.ComputedNameAsync`（`Emission/ClassFieldsTransformer.cs:153`）在遇到 computed name 时把 `environment?.Pending` 里积压的字段求值表达式内联进当前键。该 flush 应只发生在**类的直接类元素**（是否方法键），本仓对**方法体内对象字面量**的 computed name 也执行了 flush，导致 temp 落错位置。修法：flush 前限定"当前 computed name 属于类的类元素列表"（`classElement` 上下文或显式类体层级判定），并补最小夹具（类字段 computed 键 + 方法体内对象字面量 computed 方法）。此改动位于类字段 transform 核心（environment 栈语义），风险等级与 A2/A3 同级，须成组验证（9 夹具 + VS Code 计数）。
+
 ## 0. 实施结果（2026-10-25，提交 da4e450）
 
 **§2 诊断根因族已修复**：按本文件 §2 的"两步分层"实现——①`MappedMembers.cs` 映射成员继承 `original.ValueDeclaration + Parent`（access-modifier 查询要求两者齐备才读声明修饰符）；②`IsReadonly`（`Checker.Property.cs:115`）对 `CheckFlags.Mapped` 成员跳过声明分支（readonly 在成员创建时已烘焙进 `CheckFlags.Readonly`；等价于 Go 中 VD=null 使声明分支自然落空）。
