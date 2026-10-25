@@ -17,6 +17,19 @@
 
 未覆盖的相邻形态：`arrvar` 的 `2\n];`（无尾逗号闭括号换行，非注释类）与**对象/参数列表的同类 trailing 注释**（`SyntaxPrinter.Nodes.cs` 另有 3 处 ListComment 调用点）待同步。
 
+## 0.2 后续两次单点尝试均恶化并回退（2026-10-25，代码已回退，树 = dddb36b）
+
+| 尝试 | 改动 | VS Code 差异 | 处置 |
+| --- | --- | ---: | --- |
+| A3 双挂去重 | 三个注释入口的 position 加 `commentCursor` 下界（拦 trailing/leading 对同一注释的双输出） | 288 → **357** | 回退：下界在 leading 上拦掉了合法输出 |
+| 闭括号贴元素 | 多行无尾逗号时跳过 `]` 前的换行（对齐 arrvar 观测） | 288 → **3664** | 回退：该形态在 VS Code 极常见且原行为与 Go 一致，arrvar 的贴合疑与"最后元素带行注释"耦合 |
+
+**结论（两坑的共同机制）**：注释输出是"位置查询、抑制标志、游标推进"的**联合决策**（Go 里集中在 `getCommentRange` + `emitComments` 少数函数），本仓把这些决策散在多个入口，任何单入口推进/抑制都会在别的形态上反向恶化（A2 回退 371→1145、A3 357、bracket 3664 三个实测点）。**A2/A3 与 korean.js 类残例必须成组重构**（整函数对齐含抑制分支），不能单点修；A1 之所以成功，是因为它改的是列表路径内部的顺序与语义（局部、逐字节可证）。
+
+## 0.3 新发现的独立缺陷（下一轮目标）
+
+`vs/base/common/map.js`：本仓输出 `[(_c = Symbol.toStringTag, Symbol.iterator)]()`，Go 为 `[Symbol.iterator]()`。**computed property name 的临时变量泄漏进属性键**（预设计方案应仅在键需多引用时生成临时变量，或该变量不应出现在产出里）。形态独立于注释，可能覆盖多个文件。
+
 ## 0. 实施结果（2026-10-25，提交 da4e450）
 
 **§2 诊断根因族已修复**：按本文件 §2 的"两步分层"实现——①`MappedMembers.cs` 映射成员继承 `original.ValueDeclaration + Parent`（access-modifier 查询要求两者齐备才读声明修饰符）；②`IsReadonly`（`Checker.Property.cs:115`）对 `CheckFlags.Mapped` 成员跳过声明分支（readonly 在成员创建时已烘焙进 `CheckFlags.Readonly`；等价于 Go 中 VD=null 使声明分支自然落空）。
