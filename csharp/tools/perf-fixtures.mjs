@@ -266,6 +266,9 @@ for (const [name, bad] of [["errdense", true], ["errdense-clean", false]]) {
         "f5-between-imports.ts": `import * as b from './b.js';\n/* between */\nimport * as c from './b.js';\nexport const v5 = b.w + c.w;\n`,
         "f6-bare-import.ts": header + `// bare\nimport './b.js';\nexport const v6 = 1;\n`,
         "f7-type-import.ts": header + `import type { W } from './b.js';\nexport const v7: W = 1;\n`,
+        // Element-trailing comments: after a comma must stay on the delimiter's line, before a
+        // closing bracket only exist when a trailing comma keeps the list open (r65 A1).
+        "f8-array-comments.ts": `const base = ['x'];\nexport const tags = Object.freeze([\n    ...base,\n    'input', // comment after comma\n]);\nexport const arr2 = [\n    1, // one\n    2 // dropped: no trailing comma\n];\nexport const pairs = [\n    [0, 1, 'IntlHash', 0], // nested element comment\n];\n`,
         "b.ts": header + `export type W = number;\nexport const w = 42;\n`,
     };
     for (const [name, content] of Object.entries(files)) write(`comment-shapes/src/${name}`, content);

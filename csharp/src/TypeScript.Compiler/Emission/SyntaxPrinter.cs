@@ -66,7 +66,7 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
     /// </summary>
     private readonly struct Part
     {
-        private const byte NewLineFlag = 1 << 0, EndNodeFlag = 1 << 1, RawFlag = 1 << 2, ListCommentFlag = 1 << 3,
+        private const ushort NewLineFlag = 1 << 0, EndNodeFlag = 1 << 1, RawFlag = 1 << 2, ListCommentFlag = 1 << 3,
             TrailingCommentFlag = 1 << 4, TrailingSemicolonFlag = 1 << 5, EndPositionFlag = 1 << 6, TextSetFlag = 1 << 7;
 
         private sealed class Payload
@@ -86,7 +86,7 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
         private readonly int commentPosition;
         private readonly int nameScopeChange;
         private readonly int detachedPosition;
-        private readonly byte flags;
+        private readonly ushort flags;
 
         internal Part(SyntaxNode? Node = null, Utf8String? Text = null, IReadOnlyList<Part>? Parts = null,
             int IndentationChange = 0, bool NewLine = false, bool EndNode = false, bool Raw = false, int? CommentPosition = null,
@@ -101,7 +101,7 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
             commentPosition = CommentPosition ?? -1;
             nameScopeChange = NameScopeChange;
             detachedPosition = DetachedPosition ?? -1;
-            flags = (byte)((NewLine ? NewLineFlag : 0) | (EndNode ? EndNodeFlag : 0) | (Raw ? RawFlag : 0)
+            flags = (ushort)((NewLine ? NewLineFlag : 0) | (EndNode ? EndNodeFlag : 0) | (Raw ? RawFlag : 0)
                 | (ListComment ? ListCommentFlag : 0) | (TrailingComment ? TrailingCommentFlag : 0)
                 | (TrailingSemicolon ? TrailingSemicolonFlag : 0) | (EndPosition ? EndPositionFlag : 0)
                 | (Text is null ? 0 : TextSetFlag));

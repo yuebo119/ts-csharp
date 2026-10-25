@@ -647,14 +647,30 @@ public sealed partial class SyntaxPrinter
                     bool sameLine = previous.Pos >= 0 && previous.End >= 0 && next.Pos >= 0 && next.End >= 0
                         && context.MostOriginal(previous).Parent is { } parent && parent == context.MostOriginal(next).Parent && !NewLineBetween(previous, next);
                     parts.Add(T(sameLine ? Utf8Literals.CommaSpace : Utf8Literals.Comma));
+                    // The next element's comment position sits on its leading trivia, which starts with
+                    // the comment, so the query must run before the line break to keep it on the same
+                    // line as the delimiter (the reference printer emits "comma, comment, newline").
+                    if ((context.GetFlags(next) & EmitFlags.NoLeadingComments) == 0 && context.GetCommentRange(next).Pos >= 0)
+                        parts.Add(new(CommentPosition: context.GetCommentRange(next).Pos, TrailingComment: true));
                     if (!sameLine) parts.Add(new(NewLine: true));
                 }
-                parts.Add(new(CommentPosition: (context.GetFlags(elements[i]) & EmitFlags.NoLeadingComments) == 0 ? context.GetCommentRange(elements[i]).Pos : -1, ListComment: true));
+                else if ((context.GetFlags(elements[i]) & EmitFlags.NoLeadingComments) == 0)
+                    parts.Add(new(CommentPosition: context.GetCommentRange(elements[i]).Pos, TrailingComment: true));
                 parts.Add(N(elements[i]));
             }
         if (HasTrailingComma(array.Elements)) parts.Add(T(Utf8Literals.Comma));
         if (array.Elements is { Count: > 0 } arrayElements)
-            parts.Add(new(CommentPosition: HasTrailingComma(array.Elements) ? arrayElements.End : arrayElements[^1].End));
+            {
+                // A trailing comma keeps the list open, so a comment after the last element is
+                // emitted as its trailing comment; without one the closing bracket shares the line
+                // with the last element and the reference printer drops that comment (its leading
+                // scan from the element end stops on the element text).
+                bool trailingComma = HasTrailingComma(array.Elements);
+                if (trailingComma)
+                    parts.Add(new(CommentPosition: arrayElements.End, TrailingComment: true));
+                else
+                    parts.Add(new(CommentPosition: arrayElements[^1].End));
+            }
         parts.Add(new(IndentationChange: -1, NewLine: true));
         parts.Add(ListPosition(array.Elements, true));
         parts.Add(T(Utf8Literals.CloseBracket));
