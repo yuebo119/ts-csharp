@@ -23,7 +23,7 @@ if (!label || !binaryDirectory) {
     process.exit(1);
 }
 
-const specs = ["medium", "huge", "tiny512", "dtsheavy", "small3", "longline", "errdense", "errdense-clean"];
+const specs = ["medium", "huge", "tiny512", "dtsheavy", "small3", "longline", "errdense", "errdense-clean", "comment-shapes"];
 const noEmit = new Set(["tiny512", "small3"]);
 const sha = data => createHash("sha256").update(data).digest("hex");
 const exe = process.platform === "win32" ? "tsgo-cs.exe" : "tsgo-cs";

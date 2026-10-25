@@ -245,4 +245,34 @@ for (const [name, bad] of [["errdense", true], ["errdense-clean", false]]) {
     }, ["src/**/*.ts"]));
 }
 
+// ---- comment-shapes: the comment-placement shapes that escaped the old gate (header + blank line
+// + import, stacked headers, many imports, JSDoc, line comments, comments between imports, bare and
+// type imports). Emit shape with nodenext so the CommonJS rewrite path runs: these were the forms
+// behind the VS Code file-header comment explosion (r64), now pinned so a regression turns the
+// byte gate red.
+{
+    const header = `/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+`;
+    const files = {
+        "f0-header-blank-import.ts": header + `\nimport * as b from './b.js';\nexport const v0 = b.w;\n`,
+        "f1-double-header.ts": header + header + `\nimport * as b from './b.js';\nimport * as c from './b.js';\nexport const v1 = b.w + c.w;\n`,
+        "f2-thirty-imports.ts": header + `\n` + Array.from({ length: 30 }, (_, i) => `import * as b${i} from './b.js';`).join("\n")
+            + `\nexport const v2 = ${Array.from({ length: 30 }, (_, i) => `b${i}.w`).join(" + ")};\n`,
+        "f3-jsdoc.ts": header + `/** doc comment */\nimport * as b from './b.js';\nexport const v3 = b.w;\n`,
+        "f4-line-comments.ts": header + `// line one\n// line two\nimport * as b from './b.js';\nexport const v4 = b.w;\n`,
+        "f5-between-imports.ts": `import * as b from './b.js';\n/* between */\nimport * as c from './b.js';\nexport const v5 = b.w + c.w;\n`,
+        "f6-bare-import.ts": header + `// bare\nimport './b.js';\nexport const v6 = 1;\n`,
+        "f7-type-import.ts": header + `import type { W } from './b.js';\nexport const v7: W = 1;\n`,
+        "b.ts": header + `export type W = number;\nexport const w = 42;\n`,
+    };
+    for (const [name, content] of Object.entries(files)) write(`comment-shapes/src/${name}`, content);
+    write("comment-shapes/tsconfig.json", tsconfig({
+        strict: true, target: "ES2024", module: "nodenext", moduleResolution: "nodenext", types: [], rootDir: "src",
+        outDir: "out", declaration: true,
+    }, ["src/**/*.ts"]));
+}
+
 console.log(`fixtures generated at ${fixtures}`);
