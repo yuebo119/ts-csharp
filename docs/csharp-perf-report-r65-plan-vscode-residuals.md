@@ -26,17 +26,21 @@
 
 **结论（两坑的共同机制）**：注释输出是"位置查询、抑制标志、游标推进"的**联合决策**（Go 里集中在 `getCommentRange` + `emitComments` 少数函数），本仓把这些决策散在多个入口，任何单入口推进/抑制都会在别的形态上反向恶化（A2 回退 371→1145、A3 357、bracket 3664 三个实测点）。**A2/A3 与 korean.js 类残例必须成组重构**（整函数对齐含抑制分支），不能单点修；A1 之所以成功，是因为它改的是列表路径内部的顺序与语义（局部、逐字节可证）。
 
-## 0.3 新发现的独立缺陷：map.js 的 computed key temp 位置（下一轮目标）
+## 0.3 map.js 的 computed key temp 位置（已实施，提交 4ecae6c）
 
-`vs/base/common/map.js`：本仓输出 `[( _c = Symbol.toStringTag, Symbol.iterator)]()`，Go 为 `[Symbol.iterator]()`（`_c` 为空格的无关差异）。**机制细化（2026-10-25 取证）**：Go 同文件也生成 temp（`_a`/`_b`/`_c` 文件级编号），差异在**发给了哪个 computed key**：
+`vs/base/common/map.js`：本仓曾输出 `[(_c = Symbol.toStringTag, Symbol.iterator)]()`，Go 为 `[Symbol.iterator]()`。**机制**：Go 同文件也生成 temp（`_a`/`_b`/`_c` 文件级编号），差异在**发给了哪个 computed key**：
 
-| 位置 | 源码形态 | Go | 本仓 |
+| 位置 | 源码形态 | Go | 本仓（修复前） |
 | --- | --- | --- | --- |
 | `ResourceMap` 类 | 字段 `readonly [Symbol.toStringTag] = 'ResourceMap'` | 类体首个方法处 flush：`*[(_a = Symbol.toStringTag, Symbol.iterator)]()` | 同（一致） |
 | `LinkedMap.keys()` 方法内 | **对象字面量** `{ [Symbol.iterator]() {...} }` | 无 temp | **错发 `_c`** |
 | `LinkedMap` 类 | 字段 `[Symbol.toStringTag] = 'LinkedMap'` | 类体方法处 flush `_c` | **漏发**（对象字面量处已消耗） |
 
-定位：`ClassFieldsTransformer.ComputedNameAsync`（`Emission/ClassFieldsTransformer.cs:153`）在遇到 computed name 时把 `environment?.Pending` 里积压的字段求值表达式内联进当前键。该 flush 应只发生在**类的直接类元素**（是否方法键），本仓对**方法体内对象字面量**的 computed name 也执行了 flush，导致 temp 落错位置。修法：flush 前限定"当前 computed name 属于类的类元素列表"（`classElement` 上下文或显式类体层级判定），并补最小夹具（类字段 computed 键 + 方法体内对象字面量 computed 方法）。此改动位于类字段 transform 核心（environment 栈语义），风险等级与 A2/A3 同级，须成组验证（9 夹具 + VS Code 计数）。
+**真因**：对象字面量成员同样以 `MethodDeclaration` 形态被 class-fields walk 访问（`classElement` 被设成该成员），`ComputedNameAsync` 的 flush 只做身份比较，于是 pending 求值表达式内联进了方法体内对象字面量的 computed name。**修法**：flush 需同时满足 `name 的父 == classElement` 且 `classElement 的父是 Class(Declaration|Expression)`。
+
+**验证**：`probe/computed-keys`（扩展为真实 map.ts 形态）与 Go 逐字节全等；VS Code 同批对比 **286→285**（唯一固定项即 map.js，零回归）；两次并行 emit 输出逐字节相同（确定性复核）；9 夹具 BYTECHECK-OK、safety ⊆ 基线、隔离巨文件批次 15 对 1.003。
+
+> 计数口径注：286/287 的读数差来自比较目录不同批（不同时间生成的 Go/C# 输出目录），同批对比（`det-a1` vs `det-a`，同一 Go 输出）的 286→285 是唯一有效读数。
 
 ## 0.4 arrays.js 形态的处置与一次测量误判的撤回（2026-10-25）
 
