@@ -152,14 +152,23 @@ internal sealed partial class ClassFieldsTransformer : SyntaxRewriter
 
     private async ValueTask<SyntaxNode> ComputedNameAsync(ComputedPropertyNameNode node)
     {
-        var saved = (environment, computedName);
+        var saved = (environment, computedName, classElement);
         computedName = true;
         if (environment?.Previous is { } previous) environment = previous;
         try
         {
             var result = Context.Clone(node);
             result.Expression = await VisitAsync(node.Expression);
-            if (saved.environment?.Pending is { Count: > 0 } expressions)
+            // Only a class element's own computed name takes part in the class-fields key order:
+            // the name's parent is the element itself and that element belongs to a class. Object
+            // literal members also visit as MethodDeclaration nodes (the walk sets classElement to
+            // them), so the parent-class check is what keeps their computed names out; flushing
+            // there moved the class's pending evaluators into the literal (measured: map.js emitted
+            // `[(_c = Symbol.toStringTag, Symbol.iterator)]` on an object literal and dropped the
+            // same flush from the class method).
+            bool elementName = ReferenceEquals(saved.classElement, parent)
+                && parent?.Parent is ClassDeclarationNode or ClassExpressionNode;
+            if (elementName && saved.environment?.Pending is { Count: > 0 } expressions)
             {
                 if (result.Expression is ParenthesizedExpressionNode parentheses)
                 {
@@ -172,7 +181,7 @@ internal sealed partial class ClassFieldsTransformer : SyntaxRewriter
             }
             return result;
         }
-        finally { (environment, computedName) = saved; }
+        finally { (environment, computedName, classElement) = saved; }
     }
 
     private bool HasLexical(SyntaxNode root, K kind)
