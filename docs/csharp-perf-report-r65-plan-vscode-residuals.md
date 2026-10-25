@@ -26,11 +26,9 @@
 
 **结论（两坑的共同机制）**：注释输出是"位置查询、抑制标志、游标推进"的**联合决策**（Go 里集中在 `getCommentRange` + `emitComments` 少数函数），本仓把这些决策散在多个入口，任何单入口推进/抑制都会在别的形态上反向恶化（A2 回退 371→1145、A3 357、bracket 3664 三个实测点）。**A2/A3 与 korean.js 类残例必须成组重构**（整函数对齐含抑制分支），不能单点修；A1 之所以成功，是因为它改的是列表路径内部的顺序与语义（局部、逐字节可证）。
 
-## 0.3 新发现的独立缺陷（下一轮目标）
+## 0.3 新发现的独立缺陷：map.js 的 computed key temp 位置（下一轮目标）
 
-`vs/base/common/map.js`：本仓输出 `[(_c = Symbol.toStringTag, Symbol.iterator)]()`，Go 为 `[Symbol.iterator]()`。**computed property name 的临时变量泄漏进属性键**（预设计方案应仅在键需多引用时生成临时变量，或该变量不应出现在产出里）。形态独立于注释，可能覆盖多个文件。
-
-**机制细化（2026-10-25 取证）**：Go 同文件也生成 temp（`_a`/`_b`/`_c` 文件级编号），差异在**发给了哪个 computed key**：
+`vs/base/common/map.js`：本仓输出 `[( _c = Symbol.toStringTag, Symbol.iterator)]()`，Go 为 `[Symbol.iterator]()`（`_c` 为空格的无关差异）。**机制细化（2026-10-25 取证）**：Go 同文件也生成 temp（`_a`/`_b`/`_c` 文件级编号），差异在**发给了哪个 computed key**：
 
 | 位置 | 源码形态 | Go | 本仓 |
 | --- | --- | --- | --- |
@@ -39,6 +37,13 @@
 | `LinkedMap` 类 | 字段 `[Symbol.toStringTag] = 'LinkedMap'` | 类体方法处 flush `_c` | **漏发**（对象字面量处已消耗） |
 
 定位：`ClassFieldsTransformer.ComputedNameAsync`（`Emission/ClassFieldsTransformer.cs:153`）在遇到 computed name 时把 `environment?.Pending` 里积压的字段求值表达式内联进当前键。该 flush 应只发生在**类的直接类元素**（是否方法键），本仓对**方法体内对象字面量**的 computed name 也执行了 flush，导致 temp 落错位置。修法：flush 前限定"当前 computed name 属于类的类元素列表"（`classElement` 上下文或显式类体层级判定），并补最小夹具（类字段 computed 键 + 方法体内对象字面量 computed 方法）。此改动位于类字段 transform 核心（environment 栈语义），风险等级与 A2/A3 同级，须成组验证（9 夹具 + VS Code 计数）。
+
+## 0.4 arrays.js 形态的处置与一次测量误判的撤回（2026-10-25）
+
+- **arrays.js 的 JSDoc 重复已随 A1 修复消失**：A1 之后该文件与 Go 逐字节全等（三向 `diff` 复核：并行 vs Go、ck1 vs Go、并行 vs ck1 全部为 0）。
+- **撤回"并发污染"假设**：曾观察到 arrays.js 在单线程/ck1 下与 Go 全等、并行下差异，据此提出"多 checker 并行 emit 跨文件污染"。复核发现比较基准 `vscode-r64-out` 是**被回退实验版（bracket 3664 那次）的旧产物**，目录未刷新；用当前二进制重跑后 `concurrent-only = 0`，286 处差异全部"单/并行同现"。**教训**：行为差分脚本的输出目录必须每次重跑或带版本标签。
+- **真实文件裁剪的交叉证据**：把 `arrays.ts` 整文件（949 行）+ 4 个依赖桩拷入夹具（`probe/arrays-real`），单文件下与 Go 全等，与上一条相互印证。
+- **当前 286 处差异的地形**：全部为单文件逻辑类。已定位：`map.js`（§0.3）、`deviceAccess.js`（A2 变换后注释归属）；未定位：`mainImpl.js`（首差在 `perf.mark` 段落）、`korean.js`（`// ㅎ` 双输出，A3 族）。
 
 ## 0. 实施结果（2026-10-25，提交 da4e450）
 
