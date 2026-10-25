@@ -18,7 +18,19 @@
 
 门禁：0/0、9 夹具 BYTECHECK-OK（产物逐字节不变）、safety 96 旗标 ⊆ 基线（关系相关旗标不越界）、ARCHITECTURE-OK、隔离巨文件批次 15 对 **1.006**（表3 纪律）。最小复现 `probe/partial` 两编译器一致。
 
-**剩余 39 条超集（另立项）**：TS2345 20 / TS7022 5 / TS2339 5 / TS2322 5 / TS2358 3 / TS7006 3 / TS7023 3 / TS7024 1 / TS2741 1 / TS2420 1 / TS2540 1。
+**剩余 39 条超集（已三族归因，另立项）**：
+
+| 族 | 条数 | 样本（本仓独有） | 形态结论 |
+| --- | ---: | --- | --- |
+| never 收敛 | 11 | `commandDetectionCapability.ts` TS2339/TS2322/TS2358：`Property 'preHandleResize' does not exist on type 'never'`、`'UnixPtyHeuristics' is not assignable to 'never'` | 形态收窄至 `this._h = register(new Holder(new Unix()))` 的多层推断链（字段声明 `Holder<IPtyHeuristics>` + 构造器赋值）；简化复现（单/双泛型 + 字段初始化器 `new Mutable<T>()`）两边一致未复现，需真实文件链继续裁剪 |
+| 自引用初始化 | 12 | TS7022/7023/7024/7006：`'response' implicitly has type 'any' … referenced directly or indirectly in its own initializer`（pullRequestQueryService.ts:273/540、chatWidget.ts:567/3452） | 本仓对自引用初始化推断的循环检测提前收敛为 any；Go 能收敛 |
+| mock 变体关系 | 16 | TS2345×13（chat test 的 mock 参数）、TS2741（`SinonSpiedInstance` 缺属性）、TS2420（`Partial<AbstractProblemCollector>` 不实现） | test 文件 mock 对象的关系判定 |
+
+### A2 实测修正（2026-10-25，代码已回退）
+
+按"`GetCommentRange` 沿 Original 链回退"实施后（`EmitContext.cs` 临时改动）：arr2 最小案例无改善，**VS Code 差异从 371 恶化到 1145**（新差异样本 `arrays.js` JSDoc 重复出现在方法体内）。原因：本仓的注释抑制（EmitFlags.NoComments/NoLeadingComments）与 Go 的 `getCommentRange` 是**同一个函数的完整语义**（Go 的实现在 synthesized/NoComments/original 三个条件下联合决策），单独补 original 回退绕过了抑制条件、放大了输出。
+
+**修正后的 A2 方案**：整函数对齐 Go 的 `getCommentRange`（含 `EmitFlags.NoComments` 抑制分支与 synthesized 判定），而不是只加回退；实施前先补 `arrays.js` 形态（JSDoc + 匿名类方法）进 comment-shapes 夹具作为回归样本。
 
 ## 0. 本轮已完成（提交 695bd6a）
 
