@@ -109,6 +109,9 @@ async function execute(backend, name, args, extraEnv = {}, command = executables
     if (["medium", "declarations", "tiny-files", "tiny-incremental", "huge-file", "build"].includes(name)) assert.equal(result.exitCode, 0, `${name}: ${result.stdout}${result.stderr}`);
     let stdout = result.stdout.replaceAll(folder.replaceAll("\\", "/"), "<workspace>").replaceAll(folder, "<workspace>").replaceAll("\r\n", "\n");
     stdout = stdout.replace(`Version ${packageManifest.version}`, "Version 7.1.0-dev");
+    // tsrs stamps its build identity after the version; the Go/C# baselines do not. Normalize the
+    // suffix so --version/--help compare the compiler version, not the port's packaging line.
+    stdout = stdout.replace(/ \(tsrs [^)]*\)/g, "");
     const ordinary = { exitCode: result.exitCode, stdout, stderr: result.stderr.replaceAll("\r\n", "\n"), files: await artifacts(folder) };
     return { ...result, ordinary, stdout: undefined, stderr: undefined };
 }
