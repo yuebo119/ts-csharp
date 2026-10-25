@@ -1,0 +1,74 @@
+# r65 立项：VS Code 残留问题的归因与修复方案（三类注释缺陷 + 诊断根因族）
+
+| 项 | 值 |
+| --- | --- |
+| 日期 | 2026-10-25 |
+| 状态 | 归因完成、最小复现全部到手；本文件为实施契约 |
+
+## 0. 本轮已完成（提交 695bd6a）
+
+`comment-shapes` 夹具入逐字节门禁族（`perf-fixtures.mjs` 生成 + `perf-verify.mjs` specs），覆盖 r64 爆炸形态（文件头注释 + 空行 + import、双头、30 import、JSDoc、行注释、import 间注释、bare/type import）。基线 label `r64-gate`，与 Go 参考产物 18 文件逐字节核对全等后入库。
+
+## 1. 残留 A：三类注释缺陷（371/10,818 文件，全部为位置语义差异）
+
+### A1 数组元素 trailing 行注释（最小复现：`probe/comment-cases/arr2`）
+
+| 源 | Go 输出 | 本仓输出 |
+| --- | --- | --- |
+| `'input', // Allow inputs…` | 注释在逗号后同行 | **丢失** |
+| `1, // one` | 同行 | 掉到下一行（`1,\n // one`） |
+| `[0,1,'IntlHash',0], // …` | 同行 | 丢失 |
+
+**取证**（TSHARP_TRACE_TRAILING 探针）：66 次 `TrailingComments` 调用中 60 次 `pos=-1`（变换重建节点的 CommentRange 未传播）；仅有的真实位置调用（如内层数组 pos=80）也扫不到注释——本仓的查询位置在**逗号之前**，`ScanCommentRanges(trailing)` 遇 `,` 即 break，而 Go 在逗号**之后**查询。字面量元素走 token 层打印（不建 node state），没有 trailing 查询通道。
+
+**方案**：对齐 Go printer.go `emitTrailingCommentsOfPosition` 的调用时序（列表项打印 = 元素 → 逗号 → trailing 查询），并让 token 层可携带 trailing 查询位置（`Part.CommentPosition` 已具备字段，缺的是字面量打印路径的挂接）。
+
+### A2 变换后 leading 注释错位（样本 `deviceAccess.js`）
+
+`export async function requestUsbDevice\n// https://wicg.github.io/webusb/\n(options)`：注释应在函数声明前，实际插到函数名与参数之间。
+
+**取证**：同族根因——estransform 重建的函数声明节点与参数列表的 CommentRange 未传播（`EmitContext.Clone` 虽保留 Pos/End，但**新建**节点走 `Factory.New*` 无位置、且 `SyntaxRewriter.generated.cs` 中 `Context.Clone` 路径 0 处调用 `SetOriginal`），注释查询命中错误 token。
+
+**方案**：在 `SyntaxRewriter` 的更新出口统一 `SetOriginal(clone, node)`，`EmitContext.GetCommentRange/GetSourceMapRange` 对无显式范围的节点沿 Original 链回退取范围（Go 的 `setTextRange/setOriginalNode` 契约的集中实现）；个别新建节点由变换显式 `CopyRange`。
+
+### A3 catch 块注释双挂（样本 `bootstrap-esm.js`：`catch { /* ignore */ /* ignore */ }`）
+
+走 `context.LeadingComments(node)` / `TrailingComments(node)` 的 SyntheticComment 路径，不经 `Comments()` 游标，故 `commentCursor` 无法去重。
+
+**方案**：找到把同一 `/* ignore */` 同时挂到 catch 块 leading 与 trailing 的变换点（预期在 estransform 的 downlevel/块搬运），按 Go 仅挂一侧；或在 `SyntheticComment` 输出前置同节点双挂去重。
+
+### A 验收
+
+每类修后：`vscode-diff.mjs` 差异文件数下降（当前 371）；`perf-verify` 全绿；三类最小形态加入 comment-shapes 夹具。
+
+## 2. 残留 B：诊断差异（本仓 114 条 vs Go 10 条，noEmit 口径）
+
+**归因结论：单一根因族 = 映射类型（Partial/Required）成员的 private/protected 修饰符判定丢失。**
+
+- 量化：本仓是 Go 的**严格超集**（多报 104、漏报 0）；分布 TS2345 73 / TS2352 12 / TS2322 5 / TS7022-24 9 / 其他 5；**集中于 test 文件**（mocha 类型场景）与非测试个位数。
+- **最小复现**（`probe/partial`）：
+  ```ts
+  class C { private _x = 1; }
+  declare const t: C;
+  const p: Partial<C> = t;   // Go: 无错误；本仓: TS2322 "Property '_x' is private in type 'C' but not in 'Partial<C>'"
+  const q = t as Partial<C>; // 同上 TS2352
+  ```
+- 定位：`ObjectRelations.cs:265-267` 以 `CheckFlags.ContainsPrivate` 判定；映射成员（`MappedMembers.cs:242`）不带该位、无 ValueDeclaration（Go 参考同样不设），差异在两处判定语义：
+  - Go `getDeclarationModifierFlagsFromSymbolEx`（`utilities.go:760`）对无声明符号返回 `ModifierFlagsNone`，本仓 `AccessFlags`（`Checker.Property.cs:145`）返回 **publicFlag**；
+  - Go 的关系侧 private 判定走 ModifierFlags 语义，本仓走 CheckFlags 位（Go 仅在 union/intersection 合成时设该位，`checker.go:21858`）。
+
+**候选修法（按风险排序）**：①映射成员继承 `original.ValueDeclaration/Parent`（一行级，使 AccessFlags 走声明分支，与 source 同声明 → 与 Go 行为一致）；②`AccessFlags` 对齐 Go 的"无声明 → 无修饰符"语义；③关系判定改 ModifierFlags。①先试，逐条对照最小复现与 VS Code 差异数。
+
+### B 验收
+
+最小复现两编译器输出一致；VS Code 全量诊断条数与 Go 同量级（10±2）；`perf-verify`/safety 全绿；`checker-algebra`/关系相关 safety 旗标不越界（触碰关系链路，按表3 过隔离巨文件批次）。
+
+## 3. 复现命令
+
+```sh
+# 三类注释
+node csharp/built/perf-cross/probe/vscode-repro/shapes.mjs      # 爆炸形态回归
+node csharp/built/perf-cross/probe/vscode-diff.mjs              # VS Code 全量产逐文件差集（当前 371）
+# 诊断（导出在 probe/vscode-diags/）
+cd C:/dev/GitHub/vscode && <bin> -p src --pretty false --noEmit > <out>
+```
