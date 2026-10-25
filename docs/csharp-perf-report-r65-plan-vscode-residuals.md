@@ -63,6 +63,24 @@
 
 最小复现两编译器输出一致；VS Code 全量诊断条数与 Go 同量级（10±2）；`perf-verify`/safety 全绿；`checker-algebra`/关系相关 safety 旗标不越界（触碰关系链路，按表3 过隔离巨文件批次）。
 
+### B 实验矩阵（2026-10-25 实测，代码已回退，树 = r64-gate）
+
+| 变体（`MappedMembers.cs` original 块） | 最小复现 | VS Code noEmit 分布 |
+| --- | --- | --- |
+| 无（原状） | TS2322 报 | TS2352 12 / TS2345 73 / TS2540 **0** |
+| 继承 `ValueDeclaration` | 仍报 | TS2352 11 / TS2345 77 / TS2540 **244** |
+| 继承 `Parent` | 仍报 | —（最小复现未过） |
+| **继承两者** | **不报（与 Go 一致）** | TS2352 **0** / TS2345 20 / TS2540 **244** |
+
+判据：**Go 与 tsrs 在 VS Code noEmit 下 TS2540 均为 0**（tsrs 诊断 10 条与 Go 逐字节同集）→ 244 条 TS2540 是本仓特有错误，继承 VD 是错误方向。
+
+机制结论（下一步实现的精确靶点）：本仓把**两种判定混在一处**——
+1. `AccessFlags`（`Checker.Property.cs:145-153`）在 `ValueDeclaration != null && Parent is Class` 时读**声明修饰符**（private/protected）；映射成员要判对 private 就必须两者都继承（上表第三、四行）。
+2. `IsReadonly`（`Checker.Property.cs:115-126`）第 2 分支同样读 `ValueDeclaration` 的 `readonly` 修饰符——继承 VD 后映射成员**被误判 readonly**（244 条 TS2540）。
+3. Go 参考把两者分开：access modifier 走 `getDeclarationModifierFlagsFromSymbol`（relater.go:4306 消费），readonly 只走 `CheckFlags.Readonly`（映射成员在创建时经 `isReadonlySymbol(modifiersProp)` 就已定好，`Checker.Property.cs` 的映射创建路径 `MappedMembers.cs:236-237` 同样如此）。
+
+**正确修法（替代一行级方案）**：让 `IsReadonly` 对 `CheckFlags.Mapped` 的成员**只读 CheckFlags.Readonly 位**（不落声明分支），`AccessFlags` 保持声明路径并为映射成员继承 VD+Parent——即两条路径按 Go 的语义分层。实施顺序：先加 `IsReadonly` 的 Mapped 早退（消 244 条），再加 AccessFlags 侧的继承（消 104 条）；两步各自单独过最小复现 + `perf-verify` + VS Code 计数。
+
 ## 3. 复现命令
 
 ```sh
