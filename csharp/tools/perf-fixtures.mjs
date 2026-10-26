@@ -420,6 +420,19 @@ export function objects(): C[] {
     }];
 }
 `,
+        // The extra dot for a numeric literal property access is skipped when the writer just
+        // emitted a comment, matching the reference's HasTrailingComment/Whitespace guards. The
+        // const-enum inliner attaches such a comment, so `B.BuiltIn.toString()` must print
+        // `1 /* B.BuiltIn */.toString()`; without the guard it printed `..toString()` (invalid JS,
+        // r74). The other shapes pin the double dot where it is still required.
+        "f16-numeric-dot.ts": `const enum B { BuiltIn = 1 }
+export const inlined = B.BuiltIn.toString();
+export const parenthesized = (1).toString();
+export const doubleDot = 1..toString();
+export const decimal = 1.5.toString();
+declare const x: number;
+export function identifier(): string { return x.toString(); }
+`,
         "b.ts": header + `export type W = number;\nexport const w = 42;\n`,
     };
     for (const [name, content] of Object.entries(files)) write(`comment-shapes/src/${name}`, content);

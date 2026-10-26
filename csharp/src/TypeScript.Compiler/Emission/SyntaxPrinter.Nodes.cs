@@ -536,9 +536,12 @@ public sealed partial class SyntaxPrinter
         bool positioned = property.Pos >= 0 && property.End >= 0 && property.Expression is { Pos: >= 0, End: >= 0 };
         bool before = positioned && LineOf(property.Expression.End) != LineOf(dotStart);
         bool after = positioned && property.Name is { Pos: >= 0 } && LineOf(dotStart) != LineOf(SkipTrivia(property.Name.Pos));
-        var dot = property.Expression is NumericLiteralNode number && (number.TokenFlags & TokenFlags.WithSpecifier) == 0
-            && NumberText(number).Span.IndexOfAny([(byte)'.', (byte)'e', (byte)'E']) < 0 ? Utf8Literals.ParentDirectory : Utf8Literals.Dot;
-        Push(N(property.Expression), Separator(before, false), property.QuestionDotToken is not null ? N(property.QuestionDotToken) : T(dot),
+        // A numeric literal needs a second dot (1..toString()) unless the writer just emitted a
+        // comment or trailing whitespace, which the reference guards with HasTrailingComment and
+        // HasTrailingWhitespace; the choice therefore happens when the part is drained, not here.
+        bool conditionalDotDot = property.Expression is NumericLiteralNode number && (number.TokenFlags & TokenFlags.WithSpecifier) == 0
+            && NumberText(number).Span.IndexOfAny([(byte)'.', (byte)'e', (byte)'E']) < 0;
+        Push(N(property.Expression), Separator(before, false), property.QuestionDotToken is not null ? N(property.QuestionDotToken) : new Part(Text: Utf8Literals.Dot, ConditionalDotDot: conditionalDotDot),
             Separator(after, false), N(property.Name), EndSeparator(after), EndSeparator(before));
     }
 

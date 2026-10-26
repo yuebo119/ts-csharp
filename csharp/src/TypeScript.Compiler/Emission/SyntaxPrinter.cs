@@ -75,7 +75,10 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
             InitializedFlag = 1 << 8,
             // Marks bracket text that the reference writes as punctuation: its tokens run no
             // comment queries, so a comment on the same line after a closing bracket is dropped.
-            NoTokenCommentsFlag = 1 << 9;
+            NoTokenCommentsFlag = 1 << 9,
+            // A `.` that becomes `..` unless the writer just emitted a comment or trailing
+            // whitespace (the reference guards the extra dot with HasTrailingComment/Whitespace).
+            ConditionalDotDotFlag = 1 << 10;
 
         private sealed class Payload
         {
@@ -98,7 +101,7 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
 
         internal Part(SyntaxNode? Node = null, Utf8String? Text = null, IReadOnlyList<Part>? Parts = null,
             int IndentationChange = 0, bool NewLine = false, bool EndNode = false, bool Raw = false, int? CommentPosition = null,
-            bool ListComment = false, bool TrailingComment = false, bool NoTokenComments = false, int NameScopeChange = 0, NodeList? GenerateList = null,
+            bool ListComment = false, bool TrailingComment = false, bool NoTokenComments = false, bool ConditionalDotDot = false, int NameScopeChange = 0, NodeList? GenerateList = null,
             SyntaxNode? GenerateNode = null, bool TrailingSemicolon = false, SyntaxNode? Helpers = null, int? DetachedPosition = null,
             SourceFileNode? Directives = null, object? PositionTarget = null, bool EndPosition = false)
         {
@@ -112,6 +115,7 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
             flags = (ushort)(InitializedFlag | (NewLine ? NewLineFlag : 0) | (EndNode ? EndNodeFlag : 0) | (Raw ? RawFlag : 0)
                 | (ListComment ? ListCommentFlag : 0) | (TrailingComment ? TrailingCommentFlag : 0)
                 | (TrailingSemicolon ? TrailingSemicolonFlag : 0) | (EndPosition ? EndPositionFlag : 0) | (NoTokenComments ? NoTokenCommentsFlag : 0)
+                | (ConditionalDotDot ? ConditionalDotDotFlag : 0)
                 | (Text is null ? 0 : TextSetFlag));
             payload = GenerateList is null && GenerateNode is null && Helpers is null && Directives is null && PositionTarget is null
                 ? null
@@ -125,6 +129,7 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
         internal SyntaxNode? Node => node;
         internal bool Initialized => (flags & InitializedFlag) != 0;
         internal bool NoTokenComments => (flags & NoTokenCommentsFlag) != 0;
+        internal bool ConditionalDotDot => (flags & ConditionalDotDotFlag) != 0;
         internal Utf8String? Text => (flags & TextSetFlag) != 0 ? text : null;
         internal IReadOnlyList<Part>? Parts => parts;
         internal int IndentationChange => indentationChange;
@@ -289,6 +294,8 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
             {
                 if (part.Raw)
                     writer.Write(text);
+                else if (part.ConditionalDotDot)
+                    writer.Write(writer.HasTrailingComment || writer.HasTrailingWhitespace ? Utf8Literals.Dot : Utf8Literals.ParentDirectory);
                 else
                     Code(text, part.NoTokenComments);
             }
