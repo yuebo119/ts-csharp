@@ -634,7 +634,12 @@ public sealed partial class SyntaxPrinter
         bool preserveLines = array.Pos >= 0 && array.Elements is { Count: > 1 } originalElements
             && originalElements.Skip(1).Where((node, index) => context.MostOriginal(node).Parent is ArrayLiteralExpressionNode parent
                 && parent == context.MostOriginal(originalElements[index]).Parent && NewLineBetween(originalElements[index], node)).Any();
-        if (!array.MultiLine && !preserveLines)
+        // The array list format carries LFPreserveLines (but not LFMultiLine), so the closing
+        // bracket follows the source even when the printer option is off: an array whose `]` sits
+        // on its own line takes the multi-line path, while `array.MultiLine` alone forces the break
+        // through the LFPreferNewLine equivalent. Only a bracket on the last element line may use
+        // the single-line list.
+        if (!array.MultiLine && !preserveLines && ClosingLines(array, array.Elements?.LastOrDefault(), array.Elements?.End ?? -1) == 0)
         {
             Push(List(array.Elements, Utf8Literals.OpenBracket, Utf8Literals.CommaSpace, HasTrailingComma(array.Elements) ? Utf8Literals.CommaCloseBracket : Utf8Literals.CloseBracket, true, indent: true));
             return;
@@ -689,7 +694,7 @@ public sealed partial class SyntaxPrinter
         // `[`) and otherwise decides from the source lines, so `five, five]);` stays on one line
         // while `[\n 1,\n 2];` breaks before the bracket. The object path keeps a constant break.
         parts.Add(new(IndentationChange: -1,
-            NewLine: array.MultiLine || ClosingLines(array, array.Elements?.LastOrDefault(), array.Elements?.End ?? -1, true) > 0));
+            NewLine: array.MultiLine || ClosingLines(array, array.Elements?.LastOrDefault(), array.Elements?.End ?? -1) > 0));
         parts.Add(ListPosition(array.Elements, true));
         parts.Add(T(Utf8Literals.CloseBracket));
         Push(new Part(Parts: parts));

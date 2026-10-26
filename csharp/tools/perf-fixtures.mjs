@@ -456,6 +456,25 @@ export function callers() {
     ]);
 }
 `,
+        // A single-element array whose `[` shares the element line still follows the source for the
+        // closing bracket: the array list format carries LFPreserveLines (but not LFMultiLine), so
+        // `[{\n}\n]` breaks before `]` while `[{\n}]` stays joined (r76). The elision array `[,\n]`
+        // belongs to the same rule.
+        "f18-array-close-single-element.ts": `export const arrBreak = [{
+        previewText: "foo"
+    }
+];
+export const arrJoin = [{
+        previewText: "foo"
+    }];
+export const arrBreak2 = [
+    {
+        previewText: "foo"
+    }
+];
+export const arrElision = [,
+];
+`,
         "b.ts": header + `export type W = number;\nexport const w = 42;\n`,
     };
     for (const [name, content] of Object.entries(files)) write(`comment-shapes/src/${name}`, content);
