@@ -67,7 +67,12 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
     private readonly struct Part
     {
         private const ushort NewLineFlag = 1 << 0, EndNodeFlag = 1 << 1, RawFlag = 1 << 2, ListCommentFlag = 1 << 3,
-            TrailingCommentFlag = 1 << 4, TrailingSemicolonFlag = 1 << 5, EndPositionFlag = 1 << 6, TextSetFlag = 1 << 7;
+            TrailingCommentFlag = 1 << 4, TrailingSemicolonFlag = 1 << 5, EndPositionFlag = 1 << 6, TextSetFlag = 1 << 7,
+            // Distinguishes a constructed part from a value-initialized `default(Part)`: the two
+            // position fields use a -1 sentinel, so a zeroed struct would otherwise read as a
+            // valid query position 0 (measured: every default part ran a detached-comment query
+            // at 0, printing comments inside a later statement).
+            InitializedFlag = 1 << 8;
 
         private sealed class Payload
         {
@@ -101,7 +106,7 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
             commentPosition = CommentPosition ?? -1;
             nameScopeChange = NameScopeChange;
             detachedPosition = DetachedPosition ?? -1;
-            flags = (ushort)((NewLine ? NewLineFlag : 0) | (EndNode ? EndNodeFlag : 0) | (Raw ? RawFlag : 0)
+            flags = (ushort)(InitializedFlag | (NewLine ? NewLineFlag : 0) | (EndNode ? EndNodeFlag : 0) | (Raw ? RawFlag : 0)
                 | (ListComment ? ListCommentFlag : 0) | (TrailingComment ? TrailingCommentFlag : 0)
                 | (TrailingSemicolon ? TrailingSemicolonFlag : 0) | (EndPosition ? EndPositionFlag : 0)
                 | (Text is null ? 0 : TextSetFlag));
@@ -115,6 +120,7 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
         }
 
         internal SyntaxNode? Node => node;
+        internal bool Initialized => (flags & InitializedFlag) != 0;
         internal Utf8String? Text => (flags & TextSetFlag) != 0 ? text : null;
         internal IReadOnlyList<Part>? Parts => parts;
         internal int IndentationChange => indentationChange;
@@ -258,13 +264,13 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
                 writer.WriteTrailingSemicolon();
             else if (part.Helpers is { } helpers)
                 WriteHelpers(helpers);
-            else if (part.DetachedPosition is { } detachedPosition)
+            else if (part.Initialized && part.DetachedPosition is { } detachedPosition)
                 DetachedComments(detachedPosition);
             else if (part.Directives is { } directives)
                 WriteDirectives(directives);
             else if (part.NewLine)
                 writer.WriteLine();
-            else if (part.CommentPosition is { } position)
+            else if (part.Initialized && part.CommentPosition is { } position)
             {
                 if (part.ListComment)
                     ListComments(position);

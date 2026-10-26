@@ -275,6 +275,12 @@ for (const [name, bad] of [["errdense", true], ["errdense-clean", false]]) {
         // blocks, function bodies, and empty object/array/type-literal brackets were already
         // single-emission shapes; they are pinned here so the block fix cannot move them.
         "f9-empty-block-comments.ts": `declare const x: number;\ndeclare function g(): void;\nexport function a() { try { g(); } catch { /* c1 */ } }\nexport function b() { try { g(); } finally { /* c2 */ } }\nexport function c() {\n    try { g(); } catch {\n        /* c3 */\n    }\n}\nexport function d() {\n    /* c4 */\n}\nexport const o = { /* c5 */ };\nexport const arr = [ /* c6 */ ];\nexport type T = { /* c7 */ };\nexport const f2 = () => { /* c8 */ };\n`,
+        // Detached comments around a rewritten statement list: a comment separated from the
+        // following code by a blank line belongs to the statement list and must print after the
+        // module prologue (`c2`), while a comment leading an erased declaration is dropped (`c1`).
+        // Emitting them from a value-initialized work item instead printed `c1` inside the
+        // synthesized `Object.defineProperty(...)` preamble (r66 A2).
+        "f10-detached-comments.ts": header + `\n// c1 leads an erased declaration\n\ninterface Unused { a: number }\n\n// c2 separated from the first statement\n\nexport const v10 = 1;\n`,
         "b.ts": header + `export type W = number;\nexport const w = 42;\n`,
     };
     for (const [name, content] of Object.entries(files)) write(`comment-shapes/src/${name}`, content);
