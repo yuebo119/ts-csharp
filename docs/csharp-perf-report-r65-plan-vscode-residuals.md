@@ -42,7 +42,19 @@
 
 > 计数口径注：286/287 的读数差来自比较目录不同批（不同时间生成的 Go/C# 输出目录），同批对比（`det-a1` vs `det-a`，同一 Go 输出）的 286→285 是唯一有效读数。
 
-## 0.4 arrays.js 形态的处置与一次测量误判的撤回（2026-10-25）
+## 0.6 注释成组重构的第三轮尝试（2026-10-25，三个负结果，全部回退）
+
+本轮对注释成组重构做了三组实验，全部实测后回退，树保持在 4ecae6c（map 修复）：
+
+| 尝试 | 内容 | 实测 | 处置 |
+| --- | --- | --- | --- |
+| getCommentRange 三条件 | NoComments 抑制 + synthesized 沿 original 回退 + 显式 range 优先 | A3 catch 双挂**未修**（双挂不经 range 查询）；jsdoc-param 出现 JSDoc 重复（参数声明与生成的赋值语句双重输出） | 回退 |
+| 静态字段降级门控 | 仅初始化器含 this/super 才生成静态块 | **前提被同配置复核推翻**：Go 在 useDefineForClassFields:false 下对静态字段**一律**降级为静态块；早先"Go 保留原生字段"的读数来自旧配置产物（夹具目录污染重演） | 回退 |
+| 参数属性语句 NoComments | 生成的 `this.x = x` 语句设 NoComments | JSDoc 重复仍在（源头不在此语句） | 回退 |
+
+**下一步的正道（修正后的方案）**：注释成组重构必须"注入点 + 查询"成套对齐——先在 transform 侧枚举 Go 与本仓的 `EmitFlags.NoComments`/`SetCommentRange` 注入点差异（Go 的 class-fields/ES transforms 对生成语句普遍设 NoComments，本仓多处缺失），再同步对齐 `getCommentRange` 的三条件；两者缺一都会在另一侧形态上恶化（本轮 1145/357/3664/357 与 A3 未修共五个实测点）。
+
+**夹具沉淀（`built/perf-cross/probe/comment-cases/`，均同配置双编译器生成）**：`arr2`（A1 正样本，全等）、`catch-korean`（A3 双挂稳定复现，两种 catch 形态）、`jsdoc-param`（参数属性 JSDoc 重复，需 useDefineForClassFields:false）、`computed-keys`（map 修复正样本，全等）。四者可直接作为下一轮的行为差分基准；入 gate 前需逐字节与 Go 全等。
 
 - **arrays.js 的 JSDoc 重复已随 A1 修复消失**：A1 之后该文件与 Go 逐字节全等（三向 `diff` 复核：并行 vs Go、ck1 vs Go、并行 vs ck1 全部为 0）。
 - **撤回"并发污染"假设**：曾观察到 arrays.js 在单线程/ck1 下与 Go 全等、并行下差异，据此提出"多 checker 并行 emit 跨文件污染"。复核发现比较基准 `vscode-r64-out` 是**被回退实验版（bracket 3664 那次）的旧产物**，目录未刷新；用当前二进制重跑后 `concurrent-only = 0`，286 处差异全部"单/并行同现"。**教训**：行为差分脚本的输出目录必须每次重跑或带版本标签。
