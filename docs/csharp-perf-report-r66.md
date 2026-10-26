@@ -93,8 +93,8 @@ else if (part.Initialized && part.CommentPosition is { } position)
 | 类 | 数量 | 说明 |
 | --- | --- | --- |
 | 非空列表开括号的 trailing 注释被保留 | 首行分类记入 structural | 例：`ipc.net.test.js` 的 `const frames = [  // contains "Hello"`——Go 丢弃 `[` 后的同行注释，本仓把它单独成行输出（该文件 11 vs Go 10 命中，且此差异在 A3/A2 修复前后一致，非本轮引入） |
+| const enum 内联元素的末元素 trailing 注释被保留 | 3（`korean.js` 内三处） | 最小复现 `probe/comment-cases/arr4`：`const enum A { g = 103, z = 122 }` + `Object.freeze([A.z, A.g, // tail-hangul])` → Go 输出 `103 /* A.g */,`，本仓输出 `103 /* A.g */, // tail-hangul`。机制：被内联的元素在参考实现里是合成节点（无位置 → 节点级注释查询整条跳过），而参考实现对**非空**带括号列表的闭括号不做前导注释查询（`if isEmpty && !isNil` 才查），所以最后一个元素之后的注释只能由该元素自身的 trailing 查询发出，合成后即消失；本仓 r65 A1 在 `BuildList` 的尾逗号分支加了 `CommentPosition: list.End, TrailingComment: true`，把该注释补了出来。非末元素的同行注释两侧都保留（由下一元素的前导查询承担）。同一文件里 `korean.js` 的 4 处 `ㅎ` 只有 3 处是元素注释（另 1 处在 JSDoc 表格内，两侧一致） |
 | 注释缩进量 | 5 | `sseParser.js`、`capiWireCodec.js`、`extHostFileSystemEventService.js`、`terminalTypeAheadAddon.js`、`path.test.js`（首行分类为 comment-placement，行内容相同、缩进差 4 空格） |
-| `korean.js` 末元素注释 | 1 | `103 /* AsciiCode.g */, // ㅎ`——Go 丢弃尾逗号元素后的同行注释，本仓保留（与 arr2 的“末元素无尾逗号”同族） |
 
 首行分类脚本把“本仓插入了 Go 没有的注释行”记为 structural，故 117 是该族的上界。
 
@@ -105,6 +105,6 @@ else if (part.Initialized && part.CommentPosition is { } position)
 
 ## 7 未决与下一步
 
-1. 残留两类注释项（开括号/尾逗号后的同行注释被保留、缩进量 5 处）——形态已定位到具体文件与行，属“列表分隔符后的注释归属”小族。
+1. 残留两类注释项（§5 前两行）——形态与最小复现均已就位：`arr4`（const enum 内联元素）与 `ipc.net.test.js` 形态（开括号同行注释）。**注意**：两类的现行为都源自 r65 A1 加入的查询（`BuildList` 尾逗号分支的 `list.End` trailing、空列表注释部件），而该区域在 r65 已有三次单点回退记录（288→1145/357/3664），因此下一轮应先做**带探针的对照**（固定 `arr4` + `arr2` + `ipc` 三形态，逐查询站点打印归属），再决定是否把闭括号前的查询限制到“末元素仍持有源节点”的情形，而不是直接改查询。
 2. `arrvar` 的 `];` 闭括号换行（非注释）。
 3. 诊断族：族 1 `never`（11，需真实文件裁剪）、自引用初始化 12、mock 变体 16。
