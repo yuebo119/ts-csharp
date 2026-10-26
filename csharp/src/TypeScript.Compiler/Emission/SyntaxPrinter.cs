@@ -714,6 +714,11 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
             // reference's `previousSibling.End()` choice.
             if (bracketList && nodes is NodeList { Count: > 0 } tail && tail[^1].End > 0)
                 parts.Add(new(CommentPosition: tail[^1].End));
+            // An empty bracketed list gets the same pair of queries in the reference: a trailing one
+            // at the list start (added above) and a leading one at the list end, which is what emits
+            // a comment sitting on its own line inside the braces.
+            else if (bracketList && nodes is NodeList { Count: 0 } emptyEnd && emptyEnd.End > 0)
+                parts.Add(new(CommentPosition: emptyEnd.End));
             if (closingLine) parts.Add(new(NewLine: true));
             parts.Add(new(Text: closingLine ? after.TrimStart((byte)' ') : after, NoTokenComments: true));
         }

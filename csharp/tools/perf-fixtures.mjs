@@ -433,6 +433,29 @@ export const decimal = 1.5.toString();
 declare const x: number;
 export function identifier(): string { return x.toString(); }
 `,
+        // Empty bracketed lists carry the same pair of comment queries as non-empty ones in the
+        // reference: a trailing query at the list start and a leading one at the list end. Only the
+        // first existed here, so a comment on its own line inside `{` / `[` was dropped (r75).
+        "f17-empty-list-comments.ts": `export const objOwnLine = {
+    // own line inside an empty object
+};
+export const arrOwnLine = [
+    // own line inside an empty array
+];
+export const objSameLine = { /* same line */ };
+export const arrSameLine = [ /* same line */ ];
+export const objPlain = {};
+export const arrPlain = [];
+declare function g(o: object): void;
+declare function h(a: number[]): void;
+export function callers() {
+    g({
+        // own line in a call argument
+    });
+    h([
+    ]);
+}
+`,
         "b.ts": header + `export type W = number;\nexport const w = 42;\n`,
     };
     for (const [name, content] of Object.entries(files)) write(`comment-shapes/src/${name}`, content);
