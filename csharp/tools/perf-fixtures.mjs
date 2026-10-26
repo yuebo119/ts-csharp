@@ -325,6 +325,33 @@ export const inlinedRun = Object.freeze([
     // keep8
 ]);
 `,
+        // Comments before a closing brace: the clause list of a switch owns them, so they print at
+        // the clause indent. Without that list-end query they fall through to the `}` token query,
+        // which runs after the indent was decreased and printed them one level too shallow (r68).
+        "f12-switch-tail-comments.ts": `export function f(x: string): number {
+    switch (x) {
+        case "a":
+            return 1;
+        // keep1 clause-level comment before the closing brace
+    }
+    return 0;
+}
+export function g() {
+    if (true) {
+        return;
+    }
+    // keep2 block-level comment before the closing brace
+}
+export function h(x: string): number {
+    switch (x) {
+        default: {
+            return 2;
+        }
+        // keep3 after a braced clause
+    }
+    return 0;
+}
+`,
         "b.ts": header + `export type W = number;\nexport const w = 42;\n`,
     };
     for (const [name, content] of Object.entries(files)) write(`comment-shapes/src/${name}`, content);

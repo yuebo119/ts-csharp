@@ -982,7 +982,10 @@ public sealed partial class SyntaxPrinter
         Push(T(Utf8Literals.Switch), N(statement.Expression), T(Utf8Literals.CloseParenSpace), N(statement.CaseBlock));
 
     private void Emit(CaseBlockNode block) =>
-        Push(BlockMembers(block.Clauses));
+        // The clause list carries the comments before the closing brace: without the list-end
+        // query they fall through to the `}` token query, which runs after the indent has been
+        // decreased and prints them one level too shallow.
+        Push(BlockMembers(block.Clauses, endComments: true));
 
     private void Emit(CaseOrDefaultClauseNode clause)
     {
