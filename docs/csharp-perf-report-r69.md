@@ -41,3 +41,18 @@ parts.Add(new(IndentationChange: -1,
 ## 4 残留（50 项）
 
 首类样本 `testUtils.js:5`：参考实现 `export function flakySuite(title, fn) {`，本仓 `export function flakySuite(title, fn) /* Suite */ {`（多出一条 `/* Suite */`）。该形态在 r67/r68/r69 之前即存在，属独立族（疑似参数列表内的注释归属或合成注释），下一轮单独归因。其余为 `path.test.js` 一类的数组/表格注释混合形态。
+
+## 5 「`)` 之后同行注释」的单点尝试：实测为平局，已回退（2026-10-26）
+
+按“函数签名的参数表 `)` 不查 trailing 注释”改 `TokenComments`（`K.CloseParenToken when node is IFunctionSignature => false`）后，`testUtils.js` 与 `paren1/paren2/paren3` 三组夹具（函数声明/箭头/方法/new/控制流/调用共 12 形态）全部与 Go 对齐，VS Code 差异却仍是 50：集合对比显示**固定 1、新增 1**——新增的是 `baseCellViewModel.js`，其构造函数参数表里有一整行被注释掉的参数：
+
+```ts
+constructor(
+    private readonly _inlineChatSessionService: IInlineChatSessionService,
+    // private readonly _keymapService: INotebookKeymapService
+) {
+```
+
+参考实现由列表尾部的 `emitLeadingComments(childrenTextRange.End())` 发出该整行注释；本仓没有这条列表尾查询，实际是由 `)` token 的 **leading** 查询兼职发出（`Code()` 的 token 扫描）。因此“关 `)` 的查询”同时关掉了这条合法输出，左右互抵。
+
+进一步的拆分尝试（只关 trailing、保留 leading）实测回归更大：VS Code 差异 50 → 606（新增 557），说明 `)` 的 leading 查询在真实工程里仍在承担大量列表尾注释，而且会在错误位置捞出注释。**结论：这条族不能单点修**。忠实做法是成套改造——把带括号列表的括号按参考实现那样当**标点**写出（不跑 token 注释查询），同时在列表尾显式加一条 leading 查询（对齐 `emitLeadingComments(childrenTextRange.End())`）；块的 `{`/`}` 必须保留 token 查询（A3 的 `catch { /* ignore */ }` 依赖它）。该改造需要独立一轮并过完整的门禁与集合对比，本轮按纪律回退，树停在 r69 状态（`r70-revert` 门禁 `BYTECHECK-OK` 对 `r69-c`）。
