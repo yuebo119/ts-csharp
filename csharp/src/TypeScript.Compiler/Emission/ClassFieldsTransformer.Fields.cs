@@ -117,7 +117,9 @@ internal sealed partial class ClassFieldsTransformer
             }
             initializer ??= Context.VoidZero();
             SyntaxNode result;
-            if (!UseDefine || name is PrivateIdentifierNode)
+            // A parameter property whose field stays native is assigned, not redefined: the field
+            // declaration already defines it, and the reference emits `this.x = x` for it.
+            if (!UseDefine || name is PrivateIdentifierNode || ParameterProperty(node) && environment?.HoistInitializers != true)
             {
                 var access = MemberAccess(receiver, name);
                 Context.AddFlags(access, EmitFlags.NoLeadingComments);
@@ -177,7 +179,8 @@ internal sealed partial class ClassFieldsTransformer
 
     private async ValueTask<SyntaxNode?> ConstructorAsync(ConstructorDeclarationNode? node, SyntaxNode container)
     {
-        if (environment?.HoistInitializers != true) return node is null ? null : await VisitEachChildAsync(node);
+        if (environment?.HoistInitializers != true && environment?.ParameterProperties != true)
+            return node is null ? null : await VisitEachChildAsync(node);
         var saved = (constructorSuper, constructorInitializers, classElement, iteration);
         constructorSuper = null;
         constructorInitializers = null;
@@ -191,7 +194,7 @@ internal sealed partial class ClassFieldsTransformer
             if (LowerPrivate && environment.Instances is { } instances)
                 initializers.Add(F.NewExpressionStatement(Context.MethodCall(instances, "add"u8, [F.NewKeywordExpression(K.ThisKeyword)])));
             var properties = Members(container).OfType<PropertyDeclarationNode>().Where(p => !Static(p)).ToArray();
-            foreach (var property in properties.Where(ParameterProperty).Concat(properties.Where(p => !ParameterProperty(p) && (UseDefine || p.Initializer is not null || LowerPrivate && (p.Name is PrivateIdentifierNode || AutoAccessor(p))))))
+            foreach (var property in properties.Where(ParameterProperty).Concat(properties.Where(p => environment.HoistInitializers == true && !ParameterProperty(p) && (UseDefine || p.Initializer is not null || LowerPrivate && (p.Name is PrivateIdentifierNode || AutoAccessor(p))))))
                 if (await PropertyExpressionAsync(property, F.NewKeywordExpression(K.ThisKeyword)) is { } expression) initializers.Add(PropertyStatement(expression, property));
             List<SyntaxNode> statements = [];
             var originalBody = node?.Body as BlockNode;

@@ -475,6 +475,37 @@ export const arrBreak2 = [
 export const arrElision = [,
 ];
 `,
+        // Parameter properties of a class nested inside a constructor body: the constructor of the
+        // *outer* class is lowered for its field initializer, and the nested class's constructor
+        // must be lowered too even though the nested class has no field initializers of its own.
+        // Bailing out there dropped every `this.x = x` assignment (r77; measured on a real VS Code
+        // file where a local `ResizeState` class lost all four assignments).
+        "f19-local-class-parameter-properties.ts": `export class Outer1 {
+    element = { flag: 1 };
+    constructor(private x: number) {
+        class Inner {
+            constructor(readonly a: number, public b = false) { }
+        }
+        void new Inner(x, false);
+    }
+}
+export class Outer2 {
+    private _content = new Map<string, number>();
+    constructor(
+        private readonly editor: string,
+        private readonly _storage: string,
+    ) {
+        class ResizeState {
+            constructor(
+                readonly persistedSize: string | undefined,
+                public persistHeight = false,
+            ) { }
+        }
+        void ResizeState;
+        void this._content;
+    }
+}
+`,
         "b.ts": header + `export type W = number;\nexport const w = 42;\n`,
     };
     for (const [name, content] of Object.entries(files)) write(`comment-shapes/src/${name}`, content);

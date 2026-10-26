@@ -18,6 +18,9 @@ internal sealed partial class ClassFieldsTransformer : SyntaxRewriter
         internal IdentifierNode? ClassName, Instances;
         internal readonly Dictionary<object, PrivateInfo> PrivateNames = [];
         internal bool Decorated, HoistInitializers;
+        // A constructor with parameter properties must be lowered even when no field initializer
+        // needs hoisting: the assignments are the only place those parameters are written.
+        internal bool ParameterProperties;
         internal List<SyntaxNode> Pending = [];
     }
 
@@ -234,6 +237,7 @@ internal sealed partial class ClassFieldsTransformer : SyntaxRewriter
                 && p.Name is not PrivateIdentifierNode && !AutoAccessor(p) && !SemanticSyntax.HasModifier(Context.MostOriginal(p), K.AbstractKeyword)
                 && LowerInitializers && (UseDefine || p.Initializer is not null));
             environment.HoistInitializers |= LowerPrivate && Members(node).Any(m => !Static(m) && (m.DeclarationName is PrivateIdentifierNode || AutoAccessor(m)));
+            environment.ParameterProperties = Members(node).OfType<PropertyDeclarationNode>().Any(p => !Static(p) && ParameterProperty(p));
             bool transformStatics = LowerPrivate && statics.Any(m => m is ClassStaticBlockDeclarationNode || m is PropertyDeclarationNode { Initializer: not null });
             IdentifierNode? temp = null;
             if (constructorReference || !isDeclaration && !environment.Decorated && transformStatics)
