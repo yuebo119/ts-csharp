@@ -72,7 +72,10 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
             // position fields use a -1 sentinel, so a zeroed struct would otherwise read as a
             // valid query position 0 (measured: every default part ran a detached-comment query
             // at 0, printing comments inside a later statement).
-            InitializedFlag = 1 << 8;
+            InitializedFlag = 1 << 8,
+            // Marks bracket text that the reference writes as punctuation: its tokens run no
+            // comment queries, so a comment on the same line after a closing bracket is dropped.
+            NoTokenCommentsFlag = 1 << 9;
 
         private sealed class Payload
         {
@@ -95,7 +98,7 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
 
         internal Part(SyntaxNode? Node = null, Utf8String? Text = null, IReadOnlyList<Part>? Parts = null,
             int IndentationChange = 0, bool NewLine = false, bool EndNode = false, bool Raw = false, int? CommentPosition = null,
-            bool ListComment = false, bool TrailingComment = false, int NameScopeChange = 0, NodeList? GenerateList = null,
+            bool ListComment = false, bool TrailingComment = false, bool NoTokenComments = false, int NameScopeChange = 0, NodeList? GenerateList = null,
             SyntaxNode? GenerateNode = null, bool TrailingSemicolon = false, SyntaxNode? Helpers = null, int? DetachedPosition = null,
             SourceFileNode? Directives = null, object? PositionTarget = null, bool EndPosition = false)
         {
@@ -108,7 +111,7 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
             detachedPosition = DetachedPosition ?? -1;
             flags = (ushort)(InitializedFlag | (NewLine ? NewLineFlag : 0) | (EndNode ? EndNodeFlag : 0) | (Raw ? RawFlag : 0)
                 | (ListComment ? ListCommentFlag : 0) | (TrailingComment ? TrailingCommentFlag : 0)
-                | (TrailingSemicolon ? TrailingSemicolonFlag : 0) | (EndPosition ? EndPositionFlag : 0)
+                | (TrailingSemicolon ? TrailingSemicolonFlag : 0) | (EndPosition ? EndPositionFlag : 0) | (NoTokenComments ? NoTokenCommentsFlag : 0)
                 | (Text is null ? 0 : TextSetFlag));
             payload = GenerateList is null && GenerateNode is null && Helpers is null && Directives is null && PositionTarget is null
                 ? null
@@ -121,6 +124,7 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
 
         internal SyntaxNode? Node => node;
         internal bool Initialized => (flags & InitializedFlag) != 0;
+        internal bool NoTokenComments => (flags & NoTokenCommentsFlag) != 0;
         internal Utf8String? Text => (flags & TextSetFlag) != 0 ? text : null;
         internal IReadOnlyList<Part>? Parts => parts;
         internal int IndentationChange => indentationChange;
@@ -286,7 +290,7 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
                 if (part.Raw)
                     writer.Write(text);
                 else
-                    Code(text);
+                    Code(text, part.NoTokenComments);
             }
             else if (part.Parts is { } parts)
             {
@@ -466,7 +470,7 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
         return sourceScanner.TokenStart;
     }
 
-    private void Code(Utf8String text)
+    private void Code(Utf8String text, bool noTokenComments = false)
     {
         if (fastCode)
         {
@@ -496,7 +500,7 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
                     start = sourceScanner.TokenStart;
                     end = sourceScanner.Position;
                     matched = end <= state.Node.End;
-                    if (sourceHasComments && matched && TokenComments(state.Node, scanner.Kind) && context.ParseNode(state.Node)?.Kind == state.Node.Kind && state.Cursor != state.Node.Pos)
+                    if (!noTokenComments && sourceHasComments && matched && TokenComments(state.Node, scanner.Kind) && context.ParseNode(state.Node)?.Kind == state.Node.Kind && state.Cursor != state.Node.Pos)
                         LeadingComments(state.Cursor);
                 }
             }
@@ -526,7 +530,7 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
             if (matched)
             {
                 state!.Cursor = end;
-                if (sourceHasComments && end != state.Node.End && TokenComments(state.Node, scanner.Kind))
+                if (!noTokenComments && sourceHasComments && end != state.Node.End && TokenComments(state.Node, scanner.Kind))
                     TrailingComments(end, state.Node.Kind != K.JsxExpression);
             }
             previous = scanner.Position;
@@ -684,19 +688,27 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
             parts.Add(new(IndentationChange: -1));
         bool closingLine = (options.PreserveSourceNewlines || states.Peek().Node is ImportAttributesNode) && nodes is { Count: > 0 }
             && after.Length != 0 && ClosingLines(states.Peek().Node, nodes[^1], (nodes as NodeList)?.End ?? -1) > 0;
+        bool bracketList = before.Length != 0 && before[0] is (byte)'(' or (byte)'[' or (byte)'{';
         if (nodes is NodeList { Count: > 0 } list && after.Length > 1 && after[0] == ',')
         {
             parts.Add(T(Utf8Literals.Comma));
             parts.Add(new(CommentPosition: list.End, TrailingComment: true));
+            // The reference emits the comments before the closing bracket from the list tail, as a
+            // leading query; the bracket itself is punctuation and runs no token queries.
+            if (bracketList) parts.Add(new(CommentPosition: list.End));
             parts.Add(ListPosition(nodes as NodeList, true));
             if (closingLine) parts.Add(new(NewLine: true));
-            parts.Add(T(closingLine ? after[1..].TrimStart((byte)' ') : after[1..]));
+            parts.Add(new(Text: closingLine ? after[1..].TrimStart((byte)' ') : after[1..], NoTokenComments: true));
         }
         else
         {
             parts.Add(ListPosition(nodes as NodeList, true));
+            // Without a trailing comma the tail position is the last element's end, matching the
+            // reference's `previousSibling.End()` choice.
+            if (bracketList && nodes is NodeList { Count: > 0 } tail && tail[^1].End > 0)
+                parts.Add(new(CommentPosition: tail[^1].End));
             if (closingLine) parts.Add(new(NewLine: true));
-            parts.Add(T(closingLine ? after.TrimStart((byte)' ') : after));
+            parts.Add(new(Text: closingLine ? after.TrimStart((byte)' ') : after, NoTokenComments: true));
         }
     }
 

@@ -369,6 +369,31 @@ export const nested = f([1,
     2]);
 function f(x: number[]) { return x; }
 `,
+        // Bracket punctuation. The reference writes a list's brackets as punctuation (no token
+        // comment queries) and emits the comments before the closing bracket from the list tail:
+        // a same-line comment after a signature's `)` is dropped (drop1), an own-line comment
+        // before it is kept (keep1), the same own-line comment after a trailing comma is dropped
+        // (drop2, the tail position is then the last element's end). Control flow and `new` write
+        // their `)` as tokens, so they keep the same-line comment (keep2/keep3).
+        "f14-bracket-punctuation.ts": `export function drop1(a: number, b: number) /* drop1 */ { return a + b; }
+export function keep1(a: number,
+    // keep1 own-line before the closing paren
+    b: number) { return a + b; }
+export function drop2(a: number,
+    b: number,
+    // drop2 own-line after a trailing comma
+    ) { return a + b; }
+export class E { }
+export function keep3() {
+    if (a1(1)) /* keep2 */ {
+        a2();
+    }
+    const e = new E() /* keep3 */;
+    void e;
+}
+declare function a1(x: number): boolean;
+declare function a2(): void;
+`,
         "b.ts": header + `export type W = number;\nexport const w = 42;\n`,
     };
     for (const [name, content] of Object.entries(files)) write(`comment-shapes/src/${name}`, content);
