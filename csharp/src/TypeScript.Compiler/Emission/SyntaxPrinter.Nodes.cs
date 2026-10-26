@@ -654,23 +654,33 @@ public sealed partial class SyntaxPrinter
                         parts.Add(new(CommentPosition: context.GetCommentRange(next).Pos, TrailingComment: true));
                     if (!sameLine) parts.Add(new(NewLine: true));
                 }
-                else if ((context.GetFlags(elements[i]) & EmitFlags.NoLeadingComments) == 0)
+                // The reference suppresses intervening comments for a first element that starts on a
+                // line of its own: that element's leading-trivia position sits at the opening
+                // bracket, so querying there pulls in a comment belonging to the bracket line
+                // (measured: `const f = [  // after bracket` printed it before the first element).
+                else if ((context.GetFlags(elements[i]) & EmitFlags.NoLeadingComments) == 0
+                    && elements[i].Pos >= 0 && array.Pos >= 0 && LineOf(array.Pos) == LineOf(SkipTrivia(elements[i].Pos)))
                     parts.Add(new(CommentPosition: context.GetCommentRange(elements[i]).Pos, TrailingComment: true));
                 parts.Add(N(elements[i]));
             }
         if (HasTrailingComma(array.Elements)) parts.Add(T(Utf8Literals.Comma));
         if (array.Elements is { Count: > 0 } arrayElements)
-            {
-                // A trailing comma keeps the list open, so a comment after the last element is
-                // emitted as its trailing comment; without one the closing bracket shares the line
-                // with the last element and the reference printer drops that comment (its leading
-                // scan from the element end stops on the element text).
-                bool trailingComma = HasTrailingComma(array.Elements);
-                if (trailingComma)
-                    parts.Add(new(CommentPosition: arrayElements.End, TrailingComment: true));
-                else
-                    parts.Add(new(CommentPosition: arrayElements[^1].End));
-            }
+        {
+            // The reference writes the trailing comma as a token whose context is the last element,
+            // so a comment on that element's line is the comma's own trailing comment; a synthesized
+            // last element (a const-enum inlined value) has no range, which makes that token query a
+            // no-op and drops the comment. The list-end leading query is independent of the element:
+            // it only needs the list end itself to be real, and it takes the run of own-line comments
+            // before the closing bracket. In this printer the two scans cannot reach the same comment
+            // (a trailing scan stops at the first line break, a leading scan only collects after one).
+            bool trailingComma = HasTrailingComma(array.Elements) && arrayElements.End > 0;
+            if (trailingComma && arrayElements[^1].End >= 0)
+                parts.Add(new(CommentPosition: arrayElements.End, TrailingComment: true));
+            if (trailingComma)
+                parts.Add(new(CommentPosition: arrayElements.End));
+            else if (arrayElements[^1].End >= 0)
+                parts.Add(new(CommentPosition: arrayElements[^1].End));
+        }
         parts.Add(new(IndentationChange: -1, NewLine: true));
         parts.Add(ListPosition(array.Elements, true));
         parts.Add(T(Utf8Literals.CloseBracket));
@@ -688,17 +698,27 @@ public sealed partial class SyntaxPrinter
             pending.Push(T(Utf8Literals.CloseBrace));
             pending.Push(ListPosition(obj.Properties, true));
             pending.Push(new(IndentationChange: -1, NewLine: true));
-            if (HasTrailingComma(obj.Properties) && sourceFile is { ScriptKind: not ScriptKind.JSON })
+            // Same model as the array path: the comma token's trailing comment needs the last
+            // property to keep a source range, while the list-end leading query only needs the
+            // property list end to be real, so an own-line run survives a replaced initializer.
+            bool trailingCommaProperties = HasTrailingComma(obj.Properties) && sourceFile is { ScriptKind: not ScriptKind.JSON };
+            if (trailingCommaProperties)
             {
-                pending.Push(new(CommentPosition: obj.Properties!.End, TrailingComment: true));
+                pending.Push(new(CommentPosition: obj.Properties!.End));
+                if (obj.Properties![^1].End >= 0)
+                    pending.Push(new(CommentPosition: obj.Properties.End, TrailingComment: true));
                 pending.Push(T(Utf8Literals.Comma));
             }
+            else if (obj.Properties is { Count: > 0 } lastProperties && lastProperties[^1].End >= 0)
+                pending.Push(new(CommentPosition: lastProperties[^1].End));
             if (obj.Properties is { } properties)
                 for (int i = properties.Count - 1; i >= 0; i--)
                 {
                     pending.Push(N(properties[i]));
                     if (i == 0)
-                        pending.Push(new(CommentPosition: (context.GetFlags(properties[i]) & EmitFlags.NoLeadingComments) == 0 ? context.GetCommentRange(properties[i]).Pos : -1, ListComment: true));
+                        pending.Push(new(CommentPosition: (context.GetFlags(properties[i]) & EmitFlags.NoLeadingComments) == 0
+                            && properties[i].Pos >= 0 && obj.Pos >= 0 && LineOf(obj.Pos) == LineOf(SkipTrivia(properties[i].Pos))
+                            ? context.GetCommentRange(properties[i]).Pos : -1, ListComment: true));
                     else
                     {
                         var previous = properties[i - 1];

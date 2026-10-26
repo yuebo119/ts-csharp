@@ -281,6 +281,50 @@ for (const [name, bad] of [["errdense", true], ["errdense-clean", false]]) {
         // Emitting them from a value-initialized work item instead printed `c1` inside the
         // synthesized `Object.defineProperty(...)` preamble (r66 A2).
         "f10-detached-comments.ts": header + `\n// c1 leads an erased declaration\n\ninterface Unused { a: number }\n\n// c2 separated from the first statement\n\nexport const v10 = 1;\n`,
+        // List-separator comments. The reference drops a comment on the opening bracket's line
+        // (`[  // drop1`) and one after a synthesized last element (a const-enum inlined value,
+        // `A.g, // drop2`), while it keeps the same comment when the element itself survives
+        // (`2, // keep1` in a plain array, and the property form `b: A.g, // keep2`, where only
+        // the initializer is replaced). Emitting the first two, or dropping the last two, is
+        // what r67 fixed; all six forms are pinned here.
+        "f11-list-separator-comments.ts": `const enum A { g = 103, z = 122 }
+export const bracket = [  // drop1
+    1,
+    2,
+];
+export const plain = [
+    1,
+    2, // keep1
+];
+export const inlined = Object.freeze([
+    A.z,
+    A.g, // drop2
+]);
+export const property = {
+    a: A.z,
+    b: A.g, // keep2
+};
+export const ownLine = [
+    // drop3 own line after the bracket
+    1,
+];
+export const ownLineRun = [
+    1,
+    2, // keep3
+    // keep4 own-line run before the closing bracket
+    // keep5
+];
+export const propertyRun = {
+    a: 1,
+    // keep6 own-line run before the closing brace
+};
+export const inlinedRun = Object.freeze([
+    A.z,
+    A.g, // drop4 (synthesized last element)
+    // keep7 own-line run after a synthesized last element
+    // keep8
+]);
+`,
         "b.ts": header + `export type W = number;\nexport const w = 42;\n`,
     };
     for (const [name, content] of Object.entries(files)) write(`comment-shapes/src/${name}`, content);
