@@ -10,7 +10,11 @@ internal sealed partial class ClassFieldsTransformer
 {
     private static bool Inlineable(SyntaxNode node) => node is not IdentifierNode && TransformSyntax.SimpleCopiable(node);
     private bool ParameterProperty(SyntaxNode node) => Context.MostOriginal(node) is ParameterDeclarationNode parameter
-        && parameter.Parent is ConstructorDeclarationNode && parameter.Modifiers?.Any(m => m.Kind is K.PublicKeyword or K.PrivateKeyword or K.ProtectedKeyword or K.ReadonlyKeyword) == true;
+        && parameter.Parent is ConstructorDeclarationNode
+        // The reference treats the accessibility modifiers, `readonly` and `override` as parameter
+        // property markers (ModifierFlagsParameterPropertyModifier); missing `override` put the
+        // assignment in the field group, so it was emitted after the field initializers.
+        && parameter.Modifiers?.Any(m => m.Kind is K.PublicKeyword or K.PrivateKeyword or K.ProtectedKeyword or K.ReadonlyKeyword or K.OverrideKeyword) == true;
 
     private async ValueTask<SyntaxNode?> PropertyAsync(PropertyDeclarationNode node)
     {

@@ -506,6 +506,33 @@ export class Outer2 {
     }
 }
 `,
+        // Parameter properties carry the accessibility modifiers, `readonly` and `override` in the
+        // reference (ModifierFlagsParameterPropertyModifier). Missing `override` put its assignment
+        // into the field-initializer group, so a derived constructor emitted it after every field
+        // instead of right after `super()` (r79). The plain and base-class forms are controls.
+        "f20-parameter-property-order.ts": `declare function mock<T>(): new (...args: unknown[]) => { policyData: T | null; onA: T | null; current: unknown };
+declare class Emitter<T> { event: T | null; fire(x: unknown): void; }
+export class ParamOrder extends mock<{ flag: boolean }>() {
+    private readonly _a = new Emitter<{ flag: boolean } | null>();
+    override readonly onA = this._a.event;
+    override current: unknown = null;
+    constructor(override policyData: { flag: boolean } | null, readonly plain: number, private tagged = "x") {
+        super();
+        void this.tagged;
+    }
+}
+export class PlainOrder extends mock<{ flag: boolean }>() {
+    private readonly _b = new Emitter<unknown>();
+    constructor(readonly value: number) {
+        super();
+    }
+}
+export class BaseOrder {
+    private readonly _c = new Emitter<unknown>();
+    constructor(readonly value: number) { }
+    read(): number { return this.value; }
+}
+`,
         "b.ts": header + `export type W = number;\nexport const w = 42;\n`,
     };
     for (const [name, content] of Object.entries(files)) write(`comment-shapes/src/${name}`, content);
