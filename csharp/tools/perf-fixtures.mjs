@@ -269,6 +269,12 @@ for (const [name, bad] of [["errdense", true], ["errdense-clean", false]]) {
         // Element-trailing comments: after a comma must stay on the delimiter's line, before a
         // closing bracket only exist when a trailing comma keeps the list open (r65 A1).
         "f8-array-comments.ts": `const base = ['x'];\nexport const tags = Object.freeze([\n    ...base,\n    'input', // comment after comma\n]);\nexport const arr2 = [\n    1, // one\n    2 // dropped: no trailing comma\n];\nexport const pairs = [\n    [0, 1, 'IntlHash', 0], // nested element comment\n];\n`,
+        // Empty-list comments: a single-line empty statement block must print the inner comment
+        // exactly once, as the opening brace's trailing comment. Emitting it from the statement
+        // list as well printed `catch { /* ignore */ /* ignore */ }` (r66). Multi-line empty
+        // blocks, function bodies, and empty object/array/type-literal brackets were already
+        // single-emission shapes; they are pinned here so the block fix cannot move them.
+        "f9-empty-block-comments.ts": `declare const x: number;\ndeclare function g(): void;\nexport function a() { try { g(); } catch { /* c1 */ } }\nexport function b() { try { g(); } finally { /* c2 */ } }\nexport function c() {\n    try { g(); } catch {\n        /* c3 */\n    }\n}\nexport function d() {\n    /* c4 */\n}\nexport const o = { /* c5 */ };\nexport const arr = [ /* c6 */ ];\nexport type T = { /* c7 */ };\nexport const f2 = () => { /* c8 */ };\n`,
         "b.ts": header + `export type W = number;\nexport const w = 42;\n`,
     };
     for (const [name, content] of Object.entries(files)) write(`comment-shapes/src/${name}`, content);

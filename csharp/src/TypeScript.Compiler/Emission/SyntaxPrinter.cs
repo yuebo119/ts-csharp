@@ -601,7 +601,7 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
             partListPool.Push(list);
     }
 
-    private Part List(IReadOnlyList<SyntaxNode>? nodes, Utf8String before, Utf8String separator, Utf8String after, bool required = false, bool indent = false)
+    private Part List(IReadOnlyList<SyntaxNode>? nodes, Utf8String before, Utf8String separator, Utf8String after, bool required = false, bool indent = false, bool emptyComments = true)
     {
         if (nodes is null && !required)
             return default;
@@ -610,7 +610,7 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
         var parts = RentPartList(4 * (nodes?.Count ?? 0) + 8);
         try
         {
-            BuildList(parts, nodes, before, separator, after, required, indent);
+            BuildList(parts, nodes, before, separator, after, required, indent, emptyComments);
             return new(Parts: parts.ToArray());
         }
         finally
@@ -648,14 +648,19 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
     }
 
     private void BuildList(List<Part> parts, IReadOnlyList<SyntaxNode>? nodes, Utf8String before, Utf8String separator,
-        Utf8String after, bool required, bool indent)
+        Utf8String after, bool required, bool indent, bool emptyComments = true)
     {
         parts.Add(T(before));
         parts.Add(ListPosition(nodes as NodeList));
         indent |= separator == Utf8Literals.CommaSpace && nodes?.Any(node => (context.GetFlags(node) & EmitFlags.StartOnNewLine) != 0) == true;
         if (indent)
             parts.Add(new(IndentationChange: 1));
-        if (nodes is NodeList { Count: 0 } empty && before.Length != 0 && before[0] is (byte)'(' or (byte)'[' or (byte)'{')
+        // The empty-list comment belongs to lists that carry their own brackets, mirroring the
+        // reference list format (LFObjectLiteralExpressionProperties and family have LFBraces).
+        // Block statements do not: their braces are tokens, and the reference emits the inner
+        // comment as the opening brace's trailing comment. Emitting it here as well printed
+        // `catch { /* ignore */ /* ignore */ }` twice (measured on the catch-korean fixture).
+        if (emptyComments && nodes is NodeList { Count: 0 } empty && before.Length != 0 && before[0] is (byte)'(' or (byte)'[' or (byte)'{')
             parts.Add(new(CommentPosition: empty.Pos, TrailingComment: true));
         if (nodes is not null)
             for (int i = 0; i < nodes.Count; i++)
@@ -754,9 +759,9 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
     }
     private Part Parameters(NodeList? nodes) => List(nodes, Utf8Literals.OpenParen, Utf8Literals.CommaSpace, Utf8Literals.CloseParen, true);
     private Part TypeArguments(NodeList? nodes) => List(nodes, Utf8Literals.LessThan, Utf8Literals.CommaSpace, Utf8Literals.GreaterThan);
-    private Part Braces(NodeList? nodes, Utf8String separator, bool spaceWhenEmpty = false) => nodes is { Count: > 0 }
+    private Part Braces(NodeList? nodes, Utf8String separator, bool spaceWhenEmpty = false, bool emptyComments = true) => nodes is { Count: > 0 }
         ? List(nodes, Utf8Literals.OpenBraceSpace, separator, Utf8Literals.SpaceCloseBrace)
-        : List(nodes, Utf8Literals.OpenBrace, default, spaceWhenEmpty ? Utf8Literals.SpaceCloseBrace : Utf8Literals.CloseBrace, true);
+        : List(nodes, Utf8Literals.OpenBrace, default, spaceWhenEmpty ? Utf8Literals.SpaceCloseBrace : Utf8Literals.CloseBrace, true, emptyComments: emptyComments);
     private static Part Body(SyntaxNode? body) => body is null ? Semicolon() : S(T(Utf8Literals.Space), N(body));
     private Part TypeMembers(TypeLiteralNode node) => Scoped(Generate(node.Members),
         (context.GetFlags(node) & EmitFlags.SingleLine) != 0 || node.Members is not { Count: > 0 }
@@ -805,7 +810,7 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
                 }
         }
         if (!functionBody)
-            return singleLine ? Braces(block.Statements, Utf8Literals.Space, true) : BlockMembers(block.Statements, endComments: true);
+            return singleLine ? Braces(block.Statements, Utf8Literals.Space, true, emptyComments: false) : BlockMembers(block.Statements, endComments: true);
         var parts = new List<Part>(3 * (block.Statements?.Count ?? 0) + 10) { new(GenerateNode: block), T("{"u8), new(IndentationChange: 1), new(DetachedPosition: block.Statements?.Pos ?? block.Pos) };
         int offset = AddPrologues(parts, block.Statements);
         parts.Add(new(Helpers: block));
