@@ -38,7 +38,10 @@ public sealed partial class SyntaxPrinter
     private int ClosingLines(SyntaxNode parent, SyntaxNode? last, int listEnd = -1, bool multiLine = false)
     {
         if (last is null) return sourceFile is not null && SingleLine(parent) ? 0 : 1;
-        if (sourceFile is not null && parent.Pos >= 0 && Positioned(last) && (last.Parent is null || last.Parent == parent))
+        // Transforms clone nodes, so a child can still point at the array it was copied from; the
+        // comparison runs on the original chain (same normalisation the sibling checks use).
+        if (sourceFile is not null && parent.Pos >= 0 && Positioned(last)
+            && (last.Parent is null || ReferenceEquals(context.MostOriginal(last.Parent), context.MostOriginal(parent))))
         {
             int end = Math.Max(last.End, listEnd);
             return EffectiveLines(comments => LineOf(Math.Min(parent.End, TriviaEnd(end, comments))) - LineOf(end));

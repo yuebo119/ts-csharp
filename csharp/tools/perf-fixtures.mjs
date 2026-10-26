@@ -394,6 +394,32 @@ export function keep3() {
 declare function a1(x: number): boolean;
 declare function a2(): void;
 `,
+        // The closing bracket follows the source for arrays that start on the `[` line, including
+        // when the last element is a spread or an object literal. The line check needs the original
+        // parent chain: transforms clone nodes, so a child's Parent can still point at the array it
+        // was copied from (r73 fixed the reference comparison that made these break).
+        "f15-array-close-origin.ts": `interface C { label: string; kind: number }
+declare const a: C[];
+declare const b: C[];
+export function mix(): C[] {
+    return [...a, {
+        label: "x",
+        kind: 1
+    },
+    ...b] satisfies C[];
+}
+export function spreads(): C[] {
+    return [
+        ...a,
+        ...b];
+}
+export function objects(): C[] {
+    return [{
+        label: "y",
+        kind: 2
+    }];
+}
+`,
         "b.ts": header + `export type W = number;\nexport const w = 42;\n`,
     };
     for (const [name, content] of Object.entries(files)) write(`comment-shapes/src/${name}`, content);
