@@ -681,7 +681,12 @@ public sealed partial class SyntaxPrinter
             else if (arrayElements[^1].End >= 0)
                 parts.Add(new(CommentPosition: arrayElements[^1].End));
         }
-        parts.Add(new(IndentationChange: -1, NewLine: true));
+        // The closing bracket follows the source unless the array itself starts on a new line: the
+        // reference sets LFPreferNewLine from the array's MultiLine flag (a line break right after
+        // `[`) and otherwise decides from the source lines, so `five, five]);` stays on one line
+        // while `[\n 1,\n 2];` breaks before the bracket. The object path keeps a constant break.
+        parts.Add(new(IndentationChange: -1,
+            NewLine: array.MultiLine || ClosingLines(array, array.Elements?.LastOrDefault(), array.Elements?.End ?? -1, true) > 0));
         parts.Add(ListPosition(array.Elements, true));
         parts.Add(T(Utf8Literals.CloseBracket));
         Push(new Part(Parts: parts));

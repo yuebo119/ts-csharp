@@ -352,6 +352,23 @@ export function h(x: string): number {
     return 0;
 }
 `,
+        // Closing bracket placement. An array whose first element starts on the line after `[` is
+        // marked MultiLine by the parser and the reference always breaks before `]` (break1),
+        // while an array that starts on the `[` line follows the source: `2]);` stays inline
+        // (inline1) and a `]` on its own line still breaks (break2). r69 fixed the second group,
+        // which had always broken.
+        "f13-closing-bracket.ts": `export const break1 = [
+    1,
+    2];
+export const inline1 = [1,
+    2];
+export const break2 = [1,
+    2
+];
+export const nested = f([1,
+    2]);
+function f(x: number[]) { return x; }
+`,
         "b.ts": header + `export type W = number;\nexport const w = 42;\n`,
     };
     for (const [name, content] of Object.entries(files)) write(`comment-shapes/src/${name}`, content);
