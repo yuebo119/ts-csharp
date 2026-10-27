@@ -32,7 +32,10 @@
 | 重负载墙钟平均（11 负载族）对 Go 默认 | ≤ x1.50 | x1.384~x1.423（五次全量测量：r32 表 x1.397 / r34 首批 x1.423 / r34 复测 x1.398 / fresh 重建 x1.396 / r38 x1.384；真实值 ~x1.40） | 同批配对中位比值；控制组 medianRatio CI 含 1.0 |
 | 最差单负载 medium-checkers-1 | ≤ x2.20 | x1.973（r38 表 AB150；r34 x2.070 / r32 x1.943） | 同上 |
 | 巨文件 | ≤ x1.55 | x1.369（r38 表 AB150；r34 x1.393 / r32 x1.368） | 同上 |
-| 启动类负载（version/help/empty-project） | ≤ x1.35 | x1.148~x1.214（r38 表 AB150；r34 x1.22~1.24 / r32 x1.18~1.27） | 同上 |
+| 启动类负载（version/help/empty-project） | ≤ x1.35 | x1.148~1.214（r38 表 AB150；r34 x1.22~1.24 / r32 x1.18~1.27） | 同上 |
+| 大工程 noEmit 墙钟（≥10k 文件、含 node_modules） | ≤ 20 s（r81 阶段目标；锚点 32.74 s，【草案】待裁决项 A/B/C 关闭后定稿） | 32.74 s（r81 基线，HEAD `52d0317`，VS Code 10,818 文件，三轮中位；tsrs 2.05 s / Go 12.45 s / tsc7-cs 19.57 s） | clean 口径（不带 `--extendedDiagnostics`），同机轮转 3 轮中位；锚点报告 `docs/csharp-perf-report-r81-vscode-baseline.md`；门禁载体 = r81 P0-2 的 `bigapp` 夹具（外部锚为 VS Code 检出，不入库） |
+| 大工程进程分配 | ≤ 33 GB（noEmit 口径）/ ≤ 40 GB（emit 口径） | 44.6 GB / 56.3 GB（r81 基线，diag 口径） | 单行 `CLR allocated bytes`，同 §2 行 1 的夹具态纪律；r81 plan §6 |
+| 大工程 GC 停顿 | ≤ 4.0 s | 6.7 s（r81 基线） | `--extendedDiagnostics` 的 `GC pause time (process)`，同负载同协议；r81 plan §6 |
 | 产物等价 | 逐字节 100%（25 夹具） | 25/25（r27d/r28）；r38 复跑 6 夹具三方全等 + AB 逐对断言（25 夹具 full gate 未复跑） | 退出码 + stdout + 发射文件哈希 |
 | safety 套件 | ≥ 90/96 且失败集合 ⊆ 已知基线集合 | 96/96（2026-10-22 修复后 program-emit 18/18、checker-relation-context 14/14 转绿；npm-process 属环境不稳定项，基线集合保留它，偶发失败不红；旗标枚举数 96） | docs 轮次报告口径 |
 | 构建红线 | Release 0 警告 0 错误（含 analyzer 段与 AOT 验证） | 0/0（r28；r38 复跑 0/0） | `csharp/` 下 `dotnet build TypeScript.slnx -c Release` |

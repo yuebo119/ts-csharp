@@ -1,0 +1,89 @@
+# VS Code 万文件四方基准与分配普查（r81 基线，2026-10-27 本机实测）
+
+> **元数据** ｜ 类型: report ｜ 日期: 2026-10-27 ｜ 轮次: r81-baseline ｜ 主题: large-project-4way
+> 本文是 `docs/csharp-perf-plan-r81-large-project.md` 的测量依据；取代 r66 四方表的 VS Code 部分（该表本仓节点为 r66f，本轮节点为 HEAD `52d0317`）。
+> 负载：`C:\dev\GitHub\vscode`（main 检出），`src/tsconfig.json`，11,888 文件参与、4,247,271 行、222 MB。
+> 机器：Ryzen 9 8945HX 16C/32T。
+
+## 0 实现与口径
+
+| 实现 | 版本 | 来源 | 形态 | 位置 |
+| --- | --- | --- | --- | --- |
+| 本仓 HEAD | 7.1.0-dev | `52d0317`（r80） | NativeAOT + ServerGC + DATAS off，noembed | `built/perf-head-r80/` |
+| Go 参考 | 7.1.0-dev | microsoft/TypeScript `6ed638d3a5`（r38 锚） | go1.27.3 重建，`-tags=noembed -trimpath` | `built/perf-go/` |
+| tsc7-cs | 7.1.0-dev | hozuki `107ded1` | NativeAOT 内嵌 | `built/perf-tsc7cs/` |
+| tsrs | 7.1.0-beta | oxc-project `0.19.0-ts7.1.0-beta`（2026-10-25 构建） | cargo release 内嵌 | `C:\dev\GitHub\tsrs\target\release\tsrs.exe` |
+
+口径与披露：
+
+1. 本仓加 `--types mocha,semver,sinon,winreg`。项目原 `types` 含 `@webgpu/types`，本仓解析失败（TS2688）并连带整体跳过语义检查（as-is 9.4 s、1 条诊断），覆盖后检查真实执行。**该缺口本身登记为 r81 P0-1。**
+2. Go 二进制为今日用 go1.27.3 重建，sha256 前缀 `c54ed3e5`，与 r38 锚构建（go1.27.1）不同源；行为对齐验证见 §1 与 §2 的对照结论。
+3. noEmit 为三轮轮转取中位（`run-bench.ps1`：Stopwatch 墙钟 + 100 ms 轮询 PeakWorkingSet64）；emit 为单次。绝对耗时带机器态漂移，本轮内四方同批可比。
+4. 本仓相位数字来自 `--extendedDiagnostics` 口径，含统计设施自身开销（r56 §5：Total 读数偏大约 28%）；相位用于结构分解，对外墙钟取 §1/§2 的干净口径。
+
+## 1 noEmit 全量类型检查（三轮中位）
+
+| 实现 | 墙钟 | 对 Go 比值 | 峰值 RSS | 诊断错误行 |
+| --- | ---: | ---: | ---: | ---: |
+| tsrs | 2.05 s | **0.165** | 3,620 MB | 10（与 Go 同集合） |
+| Go 参考 | 12.45 s | 1.000 | 9,451 MB | 10 |
+| tsc7-cs | 19.57 s | 1.573 | 12,462 MB | 16（多 6 条，代码族 TS2719/2416/2322/2304） |
+| 本仓 HEAD | 32.74 s | **2.633** | 13,259 MB | 133（注记见 §5） |
+
+三轮原始值：本仓 38.61 / 31.95 / 32.74；Go 13.16 / 12.45 / 11.81；tsc7-cs 22.49 / 18.13 / 19.57；tsrs 2.14 / 2.02 / 2.05。本仓对 tsrs 差距约 16 倍。
+
+## 2 emit 完整编译（单次，各自独立 outDir）
+
+| 实现 | 墙钟 | 产物 | 对 Go 逐文件哈希 |
+| --- | ---: | --- | --- |
+| tsrs | 3.84 s | 10,818 文件 / 174,346,692 B | 全等 |
+| Go 参考 | 16.67 s | 10,818 / 174,346,692 B | 基准 |
+| tsc7-cs | 25.54 s | 10,818 / 174,346,692 B | 全等 |
+| 本仓 HEAD | 40.85 s | 10,818 / **174,346,606 B** | **10,817 全等，差 1**（`vs/workbench/api/common/extHostDiagnostics.js`，r80 归档的参考实现重复发射分歧） |
+
+对照 r66 表：Go emit 16,295 ms / 174,346,692 B，本仓 46,237 ms；本轮 Go 重建件字节数与 r66 完全一致，本仓从 46.2 s 推进到 40.85 s，差异文件数从 124 降到 1（r64 至 r79 序列的累积成果在万文件负载上的兑现）。
+
+## 3 本仓 HEAD 相位分解
+
+noEmit 口径（`--extendedDiagnostics`）：Config 0.22~0.30 s；Program 8.55~9.60 s；Check summed 155~171 s；Total（diag 口径）40~44 s；GC 停顿 6.7~6.9 s；存活堆 10.33 GB；进程分配 44.6 GB。
+
+check 墙钟推算（干净口径 Total 32.74 s 减 Config 与 Program）约 24 s，8 checker 并行效率约 6.5 倍。`--checkers 16`（diag 口径）Total 37.60 s 对默认 8 的 39.96 s，即 −5.9%，check summed +66%。
+
+emit 口径（`--extendedDiagnostics`）：Config 0.30 s；Program 9.48 s；Check summed 156.9 s；Emit summed 64.5 s（Print 31.98 s / Transform 32.36 s）；Total（diag 口径）49.40 s；GC 7.23 s；分配 56.3 GB。emit 对干净墙钟的净贡献约 8 s。
+
+对照 tsrs（2.05 s 完成同一负载）：本仓 Program 单项即 4.2 倍于 tsrs 全部工作。
+
+## 4 分配普查（noEmit，Own 口径合计 27.24 GB）
+
+| 站点 | Own 分配 | 占 Own 合计 | 调用数 | 均值 |
+| --- | ---: | ---: | ---: | ---: |
+| objectCheckExpr | 7.99 GB | 29.3% | 1,805,778 | 4.4 KB |
+| resolveMembers | 4.22 GB | 15.5% | 1,397,770 | 3.0 KB |
+| relationRelated | 3.95 GB | 14.5% | 17,748,730 | 222 B |
+| variableType | 2.21 GB | 8.1% | 1,458,167 | 1.5 KB |
+| symbolTypesGet | 1.52 GB | 5.6% | 31,449,145 | 48 B |
+| objectLiteral | 0.89 GB | 3.3% | 487,576 | 1.8 KB |
+| recStamp | 0.87 GB | 3.2% | 2,530,756 | 345 B |
+
+与 r35 普查（真实工程 291 文件，字面量族占 check 7.7%）相比，对象字面量检查族在万文件规模上升为第一大独占分配族：objectCheckExpr 加 mutableConst（0.56 GB，调用数与 objectCheckExpr 完全相同）加 objectLiteral 加 objectProperty/book 合计约 10.3 GB，占 Own 合计约 38%。resolveMembers 按均值 3.0 KB/次、139.8 万次成为第二族，在 r46 的小规模榜上未进前十二。
+
+Inclusive 侧（跨调用重复计入，仅供定位不分账）：relationCompare 33.6 GB、checkerRelated 33.2 GB、relRecurse 31.3 GB、recStamp 30.9 GB，四者仍是 inclusive 主体，与 r46 排序一致。
+
+纪律注记（r59 §1 延续）：并行相位分配为多 checker 重叠求和，绝对值不可用于立项分账；本文只用族间占比。
+
+## 5 口径更正与诊断注记
+
+1. **Config 相位更正**：2026-10-27 上午的探针在 `built/perf-latest/tsgo-cs.exe`（其行为早于 r58 修复）上测得 Config 17.6~19.9 s、目录枚举约 1.7 ms/目录、每匹配文件约 1 ms 超线性，并据此把 config 列为头号优化项。**HEAD 实测 Config 0.219 s，该问题已由 r58 三个提交（92e21e2 / da6d4e1 / d97d935）修复，勿再立项。** 旧探针数据保留在 `.ai/scratch/vscode-scale/`，仅作修复效果旁证（17.6 s 到 0.22 s）。
+2. 上午的另一疑点「发布表 35.4 s 未跑完整检查」不成立：HEAD 完整检查三轮 31.9~38.6 s 与发布值一致，疑点撤销。
+3. 诊断 133 条中至少 29 条（TS2304 的 TrustedType / GPU / FileSystemHandle 族）来自 `--types` 覆盖丢掉三个类型包，属测量手段引入；发布口径（类型包齐备）为 49 条对 10 条，多报三族已在 r65 归因未实施，登记为独立正确性线。
+4. 存活堆 10.33 GB 对 tsrs 峰值 RSS 3.62 GB；本仓分配率约 44.6 GB/次运行（emit 口径 56.3 GB）。r34 的「GC 不在关键路径」（291 文件规模）与 r57 的「类型图 16 MiB 常驻 L3」（同规模）在万文件形态不适用，见 plan §5。
+
+## 6 复现
+
+```sh
+bash .ai/scratch/vscode-scale/bench-rounds.sh     # noEmit 四方三轮
+bash .ai/scratch/vscode-scale/bench-emit.sh       # emit 四方 + 本仓相位
+node .ai/scratch/vscode-scale/compare-emit.mjs    # 产物哈希对比
+built/perf-head-r80/tsc.exe -p C:/dev/GitHub/vscode/src/tsconfig.json --noEmit \
+  --extendedDiagnostics --types mocha,semver,sinon,winreg
+```
