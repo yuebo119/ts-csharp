@@ -87,3 +87,29 @@ node .ai/scratch/vscode-scale/compare-emit.mjs    # 产物哈希对比
 built/perf-head-r80/tsc.exe -p C:/dev/GitHub/vscode/src/tsconfig.json --noEmit \
   --extendedDiagnostics --types mocha,semver,sinon,winreg
 ```
+
+## 7 补充测量（同日，r81 plan v2 的输入）
+
+### 7.1 Go 参考同工程相位（`--extendedDiagnostics`，单次）
+
+| 相位 | Go 参考 |
+| --- | ---: |
+| Config | 0.264 s |
+| Parse | 2.496 s |
+| Bind | 0.217 s |
+| Check | 10.051 s |
+| Total | 13.119 s |
+| 存活内存 / 分配次数 | 8.31 GB / 48.1M |
+| Types / Instantiations / Symbols | 4.34M / 6.06M / 13.38M（计数口径与本仓不同，不并排比较） |
+
+相位语义未逐项对齐（Go 的 Parse 相位墙钟按 tsc 惯例含其程序构造与解析），作量级对照。差距分解（干净口径 32.74 − 12.45 = 20.29 s）：check 墙钟差 13.9 s（69%）+ Program 差 5.9 s（29%）。
+
+### 7.2 解析槽位探针（本仓 HEAD，`TSHARP_PARSE_CONCURRENCY`，单次）
+
+| 槽位 | Program | parse summed | bind summed | Total |
+| ---: | ---: | ---: | ---: | ---: |
+| 2 | 11.587 s | 4.923 s | 2.561 s | 46.245 s |
+| 4（默认，四样本） | 8.23~9.60 s | 5.383 s | 2.834 s | 40~44.4 s |
+| 8 | 9.419 s | 6.800 s | 3.528 s | 44.892 s |
+
+读数：4 槽已是拐点，8 槽无墙钟收益且 parse summed +26%；Program 残余（8.5 s 对 parse+bind 流水线理想值约 2.05 s）约 6.5 s 不在 parse/bind 吞吐里。r33 的 4 槽结论外推到万文件成立（ledger 已入账防重开）。
