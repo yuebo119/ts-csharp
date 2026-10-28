@@ -61,5 +61,15 @@ function measure(binaryDirectory) {
 for (const binary of binaries) {
     const results = [];
     for (let i = 0; i < runs; i++) results.push(measure(binary));
+    // r81 P0-4 防伪快断言：语义检查被跳过时 Check time 读 0.000s（全局诊断的 short-circuit 路径），
+    // 此时任何墙钟/分配对比都是「少做了工作」的假读数。测量工具必须自己拒绝这种样本。
+    const skipped = results.filter(r => {
+        const value = parseFloat(r.checkTime);
+        return !Number.isFinite(value) || value <= 0;
+    });
+    if (skipped.length !== 0) {
+        console.error(`CHECK-SKIPPED: ${fixture} on ${binary} produced Check time (summed)=${results[0].checkTime}; refusing to report a sample that skipped semantic checking`);
+        process.exitCode = 1;
+    }
     console.log(binary, JSON.stringify(results));
 }

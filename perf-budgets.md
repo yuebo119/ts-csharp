@@ -33,8 +33,8 @@
 | 最差单负载 medium-checkers-1 | ≤ x2.20 | x1.973（r38 表 AB150；r34 x2.070 / r32 x1.943） | 同上 |
 | 巨文件 | ≤ x1.55 | x1.369（r38 表 AB150；r34 x1.393 / r32 x1.368） | 同上 |
 | 启动类负载（version/help/empty-project） | ≤ x1.35 | x1.148~1.214（r38 表 AB150；r34 x1.22~1.24 / r32 x1.18~1.27） | 同上 |
-| 大工程 noEmit 墙钟（≥10k 文件、含 node_modules） | ≤ 26 s（r81 防回潮线；承诺线 24 s / 冲刺线 19 s 见 r81 plan §1，【草案】待裁决项 A/B/C/D 关闭后定稿） | 32.74 s（r81 基线，HEAD `52d0317`，VS Code 10,818 文件，三轮中位；tsrs 2.05 s / Go 12.45 s / tsc7-cs 19.57 s；Go 相位 Config 0.26 / Parse 2.50 / Bind 0.22 / Check 10.05 s） | clean 口径（不带 `--extendedDiagnostics`），同机轮转 3 轮中位；锚点报告 `docs/csharp-perf-report-r81-vscode-baseline.md`；门禁载体 = r81 P0-2 的 `bigapp` 夹具（外部锚为 VS Code 检出，不入库） |
-| 大工程进程分配 | ≤ 38 GB（noEmit 口径）/ ≤ 45 GB（emit 口径） | 44.6 GB / 56.3 GB（r81 基线，diag 口径） | 单行 `CLR allocated bytes`，同 §2 行 1 的夹具态纪律；r81 plan §12 |
+| 大工程 noEmit 墙钟（≥10k 文件、含 node_modules） | ≤ 30 s（r81 防回潮线；承诺线 28 s / 冲刺线 23 s 见 r81 plan §15，【草案】待裁决项 A/B/C/D 关闭后定稿） | 37.04 s（r81 重锚基线，修复后 HEAD 原 tsconfig 直跑 49 条诊断，三轮中位；tsrs 2.05 s / Go 12.45 s / tsc7-cs 19.57 s；Go 相位 Config 0.26 / Parse 2.50 / Bind 0.22 / Check 10.05 s） | clean 口径（不带 `--extendedDiagnostics`），同机轮转 3 轮中位；锚点报告 `docs/csharp-perf-report-r81-vscode-baseline.md` §8；门禁载体 = r81 P0-2 的 `bigapp` 夹具（外部锚为 VS Code 检出，不入库） |
+| 大工程进程分配 | ≤ 38 GB（noEmit 口径）/ ≤ 45 GB（emit 口径） | 44.5 GB / 56.3 GB（r81 基线，diag 口径） | 单行 `CLR allocated bytes`，同 §2 行 1 的夹具态纪律；r81 plan §12 |
 | 大工程 GC 停顿 | ≤ 5.0 s | 6.7 s（r81 基线） | `--extendedDiagnostics` 的 `GC pause time (process)`，同负载同协议；r81 plan §12 |
 | 产物等价 | 逐字节 100%（25 夹具） | 25/25（r27d/r28）；r38 复跑 6 夹具三方全等 + AB 逐对断言（25 夹具 full gate 未复跑） | 退出码 + stdout + 发射文件哈希 |
 | safety 套件 | ≥ 90/96 且失败集合 ⊆ 已知基线集合 | 96/96（2026-10-22 修复后 program-emit 18/18、checker-relation-context 14/14 转绿；npm-process 属环境不稳定项，基线集合保留它，偶发失败不红；旗标枚举数 96） | docs 轮次报告口径 |

@@ -113,3 +113,38 @@ built/perf-head-r80/tsc.exe -p C:/dev/GitHub/vscode/src/tsconfig.json --noEmit \
 | 8 | 9.419 s | 6.800 s | 3.528 s | 44.892 s |
 
 读数：4 槽已是拐点，8 槽无墙钟收益且 parse summed +26%；Program 残余（8.5 s 对 parse+bind 流水线理想值约 2.05 s）约 6.5 s 不在 parse/bind 吞吐里。r33 的 4 槽结论外推到万文件成立（ledger 已入账防重开）。
+
+## 8 P0-1 修复后的基线重锚（2026-10-27 晚，取代 §1 的本仓读数与 §5 注记 3）
+
+**修复**：`CompilerProgram.BuildGraph` 拼自动类型指令的合成包含文件时用了进程 cwd，参考实现取配置文件目录（`tsc/internal/compiler/fileloader.go:280`）。`-p` 指向他处时次级 node_modules 查找从错误祖先链开始，`types` 里的非 @types 包（`@webgpu/types`、`trusted-types`）报 TS2688；全局诊断存在会整体跳过语义检查（实测 Check 0.000 s、1 条诊断）。修法 = `config.FileName` 非空时用其目录，否则退回 cwd。提交 `91ef551`。
+
+**验证**：探针工程 trace 显示 `@webgpu/types` 经其 package.json `types` 字段解析成功（Go 参考同探针同样能解析，且同样对 DOM 重复声明报 TS2300，属固有冲突，VS Code 用 skipLibCheck 规避）；VS Code 原 `src/tsconfig.json` 直跑出 **49 条诊断**（此前 1 条），检查真实执行。门禁：build 0/0、safety 95/96 ⊆ 基线、bytecheck 同目录换二进制后 gate-pre == gate-post；新增 `typescope` 夹具，pre 二进制对该夹具 exit 0→2 DIFF、post 通过（灵敏度已验证）。
+
+**新基线（原 tsconfig，三轮干净口径）**：
+
+| 项 | 读数 |
+| --- | --- |
+| 墙钟（三轮） | 37.32 / 37.04 / 38.03 s，中位 **37.04 s** |
+| 峰值 RSS | 15,634 / 13,594 / 13,134 MB |
+| 诊断错误行 | 49（与 r66 发布口径一致） |
+| 对 Go 12.45 s / tsrs 2.05 s | **2.97× / 18.1×** |
+| 相位（diag 单次） | Config 0.70、Program 9.2~12.1、Check summed 155~177、GC 6.4~7.4 s、存活堆 10.33 GB、分配 44.5 GB |
+
+**口径作废**：§1 的 32.74 s / 2.633× / 16× 是用 `--types mocha,semver,sinon,winreg` 覆盖掉三个类型包的结果，不是完整类型检查的读数；对外比值与预算锚改用本节的 37.04 s / 2.97× / 18.1×。发布表 r66 的 35.4 s（49 条诊断）与本轮同口径，二者一致。
+
+## 9 P0-3 Program 分段结论（同日探针，量后回退）
+
+探针形态：`TSHARP_R81_PROBE=1` 闸门下的 Interlocked 计数器（`CompilerProgram` 临时字段），输出 roots / apply / order / prepare / slot / lookups / await 七项。原始输出保留在 `.ai/scratch/vscode-scale/r81-probe4.txt`。
+
+| 分段 | 读数（summed） | 结论 |
+| --- | ---: | --- |
+| 根枚举（11,888 次 RootPath） | 3 ms | 可忽略 |
+| 串行发布 apply 段（resolutions/dependencies/files.Add） | 71~241 ms | 可忽略 |
+| 图排序与 reasons 合并（DFS + orderedReasons + spellings） | 0 ms | 不是瓶颈（O(n²) 疑点排除） |
+| `await entry.Prepared`（发布循环阻塞） | 1.6~1.8 s | 小 |
+| resolve 槽位等待 | 250 s summed（均值 21 ms/任务） | 排队严重，见下 |
+| import 解析本体（lookups） | 9.15 s summed | 最大单块 |
+| parse + bind | 5.6 + 3.0 s summed | 第二块 |
+| Program 墙钟 | 9.2~9.3 s | — |
+
+**推论**：Program 的工作量总和（parse 5.6 + bind 3.0 + lookups 9.2 ≈ 17.8 s）在 4 槽下只兑现 1.9 倍并行（墙钟 9.3 s）；槽位加到 8 时求和膨胀、墙钟不动（§7.2），说明吞吐受共享资源限制，不是任务排队或串行段。按约 4.5 万次 lookup 折算均值约 200 µs，解析本体是 P1 的第一靶点，parse/bind 第二。**P1 的候选从「resolve 等待 / 发布失配」改判为「解析每次调用的成本」**，发布循环与图排序按数据排除。
