@@ -367,11 +367,15 @@ public sealed partial class CompilerProgram
                 roots.Add(path);
                 pending.AddLast((new(FileIncludeKind.Root, path) { Specifier = root }, false, 0, null));
             }
+            // 自动类型指令的次级 node_modules 查找以合成包含文件的目录为起点；参考实现取配置文件目录
+            // （无配置文件时退回进程当前目录）。用 cwd 会在 -p 指向他处时从错误的祖先链开始查找，
+            // 使 types 里的非 @types 包（如 @webgpu/types）报 TS2688。
+            Utf8String inferredTypesDirectory = config.FileName.IsEmpty ? cwd : CompilerPath.DirectoryName(config.FileName);
             foreach (Utf8String type in skipModuleResolution ? [] : Resolver(config).AutomaticTypeDirectives())
             {
                 var result = await Resolver(config).ResolveAsync(
                     type,
-                    CompilerPath.Combine(cwd, Utf8Literals.InferredTypeNamesTs),
+                    CompilerPath.Combine(inferredTypesDirectory, Utf8Literals.InferredTypeNamesTs),
                     typeReference: true,
                     cancellation: cancellation).ConfigureAwait(false);
                 resolutionTrace.AddRange(result.TraceMessages);

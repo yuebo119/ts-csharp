@@ -542,4 +542,20 @@ export class BaseOrder {
     }, ["src/**/*.ts"]));
 }
 
+// ---- typescope: automatic type directive naming a scoped package that is not under @types.
+// The secondary node_modules lookup must start from the config directory, not the process cwd;
+// perf-verify runs this fixture from the fixtures root with `--project typescope`, so a
+// cwd-anchored lookup fails with TS2688 and the byte gate turns red (r81 P0-1 regression pin).
+{
+    write("typescope/node_modules/@scope/pkg/package.json",
+        JSON.stringify({ name: "@scope/pkg", version: "1.0.0", types: "index.d.ts" }, null, 2) + "\n");
+    write("typescope/node_modules/@scope/pkg/index.d.ts",
+        "declare const scopeGlobal: number;\ndeclare interface ScopeShape { value: number; }\n");
+    write("typescope/src/a.ts", "export const v: number = scopeGlobal;\nexport const s: ScopeShape = { value: 1 };\n");
+    write("typescope/tsconfig.json", tsconfig({
+        strict: true, target: "es2022", module: "nodenext", moduleResolution: "nodenext", types: ["@scope/pkg"], rootDir: "src",
+        noEmit: true,
+    }, ["src/**/*.ts"]));
+}
+
 console.log(`fixtures generated at ${fixtures}`);

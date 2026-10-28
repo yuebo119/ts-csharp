@@ -23,7 +23,7 @@ if (!label || !binaryDirectory) {
     process.exit(1);
 }
 
-const specs = ["medium", "huge", "tiny512", "dtsheavy", "small3", "longline", "errdense", "errdense-clean", "comment-shapes"];
+const specs = ["medium", "huge", "tiny512", "dtsheavy", "small3", "longline", "errdense", "errdense-clean", "comment-shapes", "typescope"];
 const noEmit = new Set(["tiny512", "small3"]);
 const sha = data => createHash("sha256").update(data).digest("hex");
 const exe = process.platform === "win32" ? "tsgo-cs.exe" : "tsgo-cs";
@@ -46,8 +46,14 @@ function run(name) {
     cpSync(path.join(fixtures, name), target, { recursive: true });
     for (const file of readdirSync(target)) if (file.endsWith(".tsbuildinfo")) rmSync(path.join(target, file), { force: true });
     return new Promise((resolve, reject) => {
-        const child = spawn(binary, ["--project", ".", "--pretty", "false", ...(noEmit.has(name) ? ["--listFiles"] : [])], {
-            cwd: target,
+        // typescope 必须从父目录以 --project 名运行：它的回归点正是「配置目录与进程 cwd 不同」时
+        // 自动类型指令的次级查找起点（r81 P0-1）。
+        const fromParent = name === "typescope";
+        const args = fromParent
+            ? ["--project", name, "--pretty", "false"]
+            : ["--project", ".", "--pretty", "false", ...(noEmit.has(name) ? ["--listFiles"] : [])];
+        const child = spawn(binary, args, {
+            cwd: fromParent ? fixtures : target,
             env: { ...process.env, DOTNET_gcServer: "0", DOTNET_GCgen0size: "0x400000", DOTNET_GCLOHThreshold: "1000000" },
             windowsHide: true,
         });
