@@ -183,3 +183,21 @@ built/perf-head-r80/tsc.exe -p C:/dev/GitHub/vscode/src/tsconfig.json --noEmit \
 中位比 0.973（−2.7%，2/3 同向），峰值 RSS 三对全部下降；逐字节门禁 `tier-post == rp-post-gate` 通过。
 
 **否决理由**：`--native-command-safety` 变成基线外失败。同源 JIT 复跑两次可复现（有改动 94/96，`git stash` 后 96/96），机制未查清，疑似 watch 期间新建文件的拼写缓存陈旧。按「门禁红即回退」纪律全额撤销，产品源码零改动。**重开前置**：先定位该安全旗标在 watch 场景下的失效时序，并让端到端收益与 ±2.4% 伪差地板区分开（−2.7% 当前落在噪声带内）。
+
+## 12 `bigapp` 万文件夹具（P0-2 落地）
+
+**形状**：10,750 个 .ts（10,000 源文件分布在 250 个目录、三层树；500 个合成包，各带 package.json 的 types 字段与 index.d.ts），每文件 1 个包导入 + 1 个相对导入，全部 noEmit。生成耗时 4.5 秒（`perf-fixtures.mjs`）。
+
+**基线（本仓 r81b，`--extendedDiagnostics` 单次）**：
+
+| 指标 | 读数 |
+| --- | ---: |
+| Files / Lines / Symbols / Types | 10,813 / 188,142 / 265,782 / 85,640 |
+| Config | 0.048 s |
+| Program | 17.587 s（parse 0.458 / bind 3.113 → 解析本体约 14 s） |
+| Check summed | 3.539 s |
+| Total（diag 口径） | 18.763 s |
+| CLR 分配 / 存活 | 4.35 GB / 0.37 GB |
+| GC 停顿 | 0.511 s |
+
+**读数与定位**：该夹具是**解析主导**形状（Program 对 parse+bind+check 约 4.9 比 1），按 2 万次导入折算每次约 700 µs，正好把 VS Code 上被 parse/check 掩盖的解析成本单独放大。它的用途是解析成本的回归锚与 P1 的实验台，**不代表真实应用的相位配比**（真实锚仍是 VS Code 外部负载）。门禁：已入 `perf-measure`（自带 CHECK-SKIPPED 断言）；**未加入 `perf-verify` 逐字节门禁**（单次约 19 秒，每次改动都跑会把门禁拖长），按需在触碰解析/检查路径的轮次单独跑。夹具集重建后旧 verify 标签失效，已用 r81b 重录 `r81-fixtures-v2` 基线。

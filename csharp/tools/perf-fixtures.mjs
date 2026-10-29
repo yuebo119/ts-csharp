@@ -558,4 +558,43 @@ export class BaseOrder {
     }, ["src/**/*.ts"]));
 }
 
+// ---- bigapp: 万文件级真实工程形状（r81 P0-2）。目的是让「万文件 + 多包 node_modules」这个
+// 形态能在 CI 里复现：现有夹具最大 512 文件且没有包图，Program 的解析成本、check 的成员解析
+// 与字面量族在该形态下全部不可见（r81 报告 §9）。形状：10,000 个源文件分布在 250 个目录
+// （三层树）、500 个合成包（package.json types 字段 + index.d.ts）、每文件 2 个包导入 + 1 个
+// 相对导入；全部 noEmit，输出稳定。
+{
+    const PACKAGES = 500, DIRECTORIES = 250, PER_DIRECTORY = 40;
+    for (let p = 0; p < PACKAGES; p++) {
+        write(`bigapp/node_modules/pkg${p}/package.json`,
+            JSON.stringify({ name: `pkg${p}`, version: "1.0.0", types: "index.d.ts" }) + "\n");
+        write(`bigapp/node_modules/pkg${p}/index.d.ts`,
+            `export interface Shape${p} { value: number; next?: Shape${p}; }\nexport declare function make${p}(seed: number): Shape${p};\n`);
+    }
+    for (let d = 0; d < DIRECTORIES; d++) {
+        const path = `bigapp/src/area${d % 25}/group${d}`;
+        write(`${path}/base.ts`, `export function base(seed: number): number { return seed + ${d}; }\n`);
+        for (let f = 0; f < PER_DIRECTORY; f++) {
+            const a = (d * 7 + f * 3) % PACKAGES;
+            write(`${path}/f${f}.ts`,
+                `import { make${a}, type Shape${a} } from "pkg${a}";\n`
+                + `import { base } from "./base";\n`
+                + `export interface Local${f} { kind: string; value: number; shape: Shape${a}; }\n`
+                + `export function use${f}(seed: number): number {\n`
+                + `  const shape: Shape${a} = make${a}(seed);\n`
+                + `  const local: Local${f} = { kind: "k", value: base(seed), shape };\n`
+                + `  const mapped: Record<string, number> = { a: local.value, b: shape.value };\n`
+                + `  for (const key of Object.keys(mapped)) {\n`
+                + `    if (mapped[key] > seed) return mapped[key] + local.value;\n`
+                + `  }\n`
+                + `  return shape.value + local.value;\n`
+                + `}\n`);
+        }
+    }
+    write("bigapp/tsconfig.json", tsconfig({
+        strict: true, target: "es2022", module: "nodenext", moduleResolution: "nodenext", types: [], rootDir: "src",
+        noEmit: true,
+    }, ["src/**/*.ts"]));
+}
+
 console.log(`fixtures generated at ${fixtures}`);
