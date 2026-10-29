@@ -409,3 +409,40 @@ P2-3 关账时留过一句：62.72M 次调用里 61.03M 次命中，命中路径
 VS Code 两侧诊断数（49 条）与峰值 RSS（12.3~12.9 GB）一致；后半程两臂读数整体上移约 3 秒，属机器漂移。
 
 **判定：三组读数全部落在噪声带内，没有可发布的收益。** 结论有两条：①61.03M 次命中的状态机开销在 AOT 上不可测，P2-3 关账时记的 50~100 ns 估计偏高，实际量级不足以在端到端上体现；②因此「去掉 async 包装」不是可用杠杆，后续以它为卖点的提案直接引用本节拒绝。**处置：按「无可测收益不上线」回退，产品源码零改动，构建 0 警告 0 错误。**
+
+## 25 单文件极值的完整归因与一次已发布的推断优化（2026-10-28，`cf62102`）
+
+§14 把极值文件 `mapSessionEvents.test.ts` 的 13.57 秒记在延迟检查通道上。本节把它一路拆到具体代码行为止，并在终点拿下一处 26% 的确定收益。
+
+**逐层归因（每层都是临时探针，定位后全部回退）**：
+
+| 层 | 量法 | 结果 |
+| --- | --- | --- |
+| 延迟检查按节点种类 | 在 `CheckSourceFileAsync` 的延迟循环外包计时 | 目标文件 15.10 s 全在「函数」桶（230 次调用） |
+| 函数分支内部 | `CheckFunctionPathsAsync` / 注解 / 返回类型 / 函数体四段 | 函数体 15.096 s（116 次），其余三段合计 0 |
+| 函数体内的语句种类 | 在 `CheckSourceElementAsync` 内做独占耗时归因（子帧扣除） | `ExpressionStatement` 独占 15.214 s（286 次） |
+| 表达式种类 | 在 `ExpressionTypes.CheckAsync` 内做同样的独占归因 | `CallExpression` 独占 16.658 s（1,201 次） |
+| 调用点 | 按被调函数名聚合慢调用（阈值：单次超过 10 毫秒才计入） | **`event(...)` 157 次共 17.95 s**，其余被调函数无一进入聚合表 |
+| 调用相位 | `resolution.GetAsync` / `signatures.ReturnAsync` | `resolution.GetAsync` 10.13 s，其余 0.009 s |
+| 重载解析内部 | 参数求值 / 推断 / 实例化 / 适用性判定 | **推断 9.80 s**，实例化 0.001 s、适用性 0.012 s |
+| 推断内部 | 上下文查找 / 返回类型 / 参数循环 /  GetAll | **上下文返回类型推断 9.71 s**（`ctxInferSource` 4.90 + `ctxTrailInfer` 4.81） |
+
+`event` 的真实签名是 `event<K extends SessionEvent['type']>(type: K, data: SessionEventPayload<K>['data'], overrides?: Partial<Omit<SessionEventPayload<K>, 'type' | 'data'>>): SessionEventPayload<K>`，其中 `SessionEventPayload<T> = Extract<SessionEvent, { type: T }>`，而 `SessionEvent` 是 149 个成员的事件联合。
+
+**机制（与 Go 参考同构，非本仓算法缺陷）**：推断源是上下文里的 149 成员联合，目标是条件类型。`inferToConditionalType` 取真/假两个分支（真分支就是那个 149 成员联合），随后 `inferToMultipleTypes` 对目标 149 个成员各调一次 `inferFromTypes`，而源是联合又展开 149 个成员，于是成对推断 149 × 149 ≈ 2.2 万次，每次调用做两遍（两条推断路径）。Go 的 `inference.go:554` 是同样的结构，所以这是语义量级，不是可消除的重复劳动。
+
+**能在终点拿下的部分**：这条路径上每次成对推断都要过一次重入去重 `OnceAsync`，原实现每次调用分配一个 `Func<ValueTask>` 闭包，且 `Visited` 字典以 `(Type, Type)` 元组为键（`Type.GetHashCode` 是 sealed override，元组哈希走两次虚调用）。改为按类型 Id 组合键并把闭包换成内部派发后：
+
+| 口径 | 改前 | 改后 | 比值 |
+| --- | --- | --- | ---: |
+| 复现夹具 d149（149 成员、149 次调用） | 中位 7852 ms | 中位 5776 ms | **0.736（3/3）** |
+| 同夹具 Go 参考 / tsc7-cs | 1.32 s / 2.08 s | 同左 | 剩余 4.4 倍 |
+| VS Code noEmit（三轮配对） | 中位 31.99 s | 中位 31.31 s | 0.979（2/3） |
+| 极值单文件 `Slowest check` | 14.085 s | 13.679 s | 0.971 |
+| `huge` 隔离批次（10 对） | 中位 2694 ms | 中位 2667 ms | 0.990（6/10） |
+
+门禁：构建 0 警告 0 错误、逐字节 `r83-base == r83-infer2`（10 夹具）、safety 96/96、架构 177 边 / 328 公开类型；实例化计数（9,141,930）与诊断数（49 条）两侧完全一致，说明改动只动了记账方式。
+
+**复现夹具**：`.ai/scratch/union-extract/make-calls.mjs` 生成「N 个成员 × N 次调用把结果放进联合数组」的最小工程，`include` 真实 `@github/copilot-sdk` 的 d.ts（`skipLibCheck`）。它把本仓与 Go 的差距从整工程的 2.4 倍放大到 5.9 倍，适合做这类推断路径的定点标尺。
+
+**剩余差距**：夹具上仍是 Go 的 4.4 倍。每次成对推断约 1.1 µs 对 Go 的 0.18 µs，未归因到具体分配点（成员解析已排除：`resolveMembers` 仅 622 次、1.0 MB）。重启前置 = 在 `ObjectsAsync` 与 `FromAsync` 分发内再做一层独占归因，把记账、成员解析与属性对推断三者分开。
