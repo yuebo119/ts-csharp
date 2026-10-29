@@ -134,6 +134,7 @@ public sealed partial class CompilerCommand : IAsyncDisposable
         var diagnostics = await Program.GetDiagnosticsAsync(cancellation).ConfigureAwait(false);
         var emit = config.Options.ListFilesOnly == true ? new EmitResult(true, [], [], []) : await Program.EmitAsync(cancellation: cancellation).ConfigureAwait(false);
         OnEmittedFiles?.Invoke(emit);
+        TypeScript.Compiler.Checking.LiteralShapeProbe.Dump();
         diagnostics = DiagnosticCollection.SortAndDeduplicate(diagnostics.Concat(emit.Diagnostics));
         WriteResolutionTrace(graph);
         foreach (var diagnostic in diagnostics) WriteDiagnostic(diagnostic, graph);

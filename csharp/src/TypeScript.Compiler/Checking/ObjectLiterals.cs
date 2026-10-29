@@ -260,6 +260,15 @@ internal sealed class ObjectLiterals(TypeContext context, CheckerLinks links, Ch
             ordered?.Add(member!);
         }
         Diagnostics.CompilationCapture.Report(Diagnostics.AllocationProbes.ObjectProperty, propertyMark);
+        // 形状路径的覆盖面影子统计（仅观察）。适用条件按 plan §16 期 A：无 spread/computed、
+        // 全部为属性赋值、存在注解目标、非解构、非 as const。
+        bool allAssignments = true;
+        for (int i = 0; i < node.Properties!.Count && allAssignments; i++)
+            allAssignments = node.Properties[i] is PropertyAssignmentNode;
+        LiteralShapeProbe.Observe(
+            shapeApplicable: allAssignments && !needsOrdered && contextual is not null && !patternContext && !isConst,
+            propertyCount: table.Count,
+            fitsInline: table.Count <= 8);
         if (spreadType == context.ErrorType || (spreadType.Flags & TypeFlags.Any) != 0 && spreadType.Alias is not null)
             return context.ErrorType;
         if (spreadType != context.EmptyObjectType)
