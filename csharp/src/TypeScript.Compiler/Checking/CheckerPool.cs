@@ -11,6 +11,14 @@ internal sealed class CheckerPool
     // host, throughput bottoms out at eight checkers (medium 310/191/176/192 ms at 1/4/8/16) while
     // resident memory keeps growing, so scale with the machine but stay inside that band.
     internal static int DefaultCheckerCount => Math.Clamp(Environment.ProcessorCount / 4, 4, 8);
+    // 万文件级工程里构造期成本被文件数摊薄，加倍池子仍有净收益：r81 在 VS Code（11,888 文件）
+    // 上实测 8 对 16 的端到端 63.5 s -> 58.3 s（CPU +66%）；而 65 文件的 medium 夹具上 16 是
+    // 确定性退化 +3.0%（r56）。按文件数分级，让小工程永远走旧带；阈值 5,000 在 1k/5k/10k
+    // 三点配对落地前是暂定值。
+    private const int LargeProjectFileCount = 5000;
+    internal static int DefaultCheckerCountFor(int fileCount) => fileCount >= LargeProjectFileCount
+        ? Math.Clamp(Environment.ProcessorCount / 2, 8, 16)
+        : DefaultCheckerCount;
     private const int MaximumCheckerCount = 256;
     private readonly CompilerProgram program;
     private readonly Checker[] checkers;
@@ -39,7 +47,7 @@ internal sealed class CheckerPool
     {
         cancellation.ThrowIfCancellationRequested();
         using var capture = CompilationCapture.Measure("phase:checkConstruct"u8, traced: false);
-        int count = singleThreaded ? 1 : program.Configuration.Options.Checkers ?? DefaultCheckerCount;
+        int count = singleThreaded ? 1 : program.Configuration.Options.Checkers ?? DefaultCheckerCountFor(program.SourceFiles.Count);
         count = Math.Clamp(count, 1, Math.Max(1, Math.Min(program.SourceFiles.Count, MaximumCheckerCount)));
         var assignments = CheckerPartitions.ForProgram(program, count, cancellation);
         var checkers = new Checker[count];

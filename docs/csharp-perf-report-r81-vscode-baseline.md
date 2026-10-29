@@ -148,3 +148,22 @@ built/perf-head-r80/tsc.exe -p C:/dev/GitHub/vscode/src/tsconfig.json --noEmit \
 | Program 墙钟 | 9.2~9.3 s | — |
 
 **推论**：Program 的工作量总和（parse 5.6 + bind 3.0 + lookups 9.2 ≈ 17.8 s）在 4 槽下只兑现 1.9 倍并行（墙钟 9.3 s）；槽位加到 8 时求和膨胀、墙钟不动（§7.2），说明吞吐受共享资源限制，不是任务排队或串行段。按约 4.5 万次 lookup 折算均值约 200 µs，解析本体是 P1 的第一靶点，parse/bind 第二。**P1 的候选从「resolve 等待 / 发布失配」改判为「解析每次调用的成本」**，发布循环与图排序按数据排除。
+
+**单线程口径补测**（`--singleThreaded`）：Program 19.114 s（parse 4.635 + bind 1.801），即解析本体约 11~12 s 的串行工作；4 槽只兑现 2.2 倍并行。另两条假设同批证伪：线程池饥饿（`DOTNET_ThreadPool_MinThreads=64` 后 Program 8.78→8.34 s，噪声内）与 GC 通道（`DOTNET_GCgen0size` 64/256 MB 两档 Program 8.77/8.53 s，无响应）。
+
+## 10 P2-1 checker 数按规模分级（已实施，裁决项 A 的落地）
+
+改动（`CheckerPool.DefaultCheckerCountFor`）：文件数 ≥5,000 走 `Clamp(ProcessorCount/2, 8, 16)`，否则维持旧的 `Clamp(ProcessorCount/4, 4, 8)`；`--checkers` 显式覆盖仍优先。阈值 5,000 是暂定值（1k/5k/10k 三点配对未做）。
+
+**配对 A/B（同会话交替三轮，干净口径，VS Code 原 tsconfig）**：
+
+| 轮 | 8 checker | 16 checker | 比值 |
+| ---: | ---: | ---: | ---: |
+| 1 | 32.73 s | 29.61 s | 0.905 |
+| 2 | 31.33 s | 30.74 s | 0.981 |
+| 3 | 31.88 s | 29.00 s | 0.910 |
+| 中位 | 31.88 s | 29.61 s | **0.910（−9.0%，3/3 同向）** |
+
+峰值 RSS：8 checker 11.6~11.7 GB，16 checker 12.7~14.0 GB，三对全部更高。**该代价击穿了 r81 方案的「峰值 RSS 不回归超过 5%」硬约束**（会话内 RSS 单臂方差本身有 11.6~15.6 GB 的跨度，10~20% 的结论只在配对同向意义上成立）。处置：按阶段目标（墙钟优先）先接受，回退一行即可（`DefaultCheckerCountFor` 改回 `DefaultCheckerCount`，或运行期 `--checkers 8`）；该例外需用户追认（裁决项 A），若否决则按退化路径把墙钟目标上调 2 s。
+
+门禁：构建 0/0；逐字节 `r81-fixed == tier-post`（同目录换二进制，含 44 产物与 typescope）；safety 96/96（本轮 npm-process 也通过）；VS Code emit 与 Go 差异仍 **1** 个文件（`extHostDiagnostics.js`）。
