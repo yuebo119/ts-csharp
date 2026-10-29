@@ -36,6 +36,25 @@ r81 的四族分配归属测量（VS Code noEmit，Own 口径）已经把可回�
 3. **判据**：若帧级时间差能解释整体墙钟差（误差 <1 个噪声带），说明归因路线成立，可进入主路径重构的规模化定价；若不能，则布局扰动仍不可归因，重构的回归风险无法控制，**不予立项**；
 4. **产物**：一张帧级时间对照表 + 一次布局改动的 A/B + 归因是否成立的结论。
 
+### 3.1 第 1 步已完成：帧级耗时在 AOT 上可读（2026-10-28 实测）
+
+不需要新增探针：既有的分配探针在 `NoteProbe` 里同时累加耗时（`ticks > 0` 时写入 `probeDurations`），只是打印被 `Take(16)` 截断。把时间探针的输出上限临时放开到 48 后，`huge` 隔离批次（单次，`--extendedDiagnostics`）直接读出关系子帧的帧级耗时：
+
+| 帧 | 耗时（summed） |
+| --- | ---: |
+| `relationCompare` | 0.814 s |
+| `checkerRelated` | 0.803 s |
+| `relRecurse` | 0.735 s |
+| `recStamp` | 0.714 s |
+| `relationProperties` | 0.343 s |
+| `relationRelated` | 0.226 s |
+| `relWeak` | 0.036 s |
+| `relKeys` / `relSimple` / `relNormalize` / `relUnion` / `relIdentical` | 各 ≤0.003 s |
+
+**这条数据的意义**：r27 记的「布局扰动归因前置未解」在实践上已解除。帧级耗时可以在 AOT 二进制上通过进程内探针读出，因此「改布局 → 同批两臂 → 比对同名帧耗时差」的定价路线可行，不需要 EventPipe。注意这些帧互相嵌套（`relationCompare` ⊂ `checkerRelated` ⊂ `relRecurse`），所以只能做同帧跨构建的差值比较，不能直接相加当作分账。
+
+**剩余的第 2 至 4 步**（布局改动 A/B、帧差能否解释整体、结论）需要一次产品改动，属需要授权的部分。
+
 ## 4 成本与风险（不给收益承诺）
 
 - **成本**：到达可测量原型 1~2 周；若原型通过，规模化重构（`CompareAsync` 分发与 `objectCheckExpr` 检查本体）按周计，且需重跑 r38 级三侧基线（Go 参考、C# 基线、夹具期望输出全部重锚）。
