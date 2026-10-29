@@ -1,6 +1,6 @@
 # r81 交接：大工程性能战役的现状与下一步（2026-10-28）
 
-> 用途：给下一次会话的接手起点。当前 HEAD `f7180f1`，工作树干净，构建 0 警告 0 错误。
+> 用途：给下一次会话的接手起点。当前 HEAD `ac25823`（r81 全部结论已提交），工作树干净，构建 0 警告 0 错误。
 > 权威文档：`docs/csharp-perf-plan-r81-large-project.md`（方案与全部论证，§16.1-§18）、`docs/csharp-perf-report-r81-vscode-baseline.md`（测量）、`.ai/perf-ledger.md`（防重开清单）。
 
 ## 1 一句话结论
@@ -40,11 +40,12 @@
 | 打印吞吐 | 4.1 MB/s（174 MB ÷ 42.2 s） |
 | 单文件检查极值 | 13.57 s（47%）；第二名 6.04 s |
 
-## 5 待裁决的三条路径（一字即可）
+## 5 路径状态（三条全部有终局结论）
 
-- `a` 维持 §17 归档。分配基线 ≤47.9 GB，四族分配不得上升。零风险。
-- `b` §16.8 期 A 按需物化。**第 0 步** = 对拍 `AnonymousAsync` 与 `spreads.ObjectAsync` 在「无 spread/computed」子集上的成员表是否逐项一致（见 plan §18；`Checker.Inference.cs:49` 已是「先 `ResolveAsync` 再读 `Properties`」的正确范式）。收益上限 114 MB。
-- `c` 检查器主路径重构。**第 0 步** = 关系引擎布局扰动归因原型与定价（表 3 禁区，EventPipe 对 AOT 挂接不通，需换量具）。
+- `a` **已归档**（r81 §17 关闭）。分配防回潮线 ≤47.9 GB，四族 Own 分配不得上升。
+- `b` **已证伪关闭**（plan §18.1）。自建成员表与 `symbol.Exports` 逐项对拍：465,261 次里一致仅 4.6%、大小不一致 95.4%，延迟物化不能靠「不置 `MembersResolved`」；收益上限也只有 114 MB（0.24%）。不再等待授权。
+- `c` **定价四步已全部完成**（`docs/csharp-perf-c-main-path-decision.md`）。第 1 步：帧级耗时在 AOT 上可读（`huge` 上 `relationCompare` 0.814 s、`checkerRelated` 0.803 s、`relRecurse` 0.735 s、`recStamp` 0.714 s）。第 2 步：`RelationOperation` 两个引用型构造参数声明顺序对调，10 对同批两臂中位比 1.0038、两臂各 5 对 → **纯字段换序中性**。第 3 至 4 步：**r27 的布局扰动税不是普遍规律**，不基于布局立项；重构收益只能来自算法层原型（`CompareAsync` 本体或 `objectCheckExpr`），需独立开工、独立门禁。
+- **动手前置（三条缺一不可）**：一个明确的算法层假设、该假设的帧级分配与耗时表、一次隔离巨文件批次的两臂读数。
 
 ## 6 环境与产物
 

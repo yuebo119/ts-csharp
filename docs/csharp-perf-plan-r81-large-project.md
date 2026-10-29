@@ -523,7 +523,7 @@ internal async ValueTask<(Symbol Property, Type Target)?> UnknownPropertyShapeAs
 
 因此 b 路径只能走 §16.8 的原始设计：新增暂存槽 + `MaterializePending` 回调链，并逐个接通 `StructuredType.Properties` 的直读点（`Checking/` 下 58 处读取，剔除语法节点与 `checker.Properties` 后仍需逐个甄别）。**而这一切的对象是 114 MB（0.24%）。**
 
-**b 路径至此按成本收益关闭，不再等待授权。** 三条路径只剩 a（归档，已执行）与 c（主路径重构，需授权且需先做布局扰动归因）。
+**b 路径至此按成本收益关闭，不再等待授权。** 三条路径只剩 a（归档，已执行）与 c（主路径重构，定价四步已完成、按数据判为「不基于布局立项」，见 §18.2 末段）。
 
 ### 18.2 c 路径的范围归属（2026-10-28，收口）
 
@@ -533,4 +533,6 @@ internal async ValueTask<(Symbol Property, Type Target)?> UnknownPropertyShapeAs
 
 **r81 的自身范围至此全部有终局结论**：P0 四项完成、P1 合并块上线且 DFS 证伪关账、P2-1 上线、P2-2 落地、P2-3 关账、P2-4 证伪、P2 分配线撤回（依据四族归属测量）、P3 随裁决 B 不启动、P4 归因且打印侧不立项、P5 材料留档。**无未决项。**
 
-c 的定价材料已出：`docs/csharp-perf-c-main-path-decision.md`（量具现状、定价原型口径、成本与风险、以及唯一待定的授权）。其中一条新事实：r27 记的「布局扰动归因前置未解」指 EventPipe 不通，但进程内时间探针在 AOT 上可用（本会话已用同类机制测出 `emitBufferGrow` 耗时），因此归因可改走「双构建 + 同名帧时间差值」路线。
+c 的定价材料已出：`docs/csharp-perf-c-main-path-decision.md`（量具现状、定价原型口径、成本与风险、四步执行记录）。其中一条新事实：r27 记的「布局扰动归因前置未解」指 EventPipe 不通，但进程内时间探针在 AOT 上可用（本会话已用同类机制测出 `emitBufferGrow` 耗时），因此归因可改走「双构建 + 同名帧时间差值」路线。
+
+**c 的定价四步已全部完成（同日收口，`csharp-perf-c-main-path-decision.md` §3.1/§3.2/§5）**：帧级耗时在 AOT 上可读；`RelationOperation` 两个引用型构造参数换序在 `huge` 上 10 对同批两臂中位比 1.0038、两臂各 5 对，判为**中性**；据此 r27 的布局扰动税降级为「那次池化改动特有的形态问题」，不再作为否决重构的普遍论据，但布局层本身没有收益信号，**不基于布局立项**。重构收益只能来自算法层原型，开工前置三条（明确假设、帧级分配与耗时表、隔离巨文件批次两臂读数）目前都不存在。实验补丁已回退，产品源码零改动。
