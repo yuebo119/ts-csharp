@@ -434,3 +434,21 @@ internal async ValueTask<(Symbol Property, Type Target)?> UnknownPropertyShapeAs
 **验收顺序**：①只做第 1 至 4 步，跑 25 夹具逐字节 + errdense 5000 行 + safety，要求全等；②复测分配（bigapp 与 VS Code），确认 47.87 GB 是否降到 ≤45.87 GB；③若不达标，说明期 A 的免物化面不够，再评估期 B/C（覆盖 spread/computed 形）。
 
 **风险与前置**：物化发生在成员读取中途，重入与递归字面量（字面量属性里再套字面量）是首要风险，第 3 步的重入守卫必须先写；`ObjectType` 增字段会改变类型对象布局，属 r27 记录的布局敏感面，改完必须做**同批两臂配对 A/B**，只看门禁不够（本会话 `46cabd1` 的教训）。
+
+### 16.9 归属测量：物化路径的分配总量只有 114 MB（2026-10-28，定论）
+
+按验证器要求，对 §16.8 的两个候选靶点各加了探针（`symbolTableBuild` 围住 `new SymbolTable(count)`、`namedScan` 围住 `ObjectSpreads.ObjectAsync` 的两遍 `NamedAsync` 加排序），在 VS Code 与 bigapp 上实测：
+
+| 探针 | VS Code（Own） | 调用数 | 每次 | bigapp |
+| --- | ---: | ---: | ---: | ---: |
+| `symbolTableBuild`（成员表构建） | **62.5 MB** | 493,814 | 127 B | 2.32 MB |
+| `namedScan`（两遍 NamedAsync + 排序） | **51.9 MB** | 601,913 | 86 B | 1.84 MB |
+| 合计 | **114 MB** | — | — | 4.2 MB |
+| 对照：`objectType`（裸类型对象） | 121.7 MB | — | — | 5.2 MB |
+| 对照：`objectLiteral`（inclusive，含并行重叠） | 16.51 GB | — | — | 131 MB |
+
+**定论**：整条物化路径的可归属分配是 **114 MB，占 47.87 GB 的 0.24%**；`objectLiteral` 那个 16.51 GB 是 inclusive 求和，并行重叠把它放大了上百倍（r59 纪律：并行相位分配不能作绝对分账）。**按需物化最多只能延迟这 114 MB 里的一部分，裁决 a 的 −2 GB 在该路径上不可达。**
+
+**P2 靶点重述**：分配削减的真实质量在四族（Own 口径）：`objectCheckExpr` 8.0 GB（29.3%）、`resolveMembers` 4.2 GB（15.5%）、`relationRelated` 4.0 GB（14.5%）、`variableType` 2.2 GB（8.1%），合计约 18.4 GB 占 Own 合计的 67%。前两者已有关账结论（resolveMembers 重复率 0、objectCheckExpr 是检查本体）；`relationRelated` 与 `variableType` 尚未做过归属测量。**P2 的验收线因此改为「在上述族的归属测量完成后再定数」**，原 −2 GB 数字作废（它建立在「字面量族 10.3 GB 可削」的错误前提上，而该族 80% 是 `objectCheckExpr` 的检查本体）。
+
+**§16.8 的按需物化方案同时关闭**：机制成立，但它能动的对象只有 114 MB，投入与收益不成比例。
