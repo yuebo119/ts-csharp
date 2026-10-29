@@ -328,3 +328,15 @@ EPSL 深挖触发对照：本轮由「新负载类型 + 量级越界 10×（对 
 **三条判读**：①覆盖率足够支撑期 A 的投入，三分之二字面量走形状路径；②平均只有 2.5 个属性，8 槽定长前缀的选型正确，溢出率 1.4%，溢出链可以留到实测需要时再加；③按 67.5% 的字面量免物化估算，物化族 2.72 GB 的 Own 分配里可去掉约 1.5~1.8 GB，折算进程分配 1.5~2.5 GB，正好落在裁决 a 的「−2 GB」目标带内。
 
 门禁：逐字节 `r81-emit == r81-shape`、safety `SUITE-OK`（影子统计零行为变更）。**下一步是实现形状分派本体**：`LiteralShape` 定长前缀结构、`CreateLiteralAsync` 的跳过物化分支、`CheckLiteralAssignableAsync` 的形状重载，以及 §16 列的三条诊断等价钉子。
+
+### 16.3 期 A 的硬阻塞（本轮读码确认）：过量属性判定要求物化类型
+
+形状分派要做到「跳过物化且诊断不变」，必须先回答过量属性（TS2353/TS2322）从哪里来。本轮把调用链读到底，结论是它拿不到形状：
+
+1. `RelationDiagnostics.CheckAsync(source, target, kind, errorNode, expression, …)`（`RelationDiagnostics.cs:54`）先调 `relations.RelatedAsync`，失败才走 elaborate 与报告；过量属性不在这一层。
+2. 过量属性在 `ExcessProperties.UnknownPropertyAsync(Type source, Type target, RelationKind kind, TypeRelations relations, CancellationToken)`（`ExcessProperties.cs:110`），入口第一道判定就是 `(source.ObjectFlags & (ObjectFlags.ObjectLiteral | ObjectFlags.FreshLiteral)) != (ObjectFlags.ObjectLiteral | ObjectFlags.FreshLiteral) → return null`（第 121 行）。**它要求 `source` 是已物化的 fresh 字面量类型。**
+3. 目标为联合时它继续调 `discrimination.MatchAsync(source, …)`（第 131 行），同样以 `Type` 为输入。
+
+也就是说本仓把过量属性判定放在「物化之后的 fresh 类型」上，而参考实现是在 `checkObjectLiteral` 里先取过量属性、再走关系判定。**在本仓，跳过物化会直接丢掉过量属性诊断**，这与「诊断字节等价」冲突。
+
+**因此期 A 在实施前多出一个前置件（不在原设计里）**：给 `ExcessProperties` 增加形状重载（跳过 `ObjectFlags` 门，改为遍历形状项），并让联合分支的 `discrimination.MatchAsync` 接受形状输入或对形状退化到物化。这件属检查器内部新增 API，不修改 `Relations`/`TypeRelations`，但仍需按表 3 过隔离巨文件批次。**在这件完成之前，`CreateLiteralAsync` 的跳过物化分支写出来就是错的（会漏报过量属性），所以本轮不写。**
