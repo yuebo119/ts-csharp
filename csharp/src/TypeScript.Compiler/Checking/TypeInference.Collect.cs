@@ -15,7 +15,7 @@ internal sealed partial class TypeInference
         internal bool Bivariant { get; set; }
         internal Type? PropagationType { get; set; }
         internal ExpandingFlags Expanding { get; set; }
-        internal Dictionary<(Type, Type), InferencePriority> Visited { get; } = [];
+        internal Dictionary<(uint Source, uint Target), InferencePriority> Visited { get; } = [];
         internal List<Type> Sources { get; } = [];
         internal List<Type> Targets { get; } = [];
     }
@@ -194,12 +194,7 @@ internal sealed partial class TypeInference
             await PriorityAsync(state, substitute, target, InferencePriority.SubstituteSource, cancellation).ConfigureAwait(false);
         }
         else if (target is ConditionalType conditional)
-            await OnceAsync(
-                state,
-                source,
-                target,
-                () => ConditionalAsync(state, source, conditional, cancellation),
-                cancellation).ConfigureAwait(false);
+            await OnceAsync(state, source, target, conditional, cancellation).ConfigureAwait(false);
         else if (target is UnionOrIntersectionType composite)
             await MultipleAsync(state, source, composite.Types, composite.Flags, cancellation).ConfigureAwait(false);
         else if (source is UnionType union)
@@ -215,12 +210,7 @@ internal sealed partial class TypeInference
             if (source is MappedType sourceMap && target is MappedType targetMap
                 && await mapped.IsGenericAsync(sourceMap, cancellation).ConfigureAwait(false)
                 && await mapped.IsGenericAsync(targetMap, cancellation).ConfigureAwait(false))
-                await OnceAsync(
-                    state,
-                    source,
-                    target,
-                    () => GenericMappedAsync(state, sourceMap, targetMap, cancellation),
-                    cancellation).ConfigureAwait(false);
+                await OnceAsync(state, source, target, sourceMap, targetMap, cancellation).ConfigureAwait(false);
             if (!((state.Priority & InferencePriority.NoConstraints) != 0
                 && (source.Flags & (TypeFlags.Intersection | TypeFlags.Instantiable)) != 0))
             {
@@ -233,18 +223,35 @@ internal sealed partial class TypeInference
                 source = apparent;
             }
             if ((source.Flags & (TypeFlags.Object | TypeFlags.Intersection)) != 0)
-                await OnceAsync(
-                    state,
-                    source,
-                    target,
-                    () => ObjectsAsync(state, source, target, cancellation),
-                    cancellation).ConfigureAwait(false);
+                await OnceObjectsAsync(state, source, target, cancellation).ConfigureAwait(false);
         }
     }
 
-    private async ValueTask OnceAsync(State state, Type source, Type target, Func<ValueTask> action, CancellationToken cancellation)
+    // 推断的重入去重在这条路径上是热代码：联合源推断进条件类型目标时按成员数平方次调用
+    // （d149 夹具实测每次 event(...) 调用约 4.5 万次）。原实现每次调用分配一个闭包并让
+    // Dictionary 以 (Type, Type) 元组为键（哈希走两次虚调用）；改为按类型 Id 组合键并
+    // 用内部派发代替闭包，语义不变。
+    private ValueTask OnceAsync(State state, Type source, Type target, ConditionalType conditional, CancellationToken cancellation)
+        => OnceCoreAsync(state, source, target, OnceKind.Conditional, conditional, null, null, cancellation);
+
+    private ValueTask OnceAsync(State state, Type source, Type target, MappedType sourceMap, MappedType targetMap,
+        CancellationToken cancellation)
+        => OnceCoreAsync(state, source, target, OnceKind.GenericMapped, null, sourceMap, targetMap, cancellation);
+
+    private ValueTask OnceObjectsAsync(State state, Type source, Type target, CancellationToken cancellation)
+        => OnceCoreAsync(state, source, target, OnceKind.Objects, null, null, null, cancellation);
+
+    private enum OnceKind : byte
     {
-        var key = (source, target);
+        Conditional,
+        GenericMapped,
+        Objects,
+    }
+
+    private async ValueTask OnceCoreAsync(State state, Type source, Type target, OnceKind kind, ConditionalType? conditional,
+        MappedType? sourceMap, MappedType? targetMap, CancellationToken cancellation)
+    {
+        var key = (source.Id, target.Id);
         if (state.Visited.TryGetValue(key, out var previous))
         {
             state.InferencePriority = Min(state.InferencePriority, previous);
@@ -263,7 +270,20 @@ internal sealed partial class TypeInference
             if (await recursion.IsDeeplyNestedAsync(target, state.Targets, 2, cancellation).ConfigureAwait(false))
                 state.Expanding |= ExpandingFlags.Target;
             if (state.Expanding != ExpandingFlags.Both)
-                await action().ConfigureAwait(false);
+            {
+                switch (kind)
+                {
+                    case OnceKind.Conditional:
+                        await ConditionalAsync(state, source, conditional!, cancellation).ConfigureAwait(false);
+                        break;
+                    case OnceKind.GenericMapped:
+                        await GenericMappedAsync(state, sourceMap!, targetMap!, cancellation).ConfigureAwait(false);
+                        break;
+                    default:
+                        await ObjectsAsync(state, source, target, cancellation).ConfigureAwait(false);
+                        break;
+                }
+            }
             else
                 state.InferencePriority = InferencePriority.Circularity;
             state.Visited[key] = state.InferencePriority;
