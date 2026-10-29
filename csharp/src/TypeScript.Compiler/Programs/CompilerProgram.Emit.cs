@@ -124,6 +124,7 @@ public sealed partial class CompilerProgram
 
         internal async ValueTask<EmitResult> EmitAsync(EmitOutputPaths paths)
         {
+            long emitFileStarted = System.Diagnostics.Stopwatch.GetTimestamp();
             // The JavaScript and declaration outputs of one file are independent: separate trees,
             // separate EmitContexts and separate printers. Measured on the huge-file fixture they
             // cost 0.347 s and 0.289 s of emit and simply add up to 0.651 s. The one thing they do
@@ -237,6 +238,9 @@ public sealed partial class CompilerProgram
             {
                 if (javascriptPrint is not null && !javascriptPrint.IsCompleted)
                     await javascriptPrint.ConfigureAwait(false);
+                CompilationCapture.Current?.RecordEmitDuration(
+                    paths.JavaScript.Length != 0 ? paths.JavaScript : paths.Declaration,
+                    System.Diagnostics.Stopwatch.GetTimestamp() - emitFileStarted);
             }
             return new(skipped, DiagnosticCollection.SortAndDeduplicate(diagnostics), emitted.ToArray(), maps.ToArray());
         }
