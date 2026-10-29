@@ -296,3 +296,24 @@ check 相位新增 **7,743 MB，占存活堆 71%**，单族占比远超 P5 决�
 **两个候选一真一假**：①「重复依赖弹出是残余主体」被证伪，13.7 万次重复弹出合计只要 54 毫秒，说明 `!seen.Add` 分支的字典与深度比较很便宜；②**残余的主体是 `BuildGraph` 循环之后的图排序段，4.78 秒，占那 5.38 秒的 89%**。该段包含四块：`stack` DFS（11,911 文件 + 6.6 万依赖，逐依赖做 `reasons` 查找与 `LastOrDefault` 扫描）、`ordered` 与 `explanationFiles` 的排序构造（每元素一次 `Array.IndexOf(libraryNames, …)`）、`orderedReasons` 合并（`includes.AddRange(existing.Where(reason => !includes.Contains(reason)))` 的 O(n×m)）、以及 `reasons` 的重建（`remainingReasons` 物化后 Clear 再回填）。
 
 **下一轮的实施与验证路径**：先在该段内四块各打一个点（预期 DFS 与 `orderedReasons` 合并为主），再按数据改：`orderedReasons` 合并换 HashSet 去重、`LastOrDefault` 换成按 `(dependency, containingFile)` 建一次索引、`ordered` 的 `Priority` 键先物化一次而不是在比较器里算。改动必须保持文件序、`reasons` 记账与诊断序不变，门禁为 `--traceResolution` 行数、`--singleThreaded` 输出、逐字节产物三件。
+
+## 19 图排序段四块分账（2026-10-28，探针量后回退）
+
+`TSHARP_POST_PROBE=1`，单线程：
+
+| 块 | 耗时 |
+| --- | ---: |
+| DFS 遍历（`while (stack.TryPop(...))`） | **3,956 ms** |
+| `ordered` 与 `explanationFiles` 排序构造 | 2 ms |
+| `orderedReasons` 合并 | **813 ms** |
+| `reasons` 重建 | 1 ms |
+
+四块合计 4,772 ms，与上一轮 4,784 ms 吻合，分账收口。排序构造与 `reasons` 重建各只要毫秒级，**靶点是 DFS 与合并两块**。
+
+**DFS 内部的候选机制（读码定位，未逐项计时）**：`CompilerProgram.cs` 第 454 至 468 行的「大小写不一致」分支，命中条件是 `file.Syntax.FileName != path`（路径被 redirect 或拼写与磁盘不一致）。该分支对**每个命中文件**做两件重活：①`foreach (var includes in reasons.Values.Concat(orderedReasons.Values))` 全量扫描所有 reasons（约 13.7 万条）并就地改写 `ContainingFile`；②`Parser.ParseSourceFileAsync` 重解析整棵树，再用 `DescendantsAndSelf().Zip(...).ToDictionary(...)` 重建全节点映射并重新绑定。若有数百个文件命中，光第①项就是数千万次比较。
+
+**合并块的机制**：`includes.AddRange(existing.Where(reason => !includes.Contains(reason)))` 是 O(n×m) 且每条都走 `FileIncludeReason` 的结构比较。
+
+**实施项（下一轮，按风险排序）**：①合并块换 HashSet 去重（O(n+m)，语义等价，风险低）；②DFS 的 reasons 重写改为按 `ContainingFile` 建索引后只改命中项（需要处理 `orderedReasons` 在 DFS 期间追加导致的索引失效，风险中）；③`LastOrDefault` 换手写倒扫，去掉每依赖一次的闭包与委托分配（风险低）。三件都必须过 `--traceResolution` 行数、`--singleThreaded` 输出、逐字节产物三道门禁。
+
+**实施进展（提交 `649f8fc`）**：第①项已发布。合并块改为一次性 HashSet 去重后按原序追加，集合语义与追加顺序不变。等价性证据：`--explainFiles` 输出逐字节相同（两二进制同目录对比）、逐字节门禁 `r81-slowest == r81-merge`、safety `SUITE-OK`。端到端配对三轮比值 0.994 / 1.048 / 0.982（中位 0.994），但该批次机器负载把同一二进制的耗时从 33 秒抬到 49 秒，噪声淹没 2.7% 的预期收益，故按确定性依据（块耗时 813 毫秒加复杂度下降）发布。**第②③项未实施**，DFS 的 3.96 秒仍是该段主体。
