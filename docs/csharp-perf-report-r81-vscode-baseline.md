@@ -632,3 +632,31 @@ Diagnostics.StackSampler.MaybeSampleSite(2);
 这条同时解释了两件事：一是 r81 两次分区内排序实验为什么都是中性（排序不改变归属，工作量不变）；二是参考实现为什么用带导入邻接的 FENNEL 而不是按成本分箱。调度轴在万文件规模也关闭，剩余缺口只能落在每操作成本上。
 
 **处置**：两处探针（耗时落盘、分配注入）已回退，构建 0 警告 0 错误；原始数据在 `.ai/scratch/check-times.txt` 与 `.ai/scratch/vscode-diag-lpt*.txt`。
+
+## 36 环境层面的采样 profiler：托管构建可用，AOT 二进制不可用（2026-10-30）
+
+裁决记录 §0.4 把「环境层面取得可用的采样 profiler」列为重启整层重写的第一步。本轮把这一步做到可判定。
+
+**做法**：用 `dotnet-trace collect --providers Microsoft-DotNETCore-SampleProfiler` 采集 CPU 采样栈。先在 AOT 二进制上确认不可用（无诊断端口，与此前 r27/r49 记录一致），随后建托管发布（`-p:PublishAot=false --self-contained true`）在 d149 上采集。
+
+**两个口径的差别**：默认 8 checker 的采样里，主线程 75.41% 落在 `LowLevelThreadBlocker.TimedWait`、15.63% 落在 `WaitForMultipleObjects`，只有约 9% 是真实计算，原因是默认夹具只让一两个 checker 忙，采样被空闲线程稀释。改 `--singleThreaded` 后单线程口径干净，得到第一份函数级 CPU profile：
+
+| 函数 | Inclusive | Exclusive |
+| --- | --- | --- |
+| `TypeInference.FromAsync` | 70.92% | 8.28% |
+| `TypeInference.MultipleAsync` | 44.88% | 9.63% |
+| `TypeInference.OnceCoreAsync` | 41.21% | 9.32% |
+| `TypeInference.ConditionalAsync` | 26.89% | 2.20% |
+| `TypeInference.MatchAsync` | 25.63% | 1.89% |
+| `TypeRelations.RelatedAsync` | 24.56% | 2.53% |
+| `TypeRelations.RelatedCoreAsync` | 21.96% | 4.88% |
+| `RelationOperation.CompareCoreAsync` | 14.28% | 1.30% |
+| `RelationOperation.CompareCoreInnerAsync` | 12.95% | 1.64% |
+| `TypeNormalization.GetAsync` | 9.29% | 2.37% |
+| `ConditionalTypes.SimplifyAsync` | 4.84% | 1.52% |
+
+**可判定的部分**：推断派发层（`FromAsync`、`MultipleAsync`、`OnceCoreAsync`）在托管构建里占 exclusive **约 27%**，关系引擎在 `FromAsync` 内 inclusive 约 22%。也就是说，「派发体几乎没有可移除开销（−0.2%）」这个旧定价在 JIT 形态下不成立。
+
+**不可判定的部分**：托管构建经过 JIT，异步状态机、内联与栈上分配都和 AOT 不同；本仓反复实测过「AOT 把同步完成的 `async ValueTask` 优化到与同步方法相当」，所以那 27% 在 AOT 上大概率显著更小，具体多少未知。AOT 侧的替代方案是系统级 ETW，本轮实测 `wpr.exe -start CPU` 报 `Failed to enable the policy to profile system performance`，需要提权，当前环境拿不到。
+
+**结论**：任务要求的第一步**部分达成**。托管构建有可用 profiler 且已产出函数级归属；AOT 产品二进制仍然没有可用采样手段，整层重写的 AOT 侧止损点依旧不存在。继续推进需要一项环境前提：管理员权限下的 ETW/WPA 或等效工具。原始数据在 `.ai/scratch/d149-profile-single.txt`、`d149-single.nettrace` 与 `d149-managed.nettrace`。
