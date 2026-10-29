@@ -342,3 +342,26 @@ EPSL 深挖触发对照：本轮由「新负载类型 + 量级越界 10×（对 
 也就是说本仓把过量属性判定放在「物化之后的 fresh 类型」上，而参考实现是在 `checkObjectLiteral` 里先取过量属性、再走关系判定。**在本仓，跳过物化会直接丢掉过量属性诊断**，这与「诊断字节等价」冲突。
 
 **因此期 A 在实施前多出一个前置件（不在原设计里）**：给 `ExcessProperties` 增加形状重载（跳过 `ObjectFlags` 门，改为遍历形状项），并让联合分支的 `discrimination.MatchAsync` 接受形状输入或对形状退化到物化。这件属检查器内部新增 API，不修改 `Relations`/`TypeRelations`，但仍需按表 3 过隔离巨文件批次。**在这件完成之前，`CreateLiteralAsync` 的跳过物化分支写出来就是错的（会漏报过量属性），所以本轮不写。**
+
+### 16.4 形状重载的完整形态（本轮读码结果，可直接照写）
+
+调用点：`Checker.Identifier.cs:274`，`await ExcessProperties.UnknownPropertyAsync(source, target, kind, Relations, cancellation)` 返回 `(Symbol Property, Type Target)?`，随后用 `unknown.Property` 与 `unknown.Target` 出诊断（TS2353 或带建议的变体）。
+
+物化路径的判定顺序（`ExcessProperties.cs:110-166`）：①剥 `SubstitutionType` 的 Unknown 约束；②`source` 必须带 `ObjectLiteral|FreshLiteral`；③`Target(target)` 且（`NoImplicitAny` 或目标非 JSLiteral）；④排除 `GlobalObject`、含 GlobalObject 的联合、以及 `EmptyObjectAsync`；⑤联合目标走 `discrimination.MatchAsync(source, …)` 再按 part 逐属性比类型；⑥逐属性要求「声明在本字面量内」且 `KnownAsync(target, name, jsx)` 为真，否则返回该属性。
+
+形状重载（与 `UnknownPropertyAsync` 并列，`ExcessProperties` 内部新增）：
+
+```csharp
+internal async ValueTask<(Symbol Property, Type Target)?> UnknownPropertyShapeAsync(
+    LiteralShape shape,      // 按插入序保存属性声明节点；类型槽在期 A 后续步骤才用到
+    Type target,             // 只接受非联合目标
+    RelationKind kind,
+    TypeRelations relations,
+    CancellationToken cancellation = default)
+```
+
+体骨架（逐条对齐上面的物化路径）：剥 `SubstitutionType` → `Target(target)` 与 JSLiteral 两道门 → 排除 `GlobalObject` 与 `EmptyObjectAsync` → **`target is UnionType` 时返回退化哨兵，由调用方走物化路径**（这就是「退化到物化」的落点，绕开 `MatchAsync`）→ 按序对每个形状项取 `symbols.Declaration(declaration)` 得属性符号，用既有的 `KnownAsync(target, property.Name, jsx: false, …)` 判定，未知名即返回 `(property, FilterAsync(target, Target))`。
+
+「声明在本字面量内」这一条在形状路径下由构造保证：形状只收 `node.Properties` 里 `ValueDeclaration.Parent == 字面量` 的项，因此不需要再回溯 `source.Symbol.ValueDeclaration`。
+
+**验收顺序**：先以影子模式接线（两路都算、比对返回的属性名，计不一致数），在 `errdense`（5000 行诊断）与 `huge` 隔离批次上跑到不一致为 0，再把影子换成真分派。
