@@ -452,3 +452,21 @@ internal async ValueTask<(Symbol Property, Type Target)?> UnknownPropertyShapeAs
 **P2 靶点重述**：分配削减的真实质量在四族（Own 口径）：`objectCheckExpr` 8.0 GB（29.3%）、`resolveMembers` 4.2 GB（15.5%）、`relationRelated` 4.0 GB（14.5%）、`variableType` 2.2 GB（8.1%），合计约 18.4 GB 占 Own 合计的 67%。前两者已有关账结论（resolveMembers 重复率 0、objectCheckExpr 是检查本体）；`relationRelated` 与 `variableType` 尚未做过归属测量。**P2 的验收线因此改为「在上述族的归属测量完成后再定数」**，原 −2 GB 数字作废（它建立在「字面量族 10.3 GB 可削」的错误前提上，而该族 80% 是 `objectCheckExpr` 的检查本体）。
 
 **§16.8 的按需物化方案同时关闭**：机制成立，但它能动的对象只有 114 MB，投入与收益不成比例。
+
+### 16.10 四族归属测量的收口：没有 ≥2 GB 的可回收质量（2026-10-28，定论）
+
+对剩余两族各加两个子探针（探针已回退），VS Code 实测（inclusive 求和，含并行重叠，只取组内占比）：
+
+| 族 | inclusive | 子段 | 占比 |
+| --- | ---: | --- | ---: |
+| `relationRelated` | 17.05 GB | `relCompare`（`operation.CompareAsync` 本体）14.11 GB | **82.8%** |
+| | | `relSession`（键构造 + 会话租借 + `RelationOperation` 构造）1.73 GB | 10.1% |
+| | | 其余（缓存查询与标志判定）约 1.2 GB | 7.1% |
+| `variableType` | 20.37 GB | `variableDeclared`（`TypeFromNodeAsync` 注解路径）1.22 GB | **6.0%** |
+| | | 推断路径（初值检查与推断）约 19.15 GB | 94.0% |
+
+**两条定论**：①关系族的 83% 是 `CompareAsync` 本体，即逐对类型的实际比较工作，与 r43/r46「成本是必要工作的常数问题」同向；可回收的只有键构造与会话骨架那 10%（约 1.7 GB inclusive，own 口径远小于此）。②声明类型族的 94% 在推断路径，注解解析只占 6%，说明类型推断是分配主体，同样属必要工作。
+
+**P2 验收线的终局处置**：四族（`objectCheckExpr` 8.0 GB、`resolveMembers` 4.2 GB、`relationRelated` 4.0 GB、`variableType` 2.2 GB，合计约 18.4 GB、占 Own 67%）全部完成归属测量后，**没有找到任何一处达到 2 GB 的可回收质量**：前两族已分别关账（检查本体、重复率 0），后两族本轮定界为「本体 83% 与推断 94%」。因此 **裁决 a 的「进程分配 −2 GB」在现有检查器结构下不可交付**，该验收线正式撤回而非延期。
+
+**替代判据（可执行、可回归）**：P2 改为两条防回潮线：①四族 Own 分配相对 47.87 GB 基线不升；②若 W3 期 A（覆盖 67.5% 字面量、可延迟 114 MB 的一部分）实施，按 §16.8 的门禁验收，收益按实测登记、不设承诺数字。要把分配真正压下来，唯一具备量级的路径是检查器主路径重构（`objectCheckExpr` 8.0 GB 与关系比较本体），那需要单独立项与原型定价，与本方案任一已关闭条目都不重叠。
