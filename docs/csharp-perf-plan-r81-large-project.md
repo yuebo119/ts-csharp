@@ -498,3 +498,13 @@ internal async ValueTask<(Symbol Property, Type Target)?> UnknownPropertyShapeAs
 **转为新战役的线索三条**：①`objectCheckExpr` 8.0 GB 的检查本体；②关系引擎 `CompareAsync` 本体（inclusive 14.1 GB，表 3 约束区）；③`relationRelated` 的键构造与会话骨架约 10%（inclusive 1.7 GB，需先做布局扰动归因）。三者都需单独立项与原型定价。
 
 **归档方式**：本文与 `docs/csharp-perf-report-r81-vscode-baseline.md` 一并保留为 r81 的证据与结论；`perf-budgets.md` 的大工程行改为两条防回潮线；`.ai/perf-ledger.md` 已入账全部结论与防重开条目。
+
+## 18 §16.8 假设的复核（2026-10-28，供 b 路径备用）
+
+若将来走 b 路径，§16.8 里有一个假设必须先纠正：**「`TypeProperties` 的三个入口是唯一汇合点」不成立**。`StructuredType.Properties` 是公开字段，`Checking/` 下 `.Properties` 命中 84 处，其中赋值 26 处（多数是 mapped/decorator/JSX 类型的写入，与字面量无关），其余是读取；剔除语法节点（`o.Properties`、`attributes.Properties`）与 `checker.Properties` 服务后，真正的 `StructuredType.Properties` 直读点包括 `Checker.SignatureSyntax.cs:54/67/73`、`Checker.TypeSyntax.cs:822/837/838`、`Checker.HoverDeclarations.cs:163` 等。
+
+**但代码里已有正确范式**：`Checker.Inference.cs:49` 是 `type is ObjectType obj ? (await Members.ResolveAsync(obj, cancellation)).Properties ?? [] : []`，即**先调 `Members.ResolveAsync`、再读 `Properties`**。这说明延迟物化的接线不是「三入口」，而是「把所有直读点改成先 `Members.ResolveAsync`」。
+
+**更有希望的旁证**：`StructuredMembers.ResolveAsync` 对未置 `MembersResolved` 的对象类型走 `AnonymousAsync`，而字面量的属性本来就来自 `symbols.Declaration(node).Exports`（`CreateCoreAsync` 首个分支已在该形态下直接用 `new(symbol.Exports)` 调 `spreads.ObjectAsync`）。也就是说，对于「无 spread/computed」这一期 A 目标子集，**延迟物化可能不需要新建回调链**：建类型时不置 `MembersResolved`、保留 Symbol，让既有的 `AnonymousAsync` 按需解析即可。
+
+**结论**：b 路径的正确入口是「复核 `AnonymousAsync` 在无 spread/computed 字面量上产出的成员表是否与 `spreads.ObjectAsync` 逐项一致」，一致则改动面缩到「建类型时不置标志」加「若干直读点补 `ResolveAsync`」。收益上限仍是 114 MB（0.24%），此复核不改变成本收益结论，只改变实施形态。
