@@ -33,7 +33,7 @@
 | 最差单负载 medium-checkers-1 | ≤ x2.20 | x1.973（r38 表 AB150；r34 x2.070 / r32 x1.943） | 同上 |
 | 巨文件 | ≤ x1.55 | x1.369（r38 表 AB150；r34 x1.393 / r32 x1.368） | 同上 |
 | 启动类负载（version/help/empty-project） | ≤ x1.35 | x1.148~1.214（r38 表 AB150；r34 x1.22~1.24 / r32 x1.18~1.27） | 同上 |
-| 大工程 noEmit 墙钟（≥10k 文件、含 node_modules） | ≤ 30 s（r81 防回潮线；承诺线 28 s / 冲刺线 23 s 见 r81 plan §15，【草案】待裁决项 A/B/C/D 关闭后定稿） | 37.04 s（r81 重锚基线，修复后 HEAD 原 tsconfig 直跑 49 条诊断，三轮中位；tsrs 2.05 s / Go 12.45 s / tsc7-cs 19.57 s；Go 相位 Config 0.26 / Parse 2.50 / Bind 0.22 / Check 10.05 s） | clean 口径（不带 `--extendedDiagnostics`），同机轮转 3 轮中位；锚点报告 `docs/csharp-perf-report-r81-vscode-baseline.md` §8；门禁载体 = r81 P0-2 的 `bigapp` 夹具（外部锚为 VS Code 检出，不入库） |
+| 大工程 noEmit 实际耗时（≥10k 文件、含 node_modules） | ≤ 30 s（r81 防回潮线；承诺线 28 s / 冲刺线 23 s 见 r81 plan §15，裁决 A/B/C/D 已按 plan §14 关闭，收尾状态见 `docs/csharp-perf-r81-closeout-decision.md`） | **28.72 s**（2026-10-28 用发布二进制三轮中位：30.36 / 27.75 / 28.72 s，49 条诊断、峰值 RSS 12.4~12.6 GB；历史锚 37.04 s 为 P0-1 修复后的重锚值） | clean 口径（不带 `--extendedDiagnostics`），同机轮转 3 轮取中位；当轮方差约 ±1.3 s，跨时段对比须同批两臂；锚点报告 `docs/csharp-perf-report-r81-vscode-baseline.md` §8 与 §25；门禁载体 = r81 P0-2 的 `bigapp` 夹具（外部锚为 VS Code 检出，不入库） |
 | 大工程进程分配 | ≤ 47.9 GB（防回潮线；16 checker 默认配置的实测基线 47.87 GB，「−2 GB」目标已按 r81 §16.10 与 §17 正式撤回） | 47.87 GB（r81 重测，diag 口径）；历史对照 8 checker 下 44.6 GB | 单行 `CLR allocated bytes`，同 §2 行 1 的夹具态纪律；r81 plan §12/§17 |
 | 大工程 GC 停顿 | ≤ 5.0 s | 6.7 s（r81 基线） | `--extendedDiagnostics` 的 `GC pause time (process)`，同负载同协议；r81 plan §12 |
 | 产物等价 | 逐字节 100%（25 夹具） | 25/25（r27d/r28）；r38 复跑 6 夹具三方全等 + AB 逐对断言（25 夹具 full gate 未复跑） | 退出码 + stdout + 发射文件哈希 |
