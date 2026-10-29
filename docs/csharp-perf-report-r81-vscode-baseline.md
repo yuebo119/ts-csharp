@@ -665,6 +665,8 @@ Diagnostics.StackSampler.MaybeSampleSite(2);
 
 **NativeAOT 诊断服务器的实测否决（同日补充）**：试过第三条路，用 `DOTNET_EnableDiagnostics=1` 启动 AOT 二进制。进程确实在跑（PID 24932，常驻 4.8 GB），但 `dotnet-trace ps` 的输出里对 `tsgo` 零匹配，列表只有 MSBuild、VBCSCompiler 等 CoreCLR 进程。这说明本仓的 NativeAOT 产物没有编入诊断 IPC 服务器，该变量打不开它。AOT 侧因此只剩系统级 ETW 一条路，而它需要管理员权限。三条路（EventPipe、诊断服务器环境变量、系统级 ETW）至此全部实测，结论一致：当前权限下采不到 AOT 形态的 CPU 采样。
 
+**ETL 的分析端也缺工具（同日补充）**：即使拿到 ETL，本机没有 WPA 或 xperf，只有 `tracerpt`（无法解析 AOT 栈符号）。已下载微软官方 PerfView（`~/tools/perfview/PerfView.exe`，23.3 MB）并实测其命令行：`/NoGui` 的帮助原文是「Use the Command line version of the command」，只覆盖采集侧命令，`/zipReport` 这类报告参数不被接受（报 `Unexpected qualifier`）。因此「用户提供 ETL」这个选项还缺分析端：要么在 GUI 里由人操作 PerfView，要么另写基于 TraceEvent 的解析器，而后者没有 ETL 就无法验证。推进重写需要同时解决采集权限与分析工具两件事。
+
 ## 37 门禁在当前树上的复跑与一处假阳性（2026-10-30）
 
 | 门禁 | 结果 | 命令 |
