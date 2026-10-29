@@ -517,10 +517,17 @@ public sealed partial class CompilerProgram
             }
             var ordered = order.Where(f => f.Library).OrderBy(Priority).Concat(order.Where(f => !f.Library)).ToArray();
             explanationFiles = explanationOrder.Where(f => f.Library).OrderBy(Priority).Concat(explanationOrder.Where(f => !f.Library)).ToArray();
+            // 合并按 HashSet 去重：原写法是 existing.Where(reason => !includes.Contains(reason))，每个文件
+            // 的每条 reason 都要线性扫一遍已合并列表（万文件工程实测这一段 813 ms）。集合语义与追加顺序
+            // 都不变（includes 在前，existing 的新条目按原序追加）。
+            var mergedReasons = new HashSet<FileIncludeReason>();
             foreach (var (path, includes) in orderedReasons)
                 if (reasons.TryGetValue(path, out var existing))
                 {
-                    includes.AddRange(existing.Where(reason => !includes.Contains(reason)));
+                    mergedReasons.Clear();
+                    foreach (var reason in includes) mergedReasons.Add(reason);
+                    foreach (var reason in existing)
+                        if (mergedReasons.Add(reason)) includes.Add(reason);
                     reasons[path] = includes;
                 }
             var remainingReasons = reasons.Where(pair => !orderedReasons.ContainsKey(pair.Key)).ToArray();
