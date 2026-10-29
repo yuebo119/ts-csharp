@@ -281,3 +281,18 @@ check 相位新增 **7,743 MB，占存活堆 71%**，单族占比远超 P5 决�
 **单线程的分解**：调度循环 13.696 秒 = `ParseAndBind` 8.001（其中读取加解码约 1.45、parse 4.67、bind 1.88）+ 解析 3.301 + 记账约 2.4（约 6.6 万次 pending 弹出，含重复依赖，每次约 36 微秒）。循环之外只剩 apply 0.24、lib 通道 0.5（`--noLib` 对照实测 19.019 → 18.497，仅 0.52 秒）、根枚举 3 毫秒、图排序 0 毫秒，**仍有约 5 秒落在 `BuildGraph` 内既有的所有已打点区段之外**。下一轮需要在外层循环体（含 `Include` 依赖入队）与 `BuildGraph` 前后段逐段打点才能收口；在此之前 P1 不立项任何实现。
 
 **多线程侧的读数同样有用**：`ParseAndBind` 求和 13,486 秒说明 4 个 parse 槽位上的排队是并发形态的主要成本（均值 1.13 秒/文件），而解析求和只有 6.5 秒，即排队远大于实际工作；这与 r55「槽位翻倍求和涨、实际耗时不动」同源。
+
+## 18 Program 残余收口：循环之后的图排序段 4.78 秒（2026-10-28，探针量后回退）
+
+四轮打点的最终结果（`TSHARP_PROG_PROBE=1`，单线程）：
+
+| 分段 | 读数 |
+| --- | ---: |
+| Program 总计 | 18.915 s |
+| 外层迭代（走到 `files.Add` 的 11,911 次） | 13.625 s |
+| 重复 pending 弹出（137,073 次，其中深度变浅 1,572 次） | **54 ms** |
+| **循环之后的图排序段** | **4,784 ms** |
+
+**两个候选一真一假**：①「重复依赖弹出是残余主体」被证伪，13.7 万次重复弹出合计只要 54 毫秒，说明 `!seen.Add` 分支的字典与深度比较很便宜；②**残余的主体是 `BuildGraph` 循环之后的图排序段，4.78 秒，占那 5.38 秒的 89%**。该段包含四块：`stack` DFS（11,911 文件 + 6.6 万依赖，逐依赖做 `reasons` 查找与 `LastOrDefault` 扫描）、`ordered` 与 `explanationFiles` 的排序构造（每元素一次 `Array.IndexOf(libraryNames, …)`）、`orderedReasons` 合并（`includes.AddRange(existing.Where(reason => !includes.Contains(reason)))` 的 O(n×m)）、以及 `reasons` 的重建（`remainingReasons` 物化后 Clear 再回填）。
+
+**下一轮的实施与验证路径**：先在该段内四块各打一个点（预期 DFS 与 `orderedReasons` 合并为主），再按数据改：`orderedReasons` 合并换 HashSet 去重、`LastOrDefault` 换成按 `(dependency, containingFile)` 建一次索引、`ordered` 的 `Priority` 键先物化一次而不是在比较器里算。改动必须保持文件序、`reasons` 记账与诊断序不变，门禁为 `--traceResolution` 行数、`--singleThreaded` 输出、逐字节产物三件。
