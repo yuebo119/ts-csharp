@@ -525,3 +525,22 @@ r27、r49 与 r81 都记过同一条阻塞：EventPipe 与 `dotnet-trace` 挂不
 **方法论结论**：噪声地板必须先量、且要随每次测量重新量（本日从 17.5% 降到 2.4% 只用了几十分钟）。在 17.5% 的地板下，一个真实的 −8% 会被判成中性；在 2.4% 下，−1% 也能被区分出来。功耗型指标（实际耗时）在同一天内波动 17%，而计数型指标（`Types`、`Instantiations`、关系调用次数）不随机器变，这是本轮唯一稳定的判据。
 
 **当前产品的无配对读数（仅供量级参考，禁止跨窗口比较）**：`110506a` 在同一窗口三轮 33.78 / 31.94 / 31.55 秒，中位 31.94 秒，诊断 49，峰值 RSS 12.8 到 15.4 GB。这个数不能与 §27 的 28.72 秒直接比：两批相隔数小时，机器状态不同。跨窗口比绝对值会得出 10% 以上的假差异，只有同批配对才有效。
+
+## 30 类型操作层的采样归属与「临时构建」配方（2026-10-28）
+
+**做法**：在 `StackSampler` 上加一条按时间门控的入口（每站点每线程 1 毫秒最多一次），把它挂在 `TypeRelations.RelatedCoreAsync`、`TypeInstantiation.InstantiateAsync`、`TypeAlgebra.UnionWorker` 三个入口。打开 `TSHARP_STACK_SAMPLE=1` 即可按站点聚合整条调用链。
+
+**实测归属**（d149 夹具，单线程）：关系入口 8,410 个采样点、实例化 3,184、联合构造 929。按 1 毫秒门控折算，关系调用覆盖夹具运行时间的大头，实例化约三分之一且基本都在关系调用之内，联合构造不足一成。这条归属与 §25 的「4.4 倍在类型操作本体」互相印证，并进一步指出主体在关系引擎而不是派发层。
+
+**为什么不随产品发布**：三个站点的检查在关闭状态下实测 **+1.5%（六轮 ABBA 6/6 轮偏慢）**。一个默认关闭的观测件在热路径上占 1.5% 不可接受，因此代码已回退，只保留配方。需要归因时按下面三行临时加回，量完再删：
+
+```
+// TypeRelations.RelatedCoreAsync 开头
+Diagnostics.StackSampler.MaybeSampleSite(0);
+// TypeInstantiation.InstantiateAsync 开头
+Diagnostics.StackSampler.MaybeSampleSite(1);
+// TypeAlgebra.UnionWorker 开头
+Diagnostics.StackSampler.MaybeSampleSite(2);
+```
+
+配套的门控实现要点：`[ThreadStatic] long[] last` 记录每站点上次采样时间，间隔取 `Stopwatch.Frequency / 1000`；采样本体用 `DiagnosticMethodInfo.Create(frame)`（`StackFrame.GetMethod` 在 AOT 上触发 IL2026）。
