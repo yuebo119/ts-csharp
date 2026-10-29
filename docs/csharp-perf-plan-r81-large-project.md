@@ -268,4 +268,8 @@ EPSL 深挖触发对照：本轮由「新负载类型 + 量级越界 10×（对 
 
 **P0-3 第二件已落地（P2-4 立项判据成立）**：`--extendedDiagnostics` 永久新增最慢十个文件的检查耗时。VS Code 上 `mapSessionEvents.test.ts` 单文件 **13.572 s**，占检查墙钟约 47%（第二名 6.044 s；磁盘最大的 2.4 MB 文件只有 3.090 s），P2-4 的 15% 门槛以三倍余量通过，**单文件语句级切分转为正当立项**；该负载检查下界 13.6 s、总墙钟下界约 21.5 s。报告 §13。
 
-**未开工**：P0-3 第三件（堆构成普查）、P1 剩余靶点（解析内部分段：`LoadFile`/`LoadDirectory` 候选探测与 `PackageJsonCache` 命中率）、P2-2（依赖裁决 D）、P2-3（探针）、P3（依赖裁决 B）、P4、P5 决策材料。**裁决项 A~D**：A 已有代码落地（可一行回退，RSS 例外待追认），B/C/D 未动。
+**P0-3 第三件（堆构成普查）已完成并解锁 P5**：相位边界全量 GC 实测存活堆 程序构造 3,173 MB、check 完成 10,916 MB、emit（noEmit）不变，**check 相位新增 7,743 MB 占存活堆 71%**，每类型均摊约 1.6 KB，主体是成员表与缓存而非 `Type` 对象本身；单族占比远超 30% 阈值。决策材料已产出：`docs/csharp-perf-p5-representation-decision.md`（收益上下界、证伪门「单族紧凑化 50% 后 check 实际耗时变动 <5% 即永久关闭」、1~2 周原型口径、建议排在 W3 期 A/B 之后）。
+
+**P2-4 可行性评估已完成（结论：语句级切分被证伪）**：`mapSessionEvents.test.ts` 体内分段显示顶层语句 41 条合计 2.9 ms，延迟源节点通道 `CheckDeferredSourceAsync` 占 10,556.6 ms，其余子通道各 0；单 checker 复测 9.419 s（16 checker 13.3~14.2 s）。靶点改为延迟列表逐项计时并按节点类型分桶（条件类型 / 泛型实例化 / 联合归约）。
+
+**未开工**：P2-2（依赖裁决 D）、P2-3（resolveMembers 探针）、P3（依赖裁决 B）、P4（emit 归因）、P1 解析内部剩余分段（`LoadFile`/`LoadDirectory` 候选探测与 `PackageJsonCache` 命中率）。**裁决项 A~D**：A 已有代码落地（可一行回退，RSS 例外待追认），B/C/D 未动（C 的材料已备）。

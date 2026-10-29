@@ -216,4 +216,32 @@ built/perf-head-r80/tsc.exe -p C:/dev/GitHub/vscode/src/tsconfig.json --noEmit \
 | `platform/agentHost/test/node/copilotFusionEventIdentity.test.ts` | 2.700 s |
 | `workbench/contrib/chat/test/browser/agentSessions/agentHostChatContribution.test.ts` | 2.101 s |
 
-**结论**：单个文件占检查墙钟约 47%（13.57 s 对约 29 s），**P2-4 的 15% 门槛以三倍余量通过**，语句级单文件切分从「留档评估」转为正当立项。两点附带证据：①该文件不是磁盘最大的文件（2.4 MB 的 `agentService.test.ts` 只占 3.09 s），与 r52「静态权重与类型级成本方向相反」同向；②由此得出该负载的检查墙钟下界 13.6 s、总墙钟下界约 21.5 s（13.6 + Program 7.7 + Config 0.2），当前 29.6 s 还有约 8 s 的调度余量在极值文件之外。门禁：逐字节 `r81-fixtures-v2 == r81-slowest`、safety 通过。
+**结论**：单个文件占检查实际耗时约 47%（13.57 s 对约 29 s），**P2-4 的 15% 门槛以三倍余量通过**。附带两点证据：①该文件不是磁盘最大的文件（2.4 MB 的 `agentService.test.ts` 只占 3.09 s），与 r52「静态权重与类型级成本方向相反」同向；②该负载的检查下界 13.6 s、总实际耗时下界约 21.5 s（13.6 + Program 7.7 + Config 0.2），当前 29.6 s 还有约 8 s 的调度余量在极值文件之外。门禁：逐字节 `r81-fixtures-v2 == r81-slowest`、safety 通过。
+
+## 14 单文件成本构成（P2-4 可行性评估，探针量后回退）
+
+**结论：语句级切分被证伪；成本集中在每文件的延迟表达式通道。**
+
+`mapSessionEvents.test.ts` 的 `CheckSourceFileAsync` 体内分段（`TSHARP_STMT_PROBE` 闸门 + 绝对时间标记，单次运行）：
+
+| 标记 | 累计耗时 |
+| --- | ---: |
+| grammar | 0.0 ms |
+| 顶层语句循环（41 条） | **2.9 ms** |
+| 延迟源节点通道（`CheckDeferredSourceAsync`） | **10,556.6 ms** |
+| 延迟迭代诊断 / 缺失属性 / 声明名 / 外部导出 / 未用检查 | 各 0.0 ms |
+| 文件总计 | 10,556.9 ms |
+
+三点判断：①顶层语句本身只要 2.9 毫秒，按语句切分解决不了这个文件；②成本全在 `deferredSourceNodes[file]` 的逐项 `CheckDeferredSourceAsync`；③单 checker 复测该文件 9.419 s（16 checker 时 13.3~14.2 s），说明其中约 2 到 4 秒来自跨 checker 争用，主体是固有工作量。**下一步靶点**：对延迟列表逐项计时并按节点类型分桶（预期落在条件类型、泛型实例化与联合归约三族），再判断能否在项级别并行。
+
+## 15 存活堆按相位分账（P0-3 第三件）
+
+`TSHARP_HEAP_PROBE=1` 在三个相位边界各做一次全量 GC 后读 `GC.GetTotalMemory(true)`（VS Code noEmit，16 checker）：
+
+| 边界 | 存活字节 |
+| --- | ---: |
+| 程序构造完成（AST、符号、源文本、解析结构） | **3,173 MB** |
+| check 完成 | **10,916 MB** |
+| emit 完成（noEmit） | 10,916 MB |
+
+check 相位新增 **7,743 MB，占存活堆 71%**，单族占比远超 P5 决策门的 30% 阈值。按 491 万类型折算，每类型均摊约 1.6 KB，远高于 `Type` 基类 56 字节，说明主体是类型周边的成员表、关系缓存、联合/交叉列表与实例化缓存，而非 `Type` 对象本身。**这把 r57 的「类型图 16 MiB」估算在万文件形态上推翻**：表示层重写的收益面应按 check 相位新增的 7.7 GB 计价，P5 决策材料的最小输入已齐备。
