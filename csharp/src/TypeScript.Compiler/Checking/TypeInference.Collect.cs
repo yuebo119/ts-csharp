@@ -38,7 +38,10 @@ internal sealed partial class TypeInference
         await Task.CompletedTask.ConfigureAwait(RuntimeHelpers.TryEnsureSufficientExecutionStack()
             ? ConfigureAwaitOptions.None : ConfigureAwaitOptions.ForceYielding);
         cancellation.ThrowIfCancellationRequested();
-        if (!await variables.CouldContainAsync(target, cancellation).ConfigureAwait(false) || NoInfer(target))
+        // 命中了缓存的「能否包含类型变量」判定时不必等待，省掉一次 async 调用；未命中回落到内核。
+        bool couldContain = variables.CachedCouldContain(target)
+            ?? await variables.CouldContainAsync(target, cancellation).ConfigureAwait(false);
+        if (!couldContain || NoInfer(target))
             return;
         if (source == context.WildcardType || source == context.BlockedStringType)
         {
