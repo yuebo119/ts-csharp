@@ -660,3 +660,5 @@ Diagnostics.StackSampler.MaybeSampleSite(2);
 **不可判定的部分**：托管构建经过 JIT，异步状态机、内联与栈上分配都和 AOT 不同；本仓反复实测过「AOT 把同步完成的 `async ValueTask` 优化到与同步方法相当」，所以那 27% 在 AOT 上大概率显著更小，具体多少未知。AOT 侧的替代方案是系统级 ETW，本轮实测 `wpr.exe -start CPU` 报 `Failed to enable the policy to profile system performance`，需要提权，当前环境拿不到。
 
 **结论**：任务要求的第一步**部分达成**。托管构建有可用 profiler 且已产出函数级归属；AOT 产品二进制仍然没有可用采样手段，整层重写的 AOT 侧止损点依旧不存在。继续推进需要一项环境前提：管理员权限下的 ETW/WPA 或等效工具。原始数据在 `.ai/scratch/d149-profile-single.txt`、`d149-single.nettrace` 与 `d149-managed.nettrace`。
+
+**NativeAOT 诊断服务器的实测否决（同日补充）**：试过第三条路，用 `DOTNET_EnableDiagnostics=1` 启动 AOT 二进制。进程确实在跑（PID 24932，常驻 4.8 GB），但 `dotnet-trace ps` 的输出里对 `tsgo` 零匹配，列表只有 MSBuild、VBCSCompiler 等 CoreCLR 进程。这说明本仓的 NativeAOT 产物没有编入诊断 IPC 服务器，该变量打不开它。AOT 侧因此只剩系统级 ETW 一条路，而它需要管理员权限。三条路（EventPipe、诊断服务器环境变量、系统级 ETW）至此全部实测，结论一致：当前权限下采不到 AOT 形态的 CPU 采样。
