@@ -397,3 +397,24 @@ internal async ValueTask<(Symbol Property, Type Target)?> UnknownPropertyShapeAs
 门禁：逐字节 `r81-shape == r81-shape2`、safety `SUITE-OK`（影子只在 env 开启时运行，默认路径行为不变）。
 
 **剩余一步**：`CreateLiteralAsync` 的跳过物化分支与分配复测。影子已证明形状判定与物化判定一致，切默认时只需把「建表 + 建 ObjectType」换成「形状 + 前置分派」，并按裁决 a 的 47.87 → ≤45.87 GB 验收。
+
+### 16.7 「跳过物化分支」的可行性判定（2026-10-28，读码确认：不能直接跳）
+
+把这一步当成分支来写会破坏成员读取面。证据是字面量类型的成员在至少五处被直接消费，且不以形状为条件：
+
+| 消费点 | 位置 |
+| --- | --- |
+| 结构关系（逐属性关系判定） | `StructuralRelations.cs:186` |
+| 绑定模式（解构读取成员） | `BindingPatterns.cs:162`（`ObjectFlags.ObjectLiteral` 门） |
+| 判别式匹配（可辨识联合） | `DiscriminantRelations.cs:125` |
+| 过量属性两条路径 | `ExcessProperties.cs:55` 与 `:211` |
+| 缺失属性检查 | `Checker.MissingProperties.cs:35` |
+| 元素访问错误 | `ElementAccessErrors.cs:37` |
+| 绑定类型推断 | `BindingTypes.cs:283` |
+| 重载最佳匹配 | `BestMatchingTypes.cs:26` |
+
+也就是说，跳过物化不是「少建一个类型」，而是「让一个没有成员的 fresh 字面量类型进入关系引擎、判别式匹配与解构路径」，这些消费者都会读到空的成员表。要安全跳过，必须先有**逃逸判定 + 按需物化**（成员第一次被读时再建表），也就是 r63 设计 §3.1 的 `LiteralShape` 层本体，而不是 §3.4 期 A 的单一分支。
+
+**结论**：`CreateLiteralAsync` 的跳过物化分支**不能以「分支」形态落地**。期 A 的真实前置是逃逸扫描接线（四个逃逸点：取值、泛型实参、union/数组元素、`as const`），它需要 Shape 上的成员按需物化，属设计文档 §3.1/§3.2 的主体工作量。本轮据此不再尝试写该分支，避免把「空成员表」引进关系引擎。
+
+**分配目标状态**：47.87 GB 未变，裁决 a 的 ≤45.87 GB 未达成；达成它需要上述逃逸层，而逃逸层按设计属以周计的检查器改造。已在账本登记为 W3 工作流的下一步，前置是「按需物化」而不是「跳过物化」。
