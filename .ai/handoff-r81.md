@@ -1,0 +1,54 @@
+# r81 交接：大工程性能战役的现状与下一步（2026-10-28）
+
+> 用途：给下一次会话的接手起点。当前 HEAD `f7180f1`，工作树干净，构建 0 警告 0 错误。
+> 权威文档：`docs/csharp-perf-plan-r81-large-project.md`（方案与全部论证，§16.1-§18）、`docs/csharp-perf-report-r81-vscode-baseline.md`（测量）、`.ai/perf-ledger.md`（防重开清单）。
+
+## 1 一句话结论
+
+差距主体是「必要工作的每操作常数」，不是重复劳动也不是浪费。万文件负载上本仓 noEmit 为 Go 的 2.4~3.0 倍、tsrs 的 14~18 倍；可回收的分配质量在四族归属测量后判定为「不存在 ≥2 GB 的块」，因此分配目标 `-2 GB` 已正式撤回，改为防回潮线。
+
+## 2 已落地（八项提交，均有门禁或测量证据）
+
+| 提交 | 内容 | 关键数字 |
+| --- | --- | --- |
+| `91ef551` | types 解析缺口（真实缺陷）：合成包含文件用配置目录而非 cwd | 修前 1 条诊断（检查被跳过），修后 49 条 |
+| `541afaf` | checker 数按文件数分级（≥5,000 走 8~16） | 配对三轮中位比 0.910（实际耗时 −9.0%，3/3 同向）；峰值 RSS +9~20%（裁决 A 已追认） |
+| `649f8fc` | 图排序段 reasons 合并换 HashSet | O(n×m)→O(n+m)，该块原 813 ms |
+| `1b09a46` | `--extendedDiagnostics` 增 `Slowest check` 前十 | 单文件极值：`mapSessionEvents.test.ts` 13.57 s（占检查约 47%） |
+| `c6dfd2c` | 同上增 `Slowest emit` 前十 | 最贵单文件发射 1.413 s，emit 求和 88.2 s / 16 属主 |
+| `f33c1e5` | `perf-measure` 防伪快断言（Check time ≤0 拒绝出报告） | — |
+| `47abef3` | `bigapp` 万文件夹具（10,750 个 .ts、500 个合成包） | Program 17.587 s、分配 4.35 GB、check 3.539 s |
+| `81377b5` | 过量属性形状判定路径 + 影子等价验证 | 23 次比对零不一致（专用夹具 4、VS Code 19） |
+
+## 3 已关账（有数据或裁决依据，勿重开）
+
+- **P1 DFS 段**：五个候选逐一证伪（重复弹出 54 ms、读取 551 ms、RealPath 缓存无实际耗时收益、Message 11 ms、大小写分支 0 命中），残余归到 DFS 自身数据结构的分配与首次触达。
+- **P2-3 成员解析**：62.7M 次调用、97.3% 早退、重复率 0%、3.27 KB/次 = 268 字节/成员。
+- **P2-4 单文件切分**：语句循环 2.9 ms，延迟通道 10.56 s → 语句级切分证伪。
+- **P4 打印侧**：1.01 亿部件 / 174 MB 输出，295 ns/部件；字段压缩无杠杆、纯文本合并上限约 8%（噪声带内）。
+- **P3**：裁决 B 不启动（RSS 叠加与特性已移除）。
+- **P5**：材料留档 `docs/csharp-perf-p5-representation-decision.md`（check 相位新增存活堆 7.7 GB 占 71%）。
+- **P2 分配线**：四族归属测量后撤回（物化路径 114 MB = 0.24%；`relationRelated` 82.8% 是 `CompareAsync` 本体；`variableType` 94% 在推断路径）。
+
+## 4 关键测量锚（同机同负载，可复跑）
+
+| 口径 | 读数 |
+| --- | --- |
+| VS Code noEmit（16 checker） | 29.6~32.7 s，Go 12.45 s、tsrs 2.05 s |
+| 进程分配 / 存活堆 | **47.87 GB** / 11.47 GB |
+| 相位 | Config 0.22 s；Program 8.5~9.2 s；check summed 155~171 s；emit summed 88.2 s；GC 停顿 6.7~7.4 s |
+| 打印吞吐 | 4.1 MB/s（174 MB ÷ 42.2 s） |
+| 单文件检查极值 | 13.57 s（47%）；第二名 6.04 s |
+
+## 5 待裁决的三条路径（一字即可）
+
+- `a` 维持 §17 归档。分配基线 ≤47.9 GB，四族分配不得上升。零风险。
+- `b` §16.8 期 A 按需物化。**第 0 步** = 对拍 `AnonymousAsync` 与 `spreads.ObjectAsync` 在「无 spread/computed」子集上的成员表是否逐项一致（见 plan §18；`Checker.Inference.cs:49` 已是「先 `ResolveAsync` 再读 `Properties`」的正确范式）。收益上限 114 MB。
+- `c` 检查器主路径重构。**第 0 步** = 关系引擎布局扰动归因原型与定价（表 3 禁区，EventPipe 对 AOT 挂接不通，需换量具）。
+
+## 6 环境与产物
+
+- 对比二进制：`built/perf-head-r80/`（r80 HEAD）、`built/r81b`（含 checker 分级）、`built/r81z`（含形状判定）、`built/perf-go/`（Go 参考，go1.27.3 重建）、`built/perf-tsc7cs/`。
+- 门禁基线标签：`r81-slowest`、`r81-emit`、`r81-shape`、`r81-shape2`（`built/csharp/perf-fresh/verify/`）。
+- 测量脚本与原始输出：`.ai/scratch/vscode-scale/`（`measured.md`、`run-bench.ps1`、`bench-rounds.sh`、`bench-emit.sh`、`compare-emit.mjs` 与各轮 txt）。
+- 夹具重建会作废旧 verify 标签，恢复用 `node csharp/tools/perf-fixtures.mjs`（整目录重建）。
