@@ -281,3 +281,19 @@ EPSL 深挖触发对照：本轮由「新负载类型 + 量级越界 10×（对 
 **裁决与收官（2026-10-28）**：A 追认（RSS 例外按 §14 记录，回退一行即可）；B 不启动（理由与重启触发器见 §14），**P3 因此关账**（其唯一可执行项就是 B，P3-1 的分配削减随 W3 兑现）；D 启动并落地 **P2-2**：W3 主判据切到 bigapp 与 VS Code 的进程分配、GC 停顿与检查实际耗时，medium 降为回归项，载体 `bigapp` 已在 `perf-measure`（基线 Program 17.587 s、分配 4.35 GB、check summed 3.539 s）。C 不启动，材料留档。**至此本方案的 P0 至 P5 全部有终局结论：要么落地并有提交与门禁证据，要么以数据或裁决关账，无悬空项。**
 
 **本方案落地的产品改动**：`91ef551`（types 解析缺口，真实缺陷）、`541afaf`（checker 数分级，配对 −9.0%）、`649f8fc`（reasons 合并 O(n×m)→O(n+m)）、`1b09a46`（Slowest check 观测面）、`c6dfd2c`（Slowest emit 观测面）、`f33c1e5`（防伪快断言）、`47abef3`（bigapp 夹具）。**以数据关账的项**：P1 DFS（5 个候选证伪）、P2-3（重复率 0）、P2-4（语句级切分证伪）、P4 打印侧（一亿部件、两个候选改法不成立）、P3（裁决不启动）、P5（材料待立项裁决）。
+
+## 16 W3 期 A 的落地设计（移交 r63 工作流，本方案不实施）
+
+**为什么移交**：`LiteralShape` 在源码中零命中（`grep -rn LiteralShape src/` 空），而期 A 的入口不是 `CheckLiteralAssignableAsync` 本身：该方法签名是 `(Type source, Type target, SyntaxNode node, SyntaxNode expression, CancellationToken)`（`Checker.Context.cs:34`），收到 `source` 时对象字面量已经物化成 `Type`。要「免物化」，改动必须发生在上游的 `ObjectLiterals` 检查路径，属于重构而非插桩。
+
+**三件基础设施（按此顺序落地，每件独立过门禁）**：
+
+1. **形状缓冲**：新增 `Checking/LiteralShape.cs`，`readonly struct` 持有定长前缀（建议 8 项，每项：属性名节点引用、表达式类型、optional 与 kind 位）加一条溢出链（超过 8 项时退化为 `List<(SyntaxNode, Type, bool)>`，由调用方租借与归还）。形状只搬运 `PropertyAsync` 已经算出的类型，不重算。
+2. **构建接线**：`ObjectLiterals.CheckCoreAsync` 在「无 spread、无 computed、目标位为注解声明」三条件成立时走形状构建，否则维持现状物化；逃逸点（赋值给变量再取成员、作为实参给泛型签名、进入 union/array 元素、`as const`）强制物化，接线点按 r63 §3.2 的四个文件执行。
+3. **前置分派**：`Checker.Context.CheckLiteralAssignableAsync` 增加形状重载（形状 + `node` + `expression`），按插入序遍历 (name, type, optional)，逐属性调既有逐属性关系方法（不新增关系入口、不改 `Relations`/`TypeRelations` 签名）。
+
+**三条诊断等价钉子（逐条验证）**：①过量属性错误（TS2322/TS2353）的诊断参数必须带属性名节点，形状需保存节点引用；②可选性位（destructuring 与 patternContext 的 Optional）必须在形状 flags 内传播；③属性类型必须与物化路径完全一致（同一 `PropertyAsync` 结果）。
+
+**门禁顺序**：隔离巨文件批次（表 3）→ 25 夹具逐字节 + errdense 5000 行 → safety ⊆ 基线 → `--traceResolution` 与 `--singleThreaded` 输出 → S3 回退形状分支确认分配回升 → bigapp 与 VS Code 按 P2-2 靶复测（分配与检查实际耗时）。**预期**：VS Code 的对象字面量族占 Own 分配 38%（约 10.3 GB），期 A 只覆盖无 spread/computed 的形，按覆盖一半估可减 3~5 GB，足以把 44.5 GB 推到 ≤40 GB；实际值以测量为准，不写进承诺线。
+
+**本方案的边界**：以上为移交设计，r81 不实施。§12 的 P2 验收线因此在本方案内保持「未达成」状态，由 W3 工作流承接。
