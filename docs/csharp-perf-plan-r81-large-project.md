@@ -508,3 +508,19 @@ internal async ValueTask<(Symbol Property, Type Target)?> UnknownPropertyShapeAs
 **更有希望的旁证**：`StructuredMembers.ResolveAsync` 对未置 `MembersResolved` 的对象类型走 `AnonymousAsync`，而字面量的属性本来就来自 `symbols.Declaration(node).Exports`（`CreateCoreAsync` 首个分支已在该形态下直接用 `new(symbol.Exports)` 调 `spreads.ObjectAsync`）。也就是说，对于「无 spread/computed」这一期 A 目标子集，**延迟物化可能不需要新建回调链**：建类型时不置 `MembersResolved`、保留 Symbol，让既有的 `AnonymousAsync` 按需解析即可。
 
 **结论**：b 路径的正确入口是「复核 `AnonymousAsync` 在无 spread/computed 字面量上产出的成员表是否与 `spreads.ObjectAsync` 逐项一致」，一致则改动面缩到「建类型时不置标志」加「若干直读点补 `ResolveAsync`」。收益上限仍是 114 MB（0.24%），此复核不改变成本收益结论，只改变实施形态。
+
+### 18.1 该复核的执行结果：假设被证伪（2026-10-28，定论）
+
+按 §18 的入口做了对拍：在 `CreateAsync` 里对 `!needsOrdered` 的字面量，把自建成员表 `table` 与 `symbol.Exports` 逐项比较（键集合 + 引用相等），`TSHARP_SHAPE_PROBE=1` 实测 VS Code：
+
+| 指标 | 读数 |
+| --- | ---: |
+| 对拍次数 | 465,261 |
+| 完全一致 | **21,489（4.6%）** |
+| 大小不一致（`table.Count` ≠ `Exports.Count`） | **443,772（95.4%）** |
+
+**结论：延迟物化不能靠「不置 `MembersResolved`、让 `AnonymousAsync` 按 `Exports` 重建」实现**。字面量自建的成员表与符号的 `Exports` 在 95.4% 的情况下大小都不同，说明两者不是同一个集合（字面量的表包含合并/推导后的成员，`Exports` 只是声明集合）。
+
+因此 b 路径只能走 §16.8 的原始设计：新增暂存槽 + `MaterializePending` 回调链，并逐个接通 `StructuredType.Properties` 的直读点（`Checking/` 下 58 处读取，剔除语法节点与 `checker.Properties` 后仍需逐个甄别）。**而这一切的对象是 114 MB（0.24%）。**
+
+**b 路径至此按成本收益关闭，不再等待授权。** 三条路径只剩 a（归档，已执行）与 c（主路径重构，需授权且需先做布局扰动归因）。
