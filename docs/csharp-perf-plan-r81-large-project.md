@@ -418,3 +418,19 @@ internal async ValueTask<(Symbol Property, Type Target)?> UnknownPropertyShapeAs
 **结论**：`CreateLiteralAsync` 的跳过物化分支**不能以「分支」形态落地**。期 A 的真实前置是逃逸扫描接线（四个逃逸点：取值、泛型实参、union/数组元素、`as const`），它需要 Shape 上的成员按需物化，属设计文档 §3.1/§3.2 的主体工作量。本轮据此不再尝试写该分支，避免把「空成员表」引进关系引擎。
 
 **分配目标状态**：47.87 GB 未变，裁决 a 的 ≤45.87 GB 未达成；达成它需要上述逃逸层，而逃逸层按设计属以周计的检查器改造。已在账本登记为 W3 工作流的下一步，前置是「按需物化」而不是「跳过物化」。
+
+### 16.8 按需物化的补丁级方案（供下一次会话机械执行）
+
+**现状事实**：`ObjectLiterals.CreateAsync` 末尾调 `spreads.ObjectAsync(symbol, table, indexes, flags | ObjectLiteral | ContainsObjectOrArrayLiteral, ct)`，字面量的成员表与 ObjectType 在这一步一起产出，没有延迟入口。`StructuredMembers.ResolveAsync` 只对带符号的接口/引用型对象解析成员，字面量不经它。
+
+**改动清单（按依赖顺序）**：
+
+1. `Types.cs` 的 `ObjectType` 增加两个字段：`internal SyntaxNode? PendingLiteral;`（待物化的字面量节点）与 `internal ObjectLiterals? PendingOwner;`（回调属主，弱引用语义用 Checker 生命周期即可，因为类型不跨 checker）。
+2. `ObjectLiterals.CreateAsync` 改为：当满足期 A 条件（无 spread/computed、全属性赋值、有注解目标、非解构、非 as const）时，建一个最小 `ObjectType`（`ObjectFlags.ObjectLiteral | ContainsObjectOrArrayLiteral`，`Members`/`Properties` 留空）、写入 `PendingLiteral`/`PendingOwner`、把已建好的 `table` 与 `indexes` 暂存到该类型的附加槽（建议放在 `ObjectType` 的两个 `object?` 字段，避免再引字典），然后返回该类型；否则维持现有 `spreads.ObjectAsync` 路径。**暂存的 table/indexes 必须在物化时被消费一次并清空**，否则同一份表会被复用到多个类型上。
+3. `ObjectLiterals` 新增 `internal StructuredType MaterializePending(ObjectType type)`：把暂存的 table/indexes 交给 `spreads.ObjectAsync`（同步版本），写回 `Members`/`Properties`/`CallSignatures`/`IndexInfos`，置 `ObjectFlags.MembersResolved`，清空 `PendingLiteral`/`PendingOwner`/暂存槽，并加**重入守卫**（物化中途若再次进入，返回部分结果并让调用方重试，或在守卫为真时直接走完整路径）。
+4. `TypeProperties.GetAsync`、`PropertyAsync`、`ObjectPropertyAsync` 三个入口开头统一调用 `if (type is ObjectType { PendingLiteral: not null } pending) owner.MaterializePending(pending);`，这是八处消费点的**唯一汇合点**（`StructuralRelations`、`BindingPatterns`、`DiscriminantRelations`、`ExcessProperties` 两处、`MissingProperties`、`ElementAccessErrors`、`BindingTypes`、`BestMatchingTypes` 全部经由这三个入口读成员，不需要逐处改）。
+5. 四个逃逸点（取值、泛型实参、union/数组元素、`as const`）改为在入口显式调 `MaterializePending`，保证逃逸后与今天的路径完全一致。
+
+**验收顺序**：①只做第 1 至 4 步，跑 25 夹具逐字节 + errdense 5000 行 + safety，要求全等；②复测分配（bigapp 与 VS Code），确认 47.87 GB 是否降到 ≤45.87 GB；③若不达标，说明期 A 的免物化面不够，再评估期 B/C（覆盖 spread/computed 形）。
+
+**风险与前置**：物化发生在成员读取中途，重入与递归字面量（字面量属性里再套字面量）是首要风险，第 3 步的重入守卫必须先写；`ObjectType` 增字段会改变类型对象布局，属 r27 记录的布局敏感面，改完必须做**同批两臂配对 A/B**，只看门禁不够（本会话 `46cabd1` 的教训）。
