@@ -544,3 +544,15 @@ Diagnostics.StackSampler.MaybeSampleSite(2);
 ```
 
 配套的门控实现要点：`[ThreadStatic] long[] last` 记录每站点上次采样时间，间隔取 `Stopwatch.Frequency / 1000`；采样本体用 `DiagnosticMethodInfo.Create(frame)`（`StackFrame.GetMethod` 在 AOT 上触发 IL2026）。
+
+## 31 关系引擎的缓存扩面被证伪（2026-10-28）
+
+§30 把成本主体定位到关系比较引擎后，第一个有界实验是它的缓存。
+
+**发现**：`TypeRelations.RelatedCoreAsync` 的缓存命中检查被 `source is ObjectType && target is ObjectType` 守住，d149 夹具上只有 **34,705 次（0.5%）** 走到检查，其余 **6,639,978 次（99.5%）** 完全绕过缓存。TS 的实现对所有类型对都查 `relation.relatedTo`，这里存在形态差异，值得一探。
+
+**探针结果（不改行为，只补一次键构造与查表）**：对全部 664 万个非对象对做 `keys.CreateAsync` 加 `relation.Get`，命中 **302 次**，未命中 6,639,676 次，**命中率 0.005%**。
+
+**结论**：关系引擎几乎不做重复比较。664 万次比较里 99.995% 是不同的对，缓存扩面除了给每次调用加一次键构造之外没有收益，方案作废。
+
+这条数字同时解释了此前所有「削减重复」类假设为何全军覆没：推断层的重复访问（122 倍）在关系层对应的是**不同**的对，重复只发生在推断派发层，而那里的去重已经在 `cf62102` 里做过一轮（−26.4%）。关系层的成本是每个比较的实现常数，不是冗余。
