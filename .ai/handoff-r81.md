@@ -1,7 +1,7 @@
 # r81 交接：大工程性能战役的现状与下一步（2026-10-28）
 
-> 用途：给下一次会话的接手起点。当前 HEAD `ac25823`（r81 全部结论已提交），工作树干净，构建 0 警告 0 错误。
-> 权威文档：`docs/csharp-perf-plan-r81-large-project.md`（方案与全部论证，§16.1-§18）、`docs/csharp-perf-report-r81-vscode-baseline.md`（测量）、`.ai/perf-ledger.md`（防重开清单）。
+> 用途：给下一次会话的接手起点。当前 HEAD `b1e01e0`，工作树干净，构建 0 警告 0 错误；门禁末次实跑 safety `SUITE-OK`、架构 `ARCHITECTURE-OK`（177 边 / 328 类型）、逐字节 `BYTECHECK-OK`。
+> 权威文档：`docs/csharp-perf-r81-closeout-decision.md`（收尾裁决、结案与待授权项）、`docs/csharp-perf-plan-r81-large-project.md`（方案与全部论证）、`docs/csharp-perf-report-r81-vscode-baseline.md`（测量，§24 到 §27 为最后一次战役的归因与结论）、`.ai/perf-ledger.md`（防重开清单，十一条）。
 
 ## 1 一句话结论
 
