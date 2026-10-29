@@ -167,3 +167,19 @@ built/perf-head-r80/tsc.exe -p C:/dev/GitHub/vscode/src/tsconfig.json --noEmit \
 峰值 RSS：8 checker 11.6~11.7 GB，16 checker 12.7~14.0 GB，三对全部更高。**该代价击穿了 r81 方案的「峰值 RSS 不回归超过 5%」硬约束**（会话内 RSS 单臂方差本身有 11.6~15.6 GB 的跨度，10~20% 的结论只在配对同向意义上成立）。处置：按阶段目标（墙钟优先）先接受，回退一行即可（`DefaultCheckerCountFor` 改回 `DefaultCheckerCount`，或运行期 `--checkers 8`）；该例外需用户追认（裁决项 A），若否决则按退化路径把墙钟目标上调 2 s。
 
 门禁：构建 0/0；逐字节 `r81-fixed == tier-post`（同目录换二进制，含 44 产物与 typescope）；safety 96/96（本轮 npm-process 也通过）；VS Code emit 与 Go 差异仍 **1** 个文件（`extHostDiagnostics.js`）。
+
+## 11 P1 首个候选的负结果（RealPath 前缀缓存，已回退）
+
+**机制**：`PhysicalFileSystem.RealPath` 在大小写不敏感的文件系统上，对路径的每个组件都 `Directory.EnumerateFileSystemEntries(父目录)` 一次以纠正拼写；解析链上每次成功解析都调用它，万文件工程即几十万次目录枚举。**实测代价**：单线程 `--singleThreaded` 的 Program 在加缓存后 19.114 → 16.300 s，即 RealPath 约占 **2.8 s 串行**。
+
+**按前缀记忆后的效果**（配对三轮，VS Code 原 tsconfig，干净口径）：
+
+| 轮 | 无缓存 | 有缓存 | 比值 |
+| ---: | ---: | ---: | ---: |
+| 1 | 28.31 s | 28.38 s | 1.002 |
+| 2 | 29.09 s | 28.25 s | 0.971 |
+| 3 | 28.87 s | 28.08 s | 0.973 |
+
+中位比 0.973（−2.7%，2/3 同向），峰值 RSS 三对全部下降；逐字节门禁 `tier-post == rp-post-gate` 通过。
+
+**否决理由**：`--native-command-safety` 变成基线外失败。同源 JIT 复跑两次可复现（有改动 94/96，`git stash` 后 96/96），机制未查清，疑似 watch 期间新建文件的拼写缓存陈旧。按「门禁红即回退」纪律全额撤销，产品源码零改动。**重开前置**：先定位该安全旗标在 watch 场景下的失效时序，并让端到端收益与 ±2.4% 伪差地板区分开（−2.7% 当前落在噪声带内）。
