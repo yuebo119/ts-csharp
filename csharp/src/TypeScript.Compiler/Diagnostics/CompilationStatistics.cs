@@ -160,6 +160,7 @@ internal sealed record CompilationStatistics
                 Time(name, seconds);
         int nameWidth = rows.Max(row => row.Name.Length) + 1, valueWidth = rows.Max(row => row.Value.Length);
         foreach (var row in rows) output.WriteLine((row.Name + ":").PadRight(nameWidth) + " " + row.Value.PadLeft(valueWidth));
+        StackSampler.Report(output);
     }
 
     internal static CompilationStatistics Aggregate(IEnumerable<CompilationStatistics> values, double elapsed)

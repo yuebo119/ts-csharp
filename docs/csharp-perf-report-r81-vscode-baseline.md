@@ -450,3 +450,28 @@ VS Code 两侧诊断数（49 条）与峰值 RSS（12.3~12.9 GB）一致；后�
 **「去掉 async」这一族到此关闭**：四次独立实验方向一致，分别是签名解析命中路径 6,100 万次、`CouldContain` 718 万次、`OnceAsync` 每对闭包、`FromAsync` 早退 1,328 万次，最好的一次也只有 −1.5%。说明 .NET 11 AOT 已把同步完成的 `async ValueTask` 方法优化到与同步方法相当，后续同类提案直接拒绝、不必再测。另外确认 `ConditionalTrueAsync`/`FalseAsync` 按 `ResolvedTrueType`/`ResolvedFalseType` 缓存，1,330 万次重入是字段检查而非求值重算。
 
 **真正的重启前置**：削减每对簿记的绝对工作量（`state.Visited` 每次推断上下文会长到约 8.9 万条、`Sources`/`Targets` 列表与 `IsDeeplyNestedAsync` 扫描都按对计费），或从算法层削减扇出。二者都属关系与推断引擎的结构改动，需要单独立项与原型定价，r81 范围内不做。
+
+## 26 AOT 采样归属能力已解锁（2026-10-28，随 `cf62102` 之后入库）
+
+r27、r49 与 r81 都记过同一条阻塞：EventPipe 与 `dotnet-trace` 挂不上 NativeAOT，所以按方法归属耗时不可得，只能退到「分段计时探针」。分段计时在千万级调用上误差与被测量同量级（每次约 40 纳秒），这正是本轮六族假设反复踩的坑。
+
+本轮换了一条路并验证成功：**在热路径上按固定间隔自采样当前线程栈**。后台线程在 .NET 里采不到别的线程的栈，但把采样点放在热函数入口（`TypeInference.FromAsync`）即可按固定派发数取到当时的那条栈。
+
+两个关键实现细节：
+
+1. `StackFrame.GetMethod()` 在 NativeAOT 上被标注为 `RequiresUnreferencedCode`（构建直接 IL2026 失败），替代品是 **`System.Diagnostics.DiagnosticMethodInfo.Create(frame)`**，它在裁剪后仍保留 `DeclaringTypeName` 与 `Name`。
+2. 计数用 `Interlocked.Increment` 取模，采样率 1/9973；d149 单次运行 3,324 万次派发得到 **3,332 个样本**，每条样本记录整条调用链的每一帧。
+
+单次运行的首批样本（按出现次数降序，括号内为占样本比）：
+
+| 帧 | 次数 |
+| --- | ---: |
+| `ExpressionTypes.CheckAsync` / `Checker.CheckSourceElementAsync` | 9,996 |
+| `TypeInference.FromAsync` / `TypeInference.MultipleAsync` | 7,357 / 7,343 |
+| `Checker.OtherExpressionAsync` / `CallInference.InferAsync` / `ArrayLiterals.CreateArrayLiteralAsync` | 6,664 / 6,664 / 3,332 |
+
+这张表的读法是「到达 `FromAsync` 时的调用上下文」：约 73% 的推断派发发生在 `MultipleAsync` 之下，与条件类型分支扇出的结构判断一致；`ArrayLiterals` 只在 1/3 的样本里出现，说明数组字面量的上下文推断不是主路径。
+
+**开销**：钩子关闭时只剩一次静态字段读取与分支，d149 三对中位 6077 对 6057 毫秒，中性；开启时 3,332 次取栈约十几毫秒。门禁全绿（逐字节 `BYTECHECK-OK`、safety `SUITE-OK`、架构 177 边）。
+
+**用途与边界**：这是给下一战役准备的量具，不是产品收益。它能回答「哪条调用链吃掉了时间」，不能替代端到端配对；对 4.4 倍差距的下一步归因，正确用法是在多个热函数入口同时布点，用「各入口的样本占比」逼近时间占比。

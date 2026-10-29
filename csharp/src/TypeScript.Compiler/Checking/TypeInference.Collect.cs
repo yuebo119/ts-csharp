@@ -34,6 +34,7 @@ internal sealed partial class TypeInference
 
     private async ValueTask FromAsync(State state, Type source, Type target, CancellationToken cancellation)
     {
+        Diagnostics.StackSampler.MaybeSample();
         await Task.CompletedTask.ConfigureAwait(RuntimeHelpers.TryEnsureSufficientExecutionStack()
             ? ConfigureAwaitOptions.None : ConfigureAwaitOptions.ForceYielding);
         cancellation.ThrowIfCancellationRequested();
