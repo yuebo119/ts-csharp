@@ -662,3 +662,21 @@ Diagnostics.StackSampler.MaybeSampleSite(2);
 **结论**：任务要求的第一步**部分达成**。托管构建有可用 profiler 且已产出函数级归属；AOT 产品二进制仍然没有可用采样手段，整层重写的 AOT 侧止损点依旧不存在。继续推进需要一项环境前提：管理员权限下的 ETW/WPA 或等效工具。原始数据在 `.ai/scratch/d149-profile-single.txt`、`d149-single.nettrace` 与 `d149-managed.nettrace`。
 
 **NativeAOT 诊断服务器的实测否决（同日补充）**：试过第三条路，用 `DOTNET_EnableDiagnostics=1` 启动 AOT 二进制。进程确实在跑（PID 24932，常驻 4.8 GB），但 `dotnet-trace ps` 的输出里对 `tsgo` 零匹配，列表只有 MSBuild、VBCSCompiler 等 CoreCLR 进程。这说明本仓的 NativeAOT 产物没有编入诊断 IPC 服务器，该变量打不开它。AOT 侧因此只剩系统级 ETW 一条路，而它需要管理员权限。三条路（EventPipe、诊断服务器环境变量、系统级 ETW）至此全部实测，结论一致：当前权限下采不到 AOT 形态的 CPU 采样。
+
+## 37 门禁在当前树上的复跑与一处假阳性（2026-10-30）
+
+| 门禁 | 结果 | 命令 |
+| --- | --- | --- |
+| 构建 | 0 警告 0 错误 | `dotnet build TypeScript.slnx -c Release` |
+| 逐字节产物 | `BYTECHECK-OK (audit-1030 == audit-1030d)` | `node csharp/tools/perf-verify.mjs --label … --binary built/r86c --compare audit-1030` |
+| 架构 | `ARCHITECTURE-OK (177 edges, 328 hand-written public types)` | `node csharp/tools/architecture-check.mjs` |
+| 安全套件 | `96/96 pass`，`SUITE-OK` | `node csharp/tools/run-safety-suite.mjs` |
+
+**假阳性实例**：先用 `--binary built/r86c` 跑、再与 `r86c-base` 比对，得到 `BYTECHECK-FAIL: 2 differences`（`tiny512`、`small3` 的 stdout 差异）。排查结果是比较基准无效，不是回归：
+
+1. `r86c-base` 的记录字段是 `binary = built\gate-r83\tsgo-cs.exe`，不是 `built\r86c`。
+2. 同一二进制连跑两次（`audit-1030` 与 `audit-1030c`）在全部夹具上哈希完全一致，排除运行间抖动。
+3. 两个夹具用 `--listFiles`，输出里带 lib 文件的绝对路径；`perf-verify` 只把夹具目标目录替换成 `<target>`，不会替换二进制目录，于是 `gate-r83\lib.d.ts` 与 `r86c\lib.d.ts` 进了哈希。
+4. 换成同目录基准 `audit-1030` 比对即 `BYTECHECK-OK`。
+
+**规程**：逐字节基准必须按二进制目录记录，跨目录比较对 `--listFiles` 型夹具无效。本轮已用 `built/r86c` 记录新的规范基准 `r90-head`（`built/csharp/perf-fresh/verify/r90-head.json`），后续比对以它为准；换二进制目录时必须重录基准。
