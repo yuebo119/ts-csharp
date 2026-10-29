@@ -201,3 +201,19 @@ built/perf-head-r80/tsc.exe -p C:/dev/GitHub/vscode/src/tsconfig.json --noEmit \
 | GC 停顿 | 0.511 s |
 
 **读数与定位**：该夹具是**解析主导**形状（Program 对 parse+bind+check 约 4.9 比 1），按 2 万次导入折算每次约 700 µs，正好把 VS Code 上被 parse/check 掩盖的解析成本单独放大。它的用途是解析成本的回归锚与 P1 的实验台，**不代表真实应用的相位配比**（真实锚仍是 VS Code 外部负载）。门禁：已入 `perf-measure`（自带 CHECK-SKIPPED 断言）；**未加入 `perf-verify` 逐字节门禁**（单次约 19 秒，每次改动都跑会把门禁拖长），按需在触碰解析/检查路径的轮次单独跑。夹具集重建后旧 verify 标签失效，已用 r81b 重录 `r81-fixtures-v2` 基线。
+
+## 13 单文件极值归因（P0-3 第二件 + P2-4，2026-10-27 晚）
+
+**观测面**（永久化）：`--extendedDiagnostics` 新增 `Slowest check <path>: N.NNNs` 前十行（`CompilationCapture.RecordCheckDuration` + `CompilationStatistics.SlowestChecks`），仅诊断口径采集，普通运行零成本。
+
+**VS Code 实测（r81d，16 checker）**：
+
+| 文件 | 单文件检查耗时 |
+| --- | ---: |
+| `platform/agentHost/test/node/mapSessionEvents.test.ts` | **13.572 s** |
+| `platform/agentHost/test/node/copilotAgentSession.test.ts` | 6.044 s |
+| `platform/agentHost/test/node/agentService.test.ts`（磁盘最大，2.4 MB） | 3.090 s |
+| `platform/agentHost/test/node/copilotFusionEventIdentity.test.ts` | 2.700 s |
+| `workbench/contrib/chat/test/browser/agentSessions/agentHostChatContribution.test.ts` | 2.101 s |
+
+**结论**：单个文件占检查墙钟约 47%（13.57 s 对约 29 s），**P2-4 的 15% 门槛以三倍余量通过**，语句级单文件切分从「留档评估」转为正当立项。两点附带证据：①该文件不是磁盘最大的文件（2.4 MB 的 `agentService.test.ts` 只占 3.09 s），与 r52「静态权重与类型级成本方向相反」同向；②由此得出该负载的检查墙钟下界 13.6 s、总墙钟下界约 21.5 s（13.6 + Program 7.7 + Config 0.2），当前 29.6 s 还有约 8 s 的调度余量在极值文件之外。门禁：逐字节 `r81-fixtures-v2 == r81-slowest`、safety 通过。

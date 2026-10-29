@@ -323,6 +323,14 @@ internal sealed class CompilationCapture : IAsyncDisposable
         }
     }
 
+    // 每文件检查耗时（仅诊断口径采集）：万文件规模下 check 是最贵相位，均值和总数看不见
+    // 单文件极值（r81 P2-4 的判据是「最大文件占 checkPool ≥15%」），故把最慢的若干文件
+    // 直接写进统计，作为分区分界与关键路径的证据。
+    private readonly ConcurrentQueue<(string Path, double Seconds)> checkDurations = new();
+
+    internal void RecordCheckDuration(Utf8String path, long ticks) =>
+        checkDurations.Enqueue((path.ToString(), ticks / (double)Stopwatch.Frequency));
+
     internal CompilationStatistics Statistics(CompilerProgram program, double configTime = 0)
     {
         int identifiers = 0;
@@ -353,6 +361,7 @@ internal sealed class CompilationCapture : IAsyncDisposable
             AllocatedCheck = Allocated("check"u8), AllocatedEmit = Allocated("emit"u8),
             AllocatedTransform = Allocated("transform"u8), AllocatedPrint = Allocated("print"u8),
             CheckKindAllocations = (long[])checkKindAllocations.Clone(),
+            SlowestChecks = [.. checkDurations.OrderByDescending(entry => entry.Seconds).Take(10)],
             TransformKindAllocations = (long[])transformKindAllocations.Clone(),
             PassDurations = passes.ToDictionary(
                 name => name,

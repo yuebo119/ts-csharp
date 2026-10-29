@@ -47,6 +47,7 @@ internal sealed partial class Checker
             if (checkedFiles.Contains(file))
                 return;
             using var captured = context.Capture?.Begin("check"u8, "checkSourceFile"u8, file.FileName, context.TraceRecorder?.Index);
+            long checkStarted = System.Diagnostics.Stopwatch.GetTimestamp();
             SourceFileGrammar(file);
             foreach (var statement in file.Statements!)
                 await CheckSourceElementAsync(statement, cancellation).ConfigureAwait(false);
@@ -83,6 +84,7 @@ internal sealed partial class Checker
             deferredSourceNodes.Remove(file);
             deferredIterationsByFile.Remove(file);
             reportedUnreachable.Clear();
+            context.Capture?.RecordCheckDuration(file.FileName, System.Diagnostics.Stopwatch.GetTimestamp() - checkStarted);
         }
         catch (OperationCanceledException)
         {

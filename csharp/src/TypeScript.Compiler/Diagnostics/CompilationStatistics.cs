@@ -35,6 +35,8 @@ internal sealed record CompilationStatistics
     internal long AllocatedTransform { get; init; }
     internal long AllocatedPrint { get; init; }
     internal long[] CheckKindAllocations { get; init; } = [];
+    /// <summary>最慢的十个文件检查耗时（仅诊断口径），用于单文件极值与关键路径取证。</summary>
+    internal IReadOnlyList<(string Path, double Seconds)> SlowestChecks { get; init; } = [];
     internal long[] TransformKindAllocations { get; init; } = [];
     internal long[] ProbeAllocations { get; init; } = [];
     internal long[] ProbeDurations { get; init; } = [];
@@ -134,6 +136,9 @@ internal sealed record CompilationStatistics
             foreach (var (name, value) in NamedPhases.OrderByDescending(pair => pair.Value.Seconds))
                 rows.Add((name, value.Seconds.ToString("F3", CultureInfo.InvariantCulture) + "s / "
                     + (value.Bytes / 1024.0 / 1024.0).ToString("F1", CultureInfo.InvariantCulture) + " MB"));
+        if (SlowestChecks.Count != 0)
+            foreach (var (slowPath, seconds) in SlowestChecks)
+                rows.Add(("Slowest check " + slowPath, seconds.ToString("F3", CultureInfo.InvariantCulture) + "s"));
         if (NodeDataCalls != 0)
         {
             Count("EmitContext.NodeData calls", NodeDataCalls);
@@ -170,6 +175,7 @@ internal sealed record CompilationStatistics
             NamedPhases = entries.SelectMany(value => value.NamedPhases).GroupBy(pair => pair.Key)
                 .ToDictionary(group => group.Key,
                     group => (group.Sum(pair => pair.Value.Seconds), group.Sum(pair => pair.Value.Bytes))),
+            SlowestChecks = [.. entries.SelectMany(value => value.SlowestChecks).OrderByDescending(entry => entry.Seconds).Take(10)],
             GCPauseTime = entries.Length == 0 ? 0 : entries.Max(value => value.GCPauseTime),
         };
     }
