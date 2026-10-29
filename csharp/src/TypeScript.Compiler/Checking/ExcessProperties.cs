@@ -1,5 +1,6 @@
 using TypeScript.Compiler.Text;
 using System.Runtime.CompilerServices;
+using TypeScript.Compiler.Ast;
 using TypeScript.Compiler.Binding;
 using TypeScript.Compiler.Diagnostics;
 
@@ -108,6 +109,79 @@ internal sealed class ExcessProperties(TypeContext context, TypeAlgebra algebra,
     }
 
     internal async ValueTask<(Symbol Property, Type Target)?> UnknownPropertyAsync(
+        Type source,
+        Type target,
+        RelationKind kind,
+        TypeRelations relations,
+        CancellationToken cancellation = default)
+    {
+        var result = await UnknownPropertyCoreAsync(source, target, kind, relations, cancellation).ConfigureAwait(false);
+        if (LiteralShapeProbe.Enabled)
+            await ShapeShadowAsync(source, target, result, cancellation).ConfigureAwait(false);
+        return result;
+    }
+
+    /// <summary>属性赋值节点的名字（取名字节点，不是整段赋值文本）。</summary>
+    private static Utf8String PropertyName(SyntaxNode declaration) =>
+        declaration is INamedNode { Name: { } nameNode } ? CheckerDiagnostic.DeclarationName(nameNode) : default;
+
+    /// <summary>
+    /// r81 W3 期 A 的影子比对：物化路径的结果与形状路径的结果逐次对照，只计数不改变诊断。
+    /// 字面量节点从 `source.Symbol.ValueDeclaration` 取得，因此不需要改动关系回调的签名。
+    /// </summary>
+    private async ValueTask ShapeShadowAsync(Type source, Type target, (Symbol Property, Type Target)? materialized, CancellationToken cancellation)
+    {
+        if (source.Symbol?.ValueDeclaration is not ObjectLiteralExpressionNode literal || literal.Properties is not { Count: > 0 } properties)
+            return;
+        List<SyntaxNode>? declarations = null;
+        for (int i = 0; i < properties.Count; i++)
+            if (properties[i] is PropertyAssignmentNode { Name: IdentifierNode or StringLiteralNode or NumericLiteralNode } assignment)
+                (declarations ??= []).Add(assignment);
+        if (declarations is null)
+            return;
+        var (entry, degenerate) = await UnknownPropertyShapeAsync(declarations, target,
+            jsx: (source.ObjectFlags & ObjectFlags.JsxAttributes) != 0, cancellation).ConfigureAwait(false);
+        LiteralShapeProbe.ObserveShadow(
+            materialized is { Property.ValueDeclaration: { } materializedDeclaration }
+                ? PropertyName(materializedDeclaration) : default,
+            entry is { } shaped ? PropertyName(shaped.Declaration) : default,
+            degenerate);
+    }
+
+    /// <summary>
+    /// r81 W3 期 A 的过量属性形状路径。与 <see cref="UnknownPropertyCoreAsync"/> 同序复用四道门与
+    /// <see cref="KnownAsync"/>，源侧换成字面量的属性声明序列；联合目标返回退化信号，由调用方回退
+    /// 到物化路径（那里走 discrimination.MatchAsync）。只读属性名，不计算类型。
+    /// </summary>
+    internal async ValueTask<((SyntaxNode Declaration, Type Target)? Entry, bool Degenerate)> UnknownPropertyShapeAsync(
+        IReadOnlyList<SyntaxNode> declarations,
+        Type target,
+        bool jsx,
+        CancellationToken cancellation)
+    {
+        await Task.CompletedTask.ConfigureAwait(RuntimeHelpers.TryEnsureSufficientExecutionStack()
+            ? ConfigureAwaitOptions.None : ConfigureAwaitOptions.ForceYielding);
+        while (target is SubstitutionType { Constraint.Flags: TypeFlags.Unknown } substitution)
+            target = substitution.BaseType;
+        if (target is UnionType)
+            return (null, true);
+        if (!Target(target) || !host.NoImplicitAny && (target.ObjectFlags & ObjectFlags.JSLiteral) != 0)
+            return (null, false);
+        if (target == host.GlobalObject || !jsx && await views.EmptyObjectAsync(target, cancellation).ConfigureAwait(false))
+            return (null, false);
+        foreach (SyntaxNode declaration in declarations)
+        {
+            Utf8String name = PropertyName(declaration);
+            if (name.IsEmpty)
+                return (null, true);
+            if (!await KnownAsync(target, name, jsx, cancellation).ConfigureAwait(false))
+                return ((declaration,
+                    await algebra.FilterAsync(target, part => ValueTask.FromResult(Target(part)), cancellation).ConfigureAwait(false)), false);
+        }
+        return (null, false);
+    }
+
+    private async ValueTask<(Symbol Property, Type Target)?> UnknownPropertyCoreAsync(
         Type source,
         Type target,
         RelationKind kind,

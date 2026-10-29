@@ -377,3 +377,23 @@ internal async ValueTask<(Symbol Property, Type Target)?> UnknownPropertyShapeAs
 **两条可行修法（择一，均未实施）**：①给 `IRelationHost.ReportRelationAsync` 增加 `expression` 参数并转发（接口改动，实现方有多处，需全套门禁）；②把影子挂在 `Checker.Context.CheckLiteralAssignableAsync`（那里 `node` 与 `expression` 都在），但该入口在本仓只覆盖 for-of 等少数路径，覆盖面窄，不足以支撑「不一致为 0」的结论。
 
 **处置**：本轮编码的形状重载与影子接线已全额回退（未被使用的代码不留），`ExcessProperties`/`Checker.Identifier`/`LiteralShape` 回到 `b1a36ea` 状态；覆盖率影子统计保留。期 A 的第 0.5 步因此是「让字面量节点到达诊断接缝」，这是接口改动，需要单独一轮与完整门禁。
+
+### 16.6 前置件已落地并通过等价验证（2026-10-28）
+
+**接缝不需要接口改动**：字面量节点可从 `source.Symbol.ValueDeclaration` 直接取得（`UnknownPropertyAsync` 自己就用这条路径判定「声明在本字面量内」）。因此把 `UnknownPropertyAsync` 拆成「公开包装 + `UnknownPropertyCoreAsync` 内核」，包装层在 `TSHARP_SHAPE_PROBE=1` 时多跑一次形状路径并与内核结果比对。
+
+**形状路径** `ExcessProperties.UnknownPropertyShapeAsync`：剥 `SubstitutionType` → `Target(target)` 与 JSLiteral 两道门 → 排除 `GlobalObject` 与 `EmptyObjectAsync` → 联合目标返回退化信号 → 按序对每个属性声明取名字节点的名字（`PropertyName` 辅助，取 `INamedNode.Name` 而不是整段赋值文本，这是第一次实现时的错误）后调既有 `KnownAsync`。
+
+**等价验证结果**：
+
+| 负载 | 比对次数 | 不一致 | 退化（联合） | 命中未知属性 |
+| --- | ---: | ---: | ---: | ---: |
+| 过量属性专用夹具（8 例：标识符/字符串/数字名、联合、索引签名、缺属性、类型错） | 4 | **0** | 1 | 3 |
+| VS Code noEmit | 19 | **0** | 2 | 4 |
+| huge（隔离巨文件批次） | 0 | **0** | 0 | 0 |
+
+合计 23 次比对、零不一致。`huge` 与 `errdense` 比对次数为 0 是负载性质决定（这两个夹具不产生过量属性诊断），因此等价性由专用夹具与 VS Code 覆盖。
+
+门禁：逐字节 `r81-shape == r81-shape2`、safety `SUITE-OK`（影子只在 env 开启时运行，默认路径行为不变）。
+
+**剩余一步**：`CreateLiteralAsync` 的跳过物化分支与分配复测。影子已证明形状判定与物化判定一致，切默认时只需把「建表 + 建 ObjectType」换成「形状 + 前置分派」，并按裁决 a 的 47.87 → ≤45.87 GB 验收。
