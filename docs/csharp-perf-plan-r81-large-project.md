@@ -365,3 +365,15 @@ internal async ValueTask<(Symbol Property, Type Target)?> UnknownPropertyShapeAs
 「声明在本字面量内」这一条在形状路径下由构造保证：形状只收 `node.Properties` 里 `ValueDeclaration.Parent == 字面量` 的项，因此不需要再回溯 `source.Symbol.ValueDeclaration`。
 
 **验收顺序**：先以影子模式接线（两路都算、比对返回的属性名，计不一致数），在 `errdense`（5000 行诊断）与 `huge` 隔离批次上跑到不一致为 0，再把影子换成真分派。
+
+### 16.5 影子接缝的实测阻塞（2026-10-28，编码后回退）
+
+按 §16.4 编码了形状重载并接线，构建通过，但影子比对在专门构造的夹具上一个都没跑到：`shadowCompared=0`。
+
+原因已定位：诊断接缝拿不到字面量节点。`ReportRelationAsync(Type source, Type target, RelationKind kind, SyntaxNode? node, DiagnosticCode? headCode, CancellationToken)`（`Checker.Identifier.cs:242`）只有 `errorNode`；变量声明路径传进去的是变量名，不是字面量表达式（TS2353 的列号落在字面量处，是因为报告时用 `(excess.ValueDeclaration as INamedNode)?.Name ?? node` 另取定位）。`RelationDiagnostics.CheckAsync` 的 `expression` 参数没有转发到这个回调。
+
+验证夹具（`TSHARP_SHAPE_PROBE=1`，8 个对象字面量，覆盖标识符名、字符串名、数字名、联合目标、索引签名、缺属性、类型错）产出 4 条 TS2353 与各一条 TS2741/TS2322，但 `shadowCompared=0`、`shadowMismatch=0`，说明影子分支从未进入。
+
+**两条可行修法（择一，均未实施）**：①给 `IRelationHost.ReportRelationAsync` 增加 `expression` 参数并转发（接口改动，实现方有多处，需全套门禁）；②把影子挂在 `Checker.Context.CheckLiteralAssignableAsync`（那里 `node` 与 `expression` 都在），但该入口在本仓只覆盖 for-of 等少数路径，覆盖面窄，不足以支撑「不一致为 0」的结论。
+
+**处置**：本轮编码的形状重载与影子接线已全额回退（未被使用的代码不留），`ExcessProperties`/`Checker.Identifier`/`LiteralShape` 回到 `b1a36ea` 状态；覆盖率影子统计保留。期 A 的第 0.5 步因此是「让字面量节点到达诊断接缝」，这是接口改动，需要单独一轮与完整门禁。
