@@ -267,6 +267,8 @@ Go 参考跑同一 `perf-verify` 夹具集（`built/perf-go-verify2`，lib 外�
 
 T3-1 完成（底座 + 一致性装置 + 代价登记）；T3-2 至 T3-8 停止（切片 1 的 G3 判据实测未过）。这条结论与 §3 的规模论证互相独立：规模说明为什么 26 至 60 人日不可能在本轮做完，G3 说明为什么即使做完第一切片也不成立。
 
+**T3-3 的限时原型（同日）**：按「对象与引用族」先做可逆子步——把 `ObjectType.Instantiations` 与 `TypeNodeLinks.Instantiations` 的 `Dictionary<TypeCacheKey, Type>` 换成三层表（1 条内联 + 最多 8 条线性小数组 + 字典回落），只改存储形态不动表示。构建 0/0 后 d149 6 对：**1.0090（+0.9%，4/6 更慢）**，触发预设 kill 线（两侧改善均 <0.5% 或任一侧退化），未进 VS Code 即回退。至此表示层方向有三次独立实测：底座 +2.7%、切片 1 +1.5%、实例化表 +0.9%，方向一致为负。
+
 **一处门禁价值的实证**：切片 1 的实现里 `TypeStore.Allocate` 有越界缺陷（块尾放不下列表且块数组已满时 `dataChunks[dataChunksUsed]` 越界），`--checker-algebra-safety` 直接抛 `IndexOutOfRangeException` 抓到；10 个逐字节夹具全部通过。这是本轮第二次由 safety 抓到逐字节门禁的盲区。
 
 ## 4 期 4 停止的定价理由
