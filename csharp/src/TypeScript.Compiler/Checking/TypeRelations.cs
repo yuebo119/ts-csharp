@@ -128,6 +128,8 @@ internal sealed class TypeRelations(TypeContext context, TypeNormalization norma
 
     private async ValueTask<bool> RelatedCoreAsync(Type source, Type target, RelationKind kind, CancellationToken cancellation)
     {
+        if (RelationProbe.Enabled)
+            RelationProbe.Call();
         if (source is LiteralType sl && sl.FreshType == source)
             source = sl.RegularType;
         if (target is LiteralType tl && tl.FreshType == target)
@@ -145,12 +147,22 @@ internal sealed class TypeRelations(TypeContext context, TypeNormalization norma
         else if (((source.Flags | target.Flags) & (TypeFlags.UnionOrIntersection | TypeFlags.IndexedAccess | TypeFlags.Conditional | TypeFlags.Substitution)) == 0)
         {
             if (source.Flags != target.Flags)
+            {
+                if (RelationProbe.Enabled)
+                    RelationProbe.IdentityFlagMismatch();
                 return false;
+            }
             if ((source.Flags & TypeFlags.Singleton) != 0)
                 return true;
         }
         if (((source.Flags | target.Flags) & TypeFlags.StructuredOrInstantiable) == 0)
+        {
+            if (RelationProbe.Enabled)
+                RelationProbe.UnstructuredFalse();
             return false;
+        }
+        if (RelationProbe.Enabled)
+            RelationProbe.EnteredSession();
         var relation = relations[(int)kind];
         if (source is ObjectType && target is ObjectType)
         {

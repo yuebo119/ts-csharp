@@ -38,6 +38,7 @@ internal sealed partial class TypeAlgebra(TypeContext context, TypeOrder order, 
 {
     internal TypeOrder Order => order;
     private readonly Dictionary<(uint First, uint Second, UnionReduction Reduction, TypeCacheKey Alias), Type> unionPairs = [];
+    private readonly UnionPairCache pairCache = new();
     private readonly Dictionary<(TypeCacheKey Types, IntersectionFlags Flags), Type> intersections = [];
     private readonly Dictionary<TypeCacheKey, Type[]> subtypeReductions = [];
     private List<Type> mergeScratch = [];
@@ -71,11 +72,21 @@ internal sealed partial class TypeAlgebra(TypeContext context, TypeOrder order, 
             uint first = types[0].Id, second = types[1].Id;
             if (first > second)
                 (first, second) = (second, first);
+            // r90 T2-2：无别名的两类型联合先查 1024 槽直接映射，命中即跳过字典探查。
+            // 键只含两个句柄与归约模式；带别名的键不在这里覆盖（别名参数参与字典键）。
+            if (alias is null && UnionPairCache.Enabled && pairCache.TryGet(first, second, reduction, out var direct))
+                return direct!;
             var key = (first, second, reduction, alias is null ? default : TypeCacheKey.Union([], null, alias));
             if (unionPairs.TryGetValue(key, out var cached))
+            {
+                if (alias is null && UnionPairCache.Enabled)
+                    pairCache.Set(first, second, reduction, cached);
                 return cached;
+            }
             var result = await UnionWorker(types, reduction, alias, null, cancellation).ConfigureAwait(false);
             unionPairs[key] = result;
+            if (alias is null && UnionPairCache.Enabled)
+                pairCache.Set(first, second, reduction, result);
             return result;
         }
         return await UnionWorker(types, reduction, alias, origin, cancellation).ConfigureAwait(false);

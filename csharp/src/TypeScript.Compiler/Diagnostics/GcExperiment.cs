@@ -41,7 +41,11 @@ internal static class GcExperiment
             $"gc-arm: {arm} pause_ms={(end.PauseTicks - start.PauseTicks) / 10_000.0:F1} " +
             $"gc=({end.Gen0 - start.Gen0},{end.Gen1 - start.Gen1},{end.Gen2 - start.Gen2}) " +
             $"alloc_mb={(end.Allocated - start.Allocated) / 1048576.0:F1} " +
-            $"typestore_verify={Checking.TypeStore.Verifying} typestore_mismatches={Checking.TypeStore.Mismatches}");
+            $"typestore_verify={Checking.TypeStore.Verifying} typestore_mismatches={Checking.TypeStore.Mismatches} " +
+            $"unionmap_enabled={Checking.UnionPairCache.Enabled} unionmap_hits={Checking.UnionPairCache.Hits} " +
+            $"unionmap_misses={Checking.UnionPairCache.Misses} " +
+            $"relprobe=({Checking.RelationProbe.Calls},{Checking.RelationProbe.IdentityFlags}," +
+            $"{Checking.RelationProbe.Unstructured},{Checking.RelationProbe.Session})");
 
     private static IDisposable? LowLatency()
     {
