@@ -60,7 +60,7 @@ for r in A B B A; do ...; done
 | 编号 | 状态 | 目标 | 动作（文件与符号） | 验收 | 判据 | 估时 |
 | --- | --- | --- | --- | --- | --- | --- |
 | T1-1 | `[x]` | 实例化缓存分层 | `RelationSession.Operation` + `RelationOperation` 池化（关系入口每调用一个对象，18.6M 次）；`TypeReferences.ArgumentSpan` 去掉别名实例化每次的数组拷贝；`ConditionalRoot.OuterTypeParametersAsTypes` 缓存 mapper 源数组 | 分配 38,854 → 37,254 MB（−4.1%，单臂两轮）；d149 −7.0% | 单项 ≥1.5%：达成（分配 −4.1%，d149 −7.0%） | 5 d |
-| T1-2 | `[!]` | 联合成员二分 | 未实施 | — | 停止原因见报告 §1.1：类型不持 `TypeOrder`（`TypeOrder` 挂在 `TypeAlgebra`），二分需要排序保证，而 `Filter` 产生的 origin 联合不保序；exclusive 归因前 16 项无联合扫描帧，收益无法先证 | 2 d |
+| T1-2 | `[!]` | 联合成员二分 | 已实现后回退：`UnionOrIntersectionType.Sorted` 只在归一化路径为真，大联合按 `TypeOrder` 二分，其余按引用扫描；30 处 `.Types.Contains` 改为 `ContainsIdentical` | 逐字节 `BYTECHECK-OK`、safety `SUITE-OK`、架构绿；d149 ABBA 6 对 | **判据未过**：d149 比值 **1.0572（+5.7%）**，6 对中 5 对更慢 → 回退。机制：`TypeOrder.Compare` 是带栈机的结构化递归比较，单次成本远高于十几次引用比较，二分只在千级成员上才可能回本，而本仓联合规模落在几十到几百（报告 §1.5） | 2 d |
 | T1-3 | `[x]` | 条件类型 deferral 缓存 | 既有 `ConditionalRoot.Instantiations` 已按 `(check, extends, forConstraint)` 键在求值前返回，重复 deferral 不可能发生；本轮补 `OuterTypeParametersAsTypes`，去掉每次 miss 的 `Cast/ToArray` | 分配随 T1-1 一并计入 | 单项 ≥0.5%：并入 T1-1 批次，未单独测量 | 3 d |
 | T1-4 | `[x]` | 重载决议剪枝 | 已是既有实现：`CallResolution.cs:354-356` 在推断与关系判定之前用 `CallSignatures.TypeArity` + `rules.ArityAsync` 过滤候选 | 代码证据 | 无需改动 | 2 d |
 | T1-5 | `[x]` | 异常路径治理 | `TypeReference.ReferencedType` 的抛异常分支加计数后实测 **0 次**（VS Code noEmit），维持单行形态并加 `AggressiveInlining` | 计数 0 | 无行为变化，无需改调用点 | 1 d |

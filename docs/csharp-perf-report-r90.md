@@ -147,6 +147,21 @@ Go 参考跑同一 `perf-verify` 夹具集（`built/perf-go-verify2`，lib 外�
 
 **判定纪律**：d149 三批同向且幅度一致（−6.8~−7.4%），可信；VS Code 只在重载批次兑现，**不写成「VS Code −7%」**，按最保守口径记作「负载相关，轻载中性」。
 
+### 1.5 T1-2 联合成员二分：实测 +5.7%，回退
+
+上一轮把 C4 记为「按前提不足关闭」（类型不持 `TypeOrder`、origin 联合不保序），属论证性停止。本轮按完成度要求把它做成实测：
+
+| 项 | 内容 |
+| --- | --- |
+| 实现 | `TypeContext.Order` 由 checker 构造时挂上；`UnionOrIntersectionType.Sorted` 只在归一化漏斗（`TypeAlgebra.UnionWorker` → `GetUnionFromSortedTypes(sorted: true)`）为真；`ContainsIdentical` 在 `Sorted && Count > 8` 时按 `TypeOrder` 二分，其余按引用扫描；30 处 `union.Types.Contains(x)` 改为 `union.ContainsIdentical(x)` |
+| 门禁 | 逐字节 `BYTECHECK-OK`（10 夹具）、safety `SUITE-OK`、架构 177 边 / 328 公开类型 —— 语义等价成立 |
+| 判据（单项 ≥0.5%） | **d149 比值 1.0572（+5.7%）**，6 对中 5 对更慢（1.180 / 1.057 / 1.178 / 0.985 / 1.049 / 1.002） |
+| 处置 | 全额回退，工作树与 `388f872` 逐字节相同 |
+
+**机制**：`TypeOrder.Compare` 不是整数比较，它带一个可复用的 `Stack<Part>`，对非字面量类型做结构化递归比较。二分一次查找要 log2(n) 次这样的比较，而线性扫描一次只要一次引用比较。以 n=64、单次结构化比较约 200~500 ns、单次引用比较约 1~2 ns 估算：二分约 6 次比较即 1.2~3 µs，线性扫描 64 次引用比较约 0.1 µs，**差一个数量级以上**；只有在千级成员上二分才可能回本，而本仓的联合规模集中在几十到几百。
+
+**这条同时关闭两件事**：①C4 从「论证性停止」升级为「实测性停止」，翻案前置是「先给联合成员一种整数键的成员序（例如按 Id 排序并保留 TypeOrder 归一的语义），而不是复用结构化比较器」；②期 3 切片 1 里 `TypesSpan.BinarySearch(primitive, order)` 那一处也在同一批次里被替换过，回退后恢复原形，其结果与本条一致。
+
 ## 2 期 2 键与容器（产品代码 2 文件 1 新增）
 
 ### 2.1 改动清单
