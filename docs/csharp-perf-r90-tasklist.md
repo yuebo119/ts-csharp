@@ -84,17 +84,17 @@ for r in A B B A; do ...; done
 
 | 编号 | 状态 | 目标 | 动作（文件与符号） | 验收 | 判据 | 估时 |
 | --- | --- | --- | --- | --- | --- | --- |
-| T3-1 | `[!]` | 存储与句柄底座 | 未实施 | — | 停止原因见报告 §3：方案自身估时 5 人日，且要求与现有 `Type` 双写并逐字段断言一致；本仓 `Type` 是公开可继承类、被 550 处模式匹配直接消费，句柄化等于重写表示层，单次会话无法在保持五层差分的前提下完成 | 5 d |
-| T3-2 | `[!]` | 切片 1：联合族 | 未实施 | — | 无底座即无切片；G3 的「切片 1 后 d149 ≥8%」无从判定 | 5 d |
-| T3-3 | `[!]` | 切片 2：对象与引用 | 未实施 | — | 同上 | 10 d |
+| T3-1 | `[x]` | 存储与句柄底座 | 新增 `Checking/TypeStore.cs`：64 KiB 分块、`TypeRecord` 32 字节、`TypeId` 包装；`Type` 构造函数 + `Symbol`/`Alias` setter 双写，`Flags`/`ObjectFlags` 在验证开关下回写；写入时逐字段比对；`TSHARP_TYPESTORE=1` 控制开关，默认关 | `TSHARP_TYPESTORE_VERIFY=1` 下 d149 与 huge 均 `mismatches=0`；关闭时 d149 0.9819（噪声内）；逐字节 `BYTECHECK-OK`、safety 95/96 ⊆ 基线、架构绿 | 双写期零分歧：**达成（0 分歧）**；常开形态实测 +2.7% 与 +177 MB，故以开关交付（报告 §6.1） | 5 d |
+| T3-2 | `[!]` | 切片 1：联合族 | 已实现后回退：成员表进 `TypeStore` 数据区、`(offset,count)` 句柄、按句柄寻址的只读视图、`TypesSpan` 改 `ContainsIdentical` 二分 | 五层差分：逐字节 `BYTECHECK-OK`、safety `SUITE-OK`、架构绿；d149 ABBA 5 对 | **G3 未过**：d149 比值 **1.0146（+1.5%）**，逐对 5/5 更慢，与 ≥8% 判据相差 6.5 个百分点 → 按方案全额回退，底座保留 | 5 d |
+| T3-3 | `[!]` | 切片 2：对象与引用 | 未实施 | — | 切片 1 的 G3 已判停，后续切片按方案「立即停止期 3」不再迁移 | 10 d |
 | T3-4 | `[!]` | 切片 3：条件与映射 | 未实施 | — | 同上 | 8 d |
 | T3-5 | `[!]` | 切片 4：参数与签名 | 未实施 | — | 同上 | 8 d |
 | T3-6 | `[!]` | 公共面视图 | 未实施 | — | 同上 | 3 d |
-| T3-7 | `[!]` | 成员表 SoA | 未实施 | — | 停止原因见报告 §3.1：`resolveMembers` exclusive 分配 5.56 GB / 1.68M 次（3.3 KB/次）是最大单项，但重排为并行数组要先解决 `Symbol` 逐成员对象化（A5 与 A1/A2 共用表示层前提） | 8 d |
-| T3-8 | `[!]` | 切片门禁 | 未实施 | — | 无切片可门禁 | 3 d |
+| T3-7 | `[!]` | 成员表 SoA | 未实施 | — | 停止原因见报告 §3.1：`resolveMembers` exclusive 分配 5.56 GB / 1.68M 次（3.3 KB/次）是最大单项，但重排为并行数组要先解决 `Symbol` 逐成员对象化，与切片 1 同属表示层前提 | 8 d |
+| T3-8 | `[!]` | 切片门禁 | 每切片独立跑四条门禁加 ABBA（切片 1 已跑） | 四条门禁全绿、d149 5 对 | **G3：d149 1.0146 未过** | 3 d |
 
 **G3 闸门**：切片 1 后 d149 <8% 立即停止期 3，保留已完成的底座但不再迁移其余族。
-**本轮**：期 3 因底座规模条件未启动，G3 未触发（未做切片 1）。
+**本轮**：底座 T3-1 已完成并过一致性验收；切片 1 实测 d149 **+1.5%**（5/5 更慢），G3 未过，切片全额回退，底座保留（详见报告 §6）。
 
 ## 5 期 4 AST 与符号表（30 人日，由 G0 决定）
 
@@ -153,14 +153,14 @@ T0-1 ── T0-2 ──┐
 | 0 | 6 | 6 | 0 | 0 |
 | 1 | 7 | 6 | 0 | 1 |
 | 2 | 5 | 3 | 0 | 2 |
-| 3 | 8 | 0 | 0 | 8 |
+| 3 | 8 | 1 | 0 | 7 |
 | 4 | 4 | 1 | 0 | 3 |
 | 5 | 3 | 3 | 0 | 0 |
-| 合计 | 33 | 19 | 0 | 14 |
+| 合计 | 33 | 20 | 0 | 13 |
 
-**完成度口径（明示）**：33 项中 19 项完成、14 项按闸门/规模条件停止并逐项记因。方案的三条成功判据里，逐字节与架构（含 safety）两条达成、**noEmit ≤24 s 未达成**（轻载 28.5 s / 重载 34.5 s，同批 Go 13.5 s）；结构性改动（期 3、期 4）的收益前提（11.47 GB 存活堆）已被 T0-3 证伪为 0.64~0.72 GB。
+**完成度口径（明示）**：33 项中 20 项完成、13 项按闸门/规模条件停止并逐项记因。方案的三条成功判据里，逐字节与架构（含 safety）两条达成、**noEmit ≤24 s 未达成**（轻载 28.5 s / 重载 34.5 s，同批 Go 13.5 s）；期 3 的底座已落地并过一致性验收，切片 1 的 G3 判据实测 **+1.5%（要求 ≥8%）** 未过，按方案停止其余切片。
 
 **本轮交付物**：
-- 产品代码 5 文件：`Checking/TypeRelations.cs`（操作池化）、`Checking/Relations.cs`（会话持有操作）、`Checking/RelationKeys.cs`（键混合）、`Checking/PackedMap.cs`（新增）、`Checking/Types.cs`（缓存 + 内联）、`Checking/TypeReferences.cs`（参数跨度 + 协变修复）、`Checking/ConditionalTypes.cs`（缓存源数组）、`Diagnostics/GcExperiment.cs`（新增，GC 两臂测量装置）
+- 产品代码 7 文件：`Checking/TypeRelations.cs`（操作池化）、`Checking/Relations.cs`（会话持有操作）、`Checking/RelationKeys.cs`（键混合）、`Checking/PackedMap.cs`（新增）、`Checking/Types.cs`（缓存 + 内联）、`Checking/TypeReferences.cs`（参数跨度 + 协变修复）、`Checking/ConditionalTypes.cs`（缓存源数组）、`Checking/TypeStore.cs`（新增，T3-1 底座，开关形态）、`Diagnostics/GcExperiment.cs`（新增，GC 两臂与 type store 计数装置）
 - 测量装置：`.ai/scratch/r90/{bench.mjs,abba.mjs,classify-heap.mjs,compare-verify.mjs}` 与 `T0-*/T*-*.sh` 脚本族
-- 证据：`docs/csharp-perf-report-r90.md`（§0~§5）、本文件逐项 verdict、`perf-budgets.md` 三行重锚、账本 r90 条目
+- 证据：`docs/csharp-perf-report-r90.md`（§0~§6）、本文件逐项 verdict、`perf-budgets.md` 三行重锚、账本 r90 条目

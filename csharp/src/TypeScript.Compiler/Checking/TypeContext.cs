@@ -29,6 +29,8 @@ public sealed class TypeContext
     public uint SignatureCount => signatureCount;
     internal CompilationCapture? Capture { get; private set; }
     internal CompilationTrace.TypeRecorder? TraceRecorder { get; private set; }
+    /// <summary>Record and data area for the type graph (r90 T3-1).</summary>
+    internal TypeStore Store { get; } = new();
     internal void DetachCapture() { Capture = null; TraceRecorder = null; }
     public IntrinsicType AnyType { get; }
     public IntrinsicType AutoType { get; }

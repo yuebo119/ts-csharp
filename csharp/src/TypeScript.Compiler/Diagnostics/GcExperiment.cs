@@ -40,7 +40,8 @@ internal static class GcExperiment
         => Console.Error.WriteLine(
             $"gc-arm: {arm} pause_ms={(end.PauseTicks - start.PauseTicks) / 10_000.0:F1} " +
             $"gc=({end.Gen0 - start.Gen0},{end.Gen1 - start.Gen1},{end.Gen2 - start.Gen2}) " +
-            $"alloc_mb={(end.Allocated - start.Allocated) / 1048576.0:F1}");
+            $"alloc_mb={(end.Allocated - start.Allocated) / 1048576.0:F1} " +
+            $"typestore_verify={Checking.TypeStore.Verifying} typestore_mismatches={Checking.TypeStore.Mismatches}");
 
     private static IDisposable? LowLatency()
     {

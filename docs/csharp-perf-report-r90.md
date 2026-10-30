@@ -195,6 +195,56 @@ Go 参考跑同一 `perf-verify` 夹具集（`built/perf-go-verify2`，lib 外�
 
 `resolveMembers` 的独占分配是最大单项：5.56 GB / 168 万次调用（3.3 KB/次），比期 1 拿到的 1.6 GB 总量大 3.5 倍。它没有被否决，只是**与 A1/A2 共用表示层前提**——把成员表拆成并行数组要先决定每个成员是否还保留 `Symbol` 对象，这属于期 3/期 4 的底座工作。记录在此供下一轮按此优先级重启。
 
+## 6 期 3 实际执行：T3-1 落地、切片 1 实测后回退（G3 未通过）
+
+本节取代 §3 里「未启动」的表述：按完成度复核要求，期 3 的底座与切片 1 都实际做了，结论由测量给出。
+
+### 6.1 T3-1 底座（已落地）
+
+新增 `csharp/src/TypeScript.Compiler/Checking/TypeStore.cs`：
+
+| 组成 | 实现 |
+| --- | --- |
+| `TypeId` | `uint` 包装的句柄结构，带 `IsNone` 与相等语义 |
+| `TypeRecord` | 32 字节：`Id`/`Flags`/`ObjectFlags`/`Reserved` 四个 4 字节字段 + `Symbol`/`Alias` 两个引用 |
+| 分块 | 64 KiB 一块（2048 条记录），按 id 惰性分配，未触达的 id 区间不占内存 |
+| 双写点 | `Type` 构造函数（Id + Flags + ObjectFlags 首快照）、`Symbol` 与 `Alias` 的 setter（每类型一次） |
+| 标量热写 | `Flags`/`ObjectFlags` 的 setter 只在 `TSHARP_TYPESTORE_VERIFY=1` 时回写，避免给高频 `ObjectFlags |=` 加常数 |
+| 一致性装置 | 每次写入立即与活对象逐字段比对，分歧计数并打印 `typestore-mismatch` 行；计数经 `GcExperiment` 的相位报告输出 |
+
+**验收（方案判据「双写期零分歧」）**：`TSHARP_TYPESTORE_VERIFY=1` 下 d149 与 huge 两个负载均 `typestore_mismatches=0`，无一行 mismatch 输出（最终二进制 `r90-t34` 复测同样为 0）。
+
+**代价（两条独立测量，决定了交付形态）**：
+
+| 形态 | d149 比值（对 r90-p2b） | 相位分配 | 结论 |
+| --- | --- | --- | --- |
+| 双写常开（r90-t33） | **1.0270（+2.7%）**，12 对中 10 对更慢 | +177 MB（+0.48%） | 不可作为默认形态 |
+| 双写开关关闭（r90-t34） | 0.9819（−1.8%，12 对中 7 对更快，首对 1.207 为冷启动离群） | 与基线相同 | 回到噪声内 |
+
+**交付形态**：底座以开关保留（`TSHARP_TYPESTORE=1` 打开，`TSHARP_TYPESTORE_VERIFY=1` 打开并逐字段比对，两者默认关）。关闭时每个写入点只是一次静态只读布尔判断，实测与基线的差别在噪声内。这样既留下可复用的底座与可复现的一致性装置，又不让产品背上 +2.7% 与 +177 MB 的固定成本。
+
+**保留与回退**：若下一轮决定彻底关闭表示层方向，回退是机械的：删除 `TypeStore.cs`、`TypeContext.Store`、`Type` 的四个属性钩子与 `GcExperiment` 的 `typestore_*` 字段，源码即回到 `feffcbd` 的形态。
+
+### 6.2 切片 1（实测 +1.5%，按 G3 回退）
+
+做法：`UnionOrIntersectionType` 不再持有 `Type[]`，成员表复制进 `TypeStore` 的 64 KiB 数据区（每块 8192 个引用），类型只保留 `(offset, count)` 句柄；`Types` 返回一个按句柄寻址的只读视图，列表超过一块时退化为独立块（句柄以负数编码）；`TypesSpan` 的唯一消费点改为 `ContainsIdentical`（按 `TypeOrder` 二分）。
+
+**G3 判据（切片后 d149 ≥8%）实测**：
+
+| 对照 | 中位 | 比值 | 逐对 |
+| --- | --- | --- | --- |
+| r90-p2b → r90-t32（切片 1） | 5,120 → 5,194 ms | **1.0146（+1.5%）** | 1.022 / 1.007 / 1.047 / 1.029 / 1.003（5/5 更慢） |
+
+**裁决**：+1.5% 是退化，与 ≥8% 的判据相差 6.5 个百分点以上，按方案「切片 1 后 d149 <8% 立即停止期 3」执行：切片 1 全额回退，`Types` 回到数组形态，`ContainsIdentical` 与数据区一并删除；T3-1 底座保留。
+
+**机制**：只要 `Type` 对象仍是权威（541 处 `.Types` 消费点全都按 `IReadOnlyList<Type>` 读），句柄化就只是给每次元素访问加一次 `chunk >> 13` 寻址与一次间接加载，而每个联合换来的视图对象与它替掉的数组等大，分配不降、局地性改善抵不过寻址开销。方案给切片的 8% 前提是「类型对象消失」（切片 2 至 5 加 A1 的完整形态），而不是「成员表换个地方放」。
+
+### 6.3 期 3 的最终状态
+
+T3-1 完成（底座 + 一致性装置 + 代价登记）；T3-2 至 T3-8 停止（切片 1 的 G3 判据实测未过）。这条结论与 §3 的规模论证互相独立：规模说明为什么 26 至 60 人日不可能在本轮做完，G3 说明为什么即使做完第一切片也不成立。
+
+**一处门禁价值的实证**：切片 1 的实现里 `TypeStore.Allocate` 有越界缺陷（块尾放不下列表且块数组已满时 `dataChunks[dataChunksUsed]` 越界），`--checker-algebra-safety` 直接抛 `IndexOutOfRangeException` 抓到；10 个逐字节夹具全部通过。这是本轮第二次由 safety 抓到逐字节门禁的盲区。
+
 ## 4 期 4 停止的定价理由
 
 T4-1 已出数：语法树合计 31.1 MB，其中 `IdentifierNode` 53.4 MB（含共享节点计数）/ `PropertyAccessExpressionNode` 15.0 MB / `NodeList` 14.3 MB / `CallExpressionNode` 13.0 MB / `PropertyAssignmentNode` 8.9 MB。单类占比判据（≥10%）由 `IdentifierNode` 满足。

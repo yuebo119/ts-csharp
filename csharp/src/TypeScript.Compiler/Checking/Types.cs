@@ -8,19 +8,70 @@ namespace TypeScript.Compiler.Checking;
 // syntax and binding may be shared by programs; these objects must not be shared.
 public abstract class Type
 {
+    private TypeFlags flags;
+    private ObjectFlags objectFlags;
+    private Symbol? symbol;
+    private TypeAlias? alias;
+
     public TypeContext Context { get; }
     public uint Id { get; }
-    public TypeFlags Flags { get; internal set; }
-    public ObjectFlags ObjectFlags { get; internal set; }
-    public Symbol? Symbol { get; internal set; }
-    public TypeAlias? Alias { get; internal set; }
+
+    public TypeFlags Flags
+    {
+        get => flags;
+        internal set
+        {
+            flags = value;
+            // The mirror only tracks scalar mutations while the verifier runs: ObjectFlags is
+            // written in hot loops, and a store write there would be a per-mutation constant.
+            if (TypeStore.Verifying)
+                Context.Store.Write(this);
+        }
+    }
+
+    public ObjectFlags ObjectFlags
+    {
+        get => objectFlags;
+        internal set
+        {
+            objectFlags = value;
+            if (TypeStore.Verifying)
+                if (TypeStore.Enabled)
+                    Context.Store.Write(this);
+        }
+    }
+
+    // Symbol and Alias are set once per type (or not at all), so the mirror tracks them always.
+    public Symbol? Symbol
+    {
+        get => symbol;
+        internal set
+        {
+            symbol = value;
+            if (TypeStore.Enabled)
+                Context.Store.Write(this);
+        }
+    }
+
+    public TypeAlias? Alias
+    {
+        get => alias;
+        internal set
+        {
+            alias = value;
+            if (TypeStore.Enabled)
+                Context.Store.Write(this);
+        }
+    }
 
     private protected Type(TypeContext context, TypeFlags flags, ObjectFlags objectFlags = 0)
     {
         Context = context;
         Id = context.NextTypeId();
-        Flags = flags;
-        ObjectFlags = objectFlags;
+        this.flags = flags;
+        this.objectFlags = objectFlags;
+        if (TypeStore.Enabled)
+            context.Store.Write(this);
         context.Capture?.TypeCreated(this, context.TraceRecorder);
     }
 
@@ -213,6 +264,8 @@ public abstract class UnionOrIntersectionType : StructuredType
     {
         // A bare array is the IReadOnlyList view; TypesSpan exposes the same storage internally,
         // so the previous read-only wrapper was one extra allocation per union and intersection.
+        // r90 T3-2 slice 1 moved this list into the store's data area behind a handle and measured
+        // +1.5% on d149 (5/5 pairs slower), so the array is back: see docs/csharp-perf-report-r90.md §6.
         this.types = types.ToArray();
         Types = this.types;
     }
