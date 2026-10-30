@@ -667,6 +667,15 @@ Diagnostics.StackSampler.MaybeSampleSite(2);
 
 **ETL 的分析端也缺工具（同日补充）**：即使拿到 ETL，本机没有 WPA 或 xperf，只有 `tracerpt`（无法解析 AOT 栈符号）。已下载微软官方 PerfView（`~/tools/perfview/PerfView.exe`，23.3 MB）并实测其命令行：`/NoGui` 的帮助原文是「Use the Command line version of the command」，只覆盖采集侧命令，`/zipReport` 这类报告参数不被接受（报 `Unexpected qualifier`）。因此「用户提供 ETL」这个选项还缺分析端：要么在 GUI 里由人操作 PerfView，要么另写基于 TraceEvent 的解析器，而后者没有 ETL 就无法验证。推进重写需要同时解决采集权限与分析工具两件事。
 
+**自建无头分析器（同日，已用 nettrace 验证）**：用 TraceEvent 4.0.0 写了两个文件式应用，放在 `.ai/scratch/`（未入库）：
+
+```
+dotnet run .ai/scratch/trace-to-speedscope.cs -- <trace.etl|.etlx|.nettrace> <out.json>
+node .ai/scratch/speed-agg.mjs <out.json> [topN]
+```
+
+转换器对 .nettrace 走 `CreateFromEventPipeDataFile` 再 `OpenOrConvert`，对 .etl 直接 `OpenOrConvert`，最后统一用 `SpeedScopeStackSourceWriter` 输出；聚合脚本同时支持 speedscope 的 sampled 与 evented 两种 profile。**互证**：同一份 `d149-single.nettrace` 分别经 `dotnet-trace convert`（sampled）与本转换器（evented）输出，聚合后调用链一致（`CheckerPool.GetDiagnosticsAsync` 分别为 76.6% 与 76.64%，`CheckSourceFileAsync` 76.5% 与 76.54%），说明符号解析与栈聚合两条路对得上。ETL 分支与 nettrace 分支只差 `TraceLog.OpenOrConvert` 一行，代码可编译，但**没有 ETL 因而未做数值验证**，拿到真实 ETL 后必须先跑一次再采信。
+
 ## 37 门禁在当前树上的复跑与一处假阳性（2026-10-30）
 
 | 门禁 | 结果 | 命令 |
