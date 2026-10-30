@@ -16,8 +16,13 @@ internal readonly struct RelationKey : IEquatable<RelationKey>
         this.source = source;
         this.target = target;
         Intersection = intersection;
-        hash = HashCode.Combine(source.Id, target.Id, intersection);
+        hash = Pack(source.Id, target.Id, (uint)intersection);
     }
+
+    // r90 T2-1：两个 id 加状态位合进一个 64 位字做一次乘法混合，替掉 HashCode.Combine 的三轮
+    // 组合。哈希只决定桶位置，等值判定仍走 Equals，因此换混合函数不改变缓存语义。
+    private static int Pack(uint first, uint second, uint state)
+        => unchecked((int)(((ulong)first << 32 | second) * 0x9E3779B97F4A7C15UL >> 32) ^ (int)state);
 
     internal RelationKey(IEnumerable<Part> parts, IntersectionState intersection)
     {
@@ -29,7 +34,7 @@ internal readonly struct RelationKey : IEquatable<RelationKey>
             source = this.parts[1].Type;
             target = this.parts[2].Type;
             this.parts = null;
-            hash = HashCode.Combine(source!.Id, target!.Id, intersection);
+            hash = Pack(source!.Id, target!.Id, (uint)intersection);
         }
         else
         {

@@ -1,5 +1,6 @@
 using TypeScript.Compiler.Text;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using TypeScript.Compiler.Ast;
 using TypeScript.Compiler.Binding;
 using TypeScript.Compiler.Syntax;
@@ -225,7 +226,9 @@ internal sealed class TypeReferences(TypeContext context, CheckerLinks links, Ch
                 return await algebra.StringMappingAsync(symbol, arguments[0], cancellation).ConfigureAwait(false);
         }
         var data = links.TypeAliases.Get(symbol);
-        var key = TypeCacheKey.Instantiation(arguments.ToArray(), alias, false);
+        // The key owns its values, so a span over the caller's storage is enough: copying the
+        // arguments into a fresh array first was one allocation on every alias instantiation.
+        var key = TypeCacheKey.Instantiation(ArgumentSpan(arguments), alias, false);
         if (data.Instantiations!.TryGetValue(key, out var cached))
             return cached;
         var parameters = data.TypeParameters!;
@@ -468,4 +471,16 @@ internal sealed class TypeReferences(TypeContext context, CheckerLinks links, Ch
         }
         return null;
     }
+
+    // Cache keys copy what they need, so handing out the caller's own storage avoids a per-call
+    // array. The fallback allocation only runs for exotic list implementations.
+    // The array branch must prove the element type is exactly Type: array covariance lets a
+    // TypeParameter[] arrive as IReadOnlyList<Type>, and Span<Type> over such an array throws
+    // ArrayTypeMismatchException (the --checker-type-nodes-safety flag caught exactly that).
+    private static ReadOnlySpan<Type> ArgumentSpan(IReadOnlyList<Type> arguments) => arguments switch
+    {
+        Type[] array when array.GetType() == typeof(Type[]) => array,
+        List<Type> list => CollectionsMarshal.AsSpan(list),
+        _ => arguments.ToArray()
+    };
 }

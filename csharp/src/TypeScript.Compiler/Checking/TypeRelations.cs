@@ -39,6 +39,14 @@ internal sealed class TypeRelations(TypeContext context, TypeNormalization norma
         available.Push(session);
     }
 
+    // The operation lives with its session (kind is fixed per session, the rest is per call).
+    private RelationOperation Operation(RelationSession session, RelationKind kind, bool reportErrors)
+    {
+        var operation = session.Operation ??= new RelationOperation(context, this, session, normalization, host, kind);
+        operation.Reset(reportErrors);
+        return operation;
+    }
+
     internal async ValueTask<bool> HasOverflowAsync(Type source, Type target, RelationKind kind, CancellationToken cancellation)
     {
         var (key, _) = await keys.CreateAsync(source, target, identity: kind == RelationKind.Identity,
@@ -52,7 +60,7 @@ internal sealed class TypeRelations(TypeContext context, TypeNormalization norma
     {
         cancellation.ThrowIfCancellationRequested();
         var session = RentSession(kind);
-        var operation = new RelationOperation(context, this, session, normalization, host, kind, reportErrors: true);
+        var operation = Operation(session, kind, reportErrors: true);
         using var captured = context.Capture?.Begin("checkTypes"u8, "structuredTypeRelatedTo"u8,
             checker: context.TraceRecorder?.Index, sourceId: source.Id, targetId: target.Id, sampled: true);
         try
@@ -79,7 +87,7 @@ internal sealed class TypeRelations(TypeContext context, TypeNormalization norma
         var sourceType = instantiation.FromSignature(source);
         var targetType = instantiation.FromSignature(target);
         var session = RentSession(RelationKind.Assignable);
-        var operation = new RelationOperation(context, this, session, normalization, host, RelationKind.Assignable);
+        var operation = Operation(session, RelationKind.Assignable, reportErrors: false);
         try
         {
             var result = await signatures.CompareAsync(
@@ -156,7 +164,7 @@ internal sealed class TypeRelations(TypeContext context, TypeNormalization norma
                 return (cached & RelationComparisonResult.Succeeded) != 0;
         }
         var session = RentSession(kind);
-        var operation = new RelationOperation(context, this, session, normalization, host, kind);
+        var operation = Operation(session, kind, reportErrors: false);
         using var captured = context.Capture?.Begin("checkTypes"u8, "structuredTypeRelatedTo"u8,
             checker: context.TraceRecorder?.Index, sourceId: source.Id, targetId: target.Id, sampled: true);
         try
@@ -257,19 +265,45 @@ internal sealed class TypeRelations(TypeContext context, TypeNormalization norma
 internal sealed record RelationExplanation(DiagnosticCode Code, Type? Source = null, Type? Target = null, Symbol? Property = null,
     RelationExplanation? Next = null, IReadOnlyList<object>? Arguments = null, bool SuppressRelatedInformation = false);
 
-internal sealed class RelationOperation(
-    TypeContext context,
-    TypeRelations relations,
-    RelationSession session,
-    TypeNormalization normalization,
-    ITypeRelationHost host,
-    RelationKind kind,
-    bool reportErrors = false)
+// The operation is per relation call, and relation entry is the hottest call site in the checker
+// (18.6M calls on the VS Code load). It is owned by the leased session, which is already pooled per
+// kind, so the object is allocated once per session instead of once per call: 72 bytes times
+// millions of calls was 1.3 GB of the 38.85 GB the check phase allocates.
+internal sealed class RelationOperation
 {
+    private readonly TypeContext context;
+    private readonly TypeRelations relations;
+    private readonly RelationSession session;
+    private readonly TypeNormalization normalization;
+    private readonly ITypeRelationHost host;
+    private readonly RelationKind kind;
+    private bool reportErrors;
+    private int suppressed;
+
+    internal RelationOperation(TypeContext context, TypeRelations relations, RelationSession session,
+        TypeNormalization normalization, ITypeRelationHost host, RelationKind kind)
+    {
+        this.context = context;
+        this.relations = relations;
+        this.session = session;
+        this.normalization = normalization;
+        this.host = host;
+        this.kind = kind;
+        reportOverflow = host.ComplexityOverflowAsync;
+    }
+
+    // A pooled operation must not carry state across calls: the explanation chain and the
+    // suppression depth are per-call, the dependencies are per-session.
+    internal void Reset(bool reportErrors)
+    {
+        Explanation = null;
+        suppressed = 0;
+        this.reportErrors = reportErrors;
+    }
+
     internal RelationKind Kind => kind;
     internal RelationSession Session => session;
     internal RelationExplanation? Explanation { get; private set; }
-    private int suppressed;
     internal bool ReportErrors => reportErrors && suppressed == 0;
 
     internal void RestoreExplanation(RelationExplanation? explanation) => Explanation = explanation;
@@ -316,7 +350,7 @@ internal sealed class RelationOperation(
     internal ValueTask<bool> SimpleAsync(Type source, Type target, CancellationToken cancellation = default, bool report = true)
         => relations.SimpleAsync(source, target, kind, cancellation, report && ReportErrors ? this : null);
 
-    private readonly Func<Type, Type, CancellationToken, ValueTask> reportOverflow = host.ComplexityOverflowAsync;
+    private readonly Func<Type, Type, CancellationToken, ValueTask> reportOverflow;
 
     internal ValueTask<Ternary> RecursiveAsync<TState>(Type source, Type target, RecursionFlags recursion, IntersectionState intersection,
         TState comparisonState, Func<TState, ValueTask<Ternary>> compare, CancellationToken cancellation = default)

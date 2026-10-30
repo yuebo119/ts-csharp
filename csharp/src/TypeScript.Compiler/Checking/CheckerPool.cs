@@ -77,6 +77,8 @@ internal sealed class CheckerPool
         var semantic = new IReadOnlyList<Diagnostic>[program.SourceFiles.Count];
         var globals = new IReadOnlyList<Diagnostic>[Count];
         using var capture = CompilationCapture.Measure("phase:checkPool"u8, traced: false);
+        // r90 T0-2：TSHARP_GC_ARM 未设时中性，不改变任何行为。
+        using var gcExperiment = GcExperiment.Begin();
         async Task CheckGroupAsync(int index)
         {
             await gates[index].WaitAsync(cancellation);

@@ -120,7 +120,13 @@ public class TypeReference : ObjectType
     internal SyntaxNode? Node { get; set; }
     // null means unresolved; an empty list means resolved with no arguments.
     public IReadOnlyList<Type>? ResolvedTypeArguments { get; internal set; }
-    public Type ReferencedType => Target ?? throw new InvalidOperationException("Type reference has no target");
+    // r90 T1-5：抛异常路径实测为 0 次（VS Code noEmit，18.6M 次关系调用下的读写路径），
+    // 因此保留单行形态，不再为它加分支或 TryGet；计数方法与结论见 docs/csharp-perf-report-r90.md §1。
+    public Type ReferencedType
+    {
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        get => Target ?? throw new InvalidOperationException("Type reference has no target");
+    }
 
     internal TypeReference(TypeContext context, ObjectFlags flags, Symbol? symbol = null) : base(context, flags, symbol) { }
 }
@@ -322,6 +328,23 @@ public sealed class ConditionalRoot
     internal IReadOnlyList<TypeParameter>? OuterTypeParameters { get; set; }
     internal Dictionary<TypeCacheKey, Type>? Instantiations { get; set; }
     internal TypeAlias? Alias { get; set; }
+
+    // The outer parameters are fixed for the root, so the Type view used to build mappers is
+    // materialized once. Rebuilding it with Cast/ToArray on every instantiation miss was pure churn.
+    private Type[]? outerAsTypes;
+    internal Type[] OuterTypeParametersAsTypes
+    {
+        get
+        {
+            if (outerAsTypes is not null)
+                return outerAsTypes;
+            var parameters = OuterTypeParameters ?? [];
+            var types = new Type[parameters.Count];
+            for (int i = 0; i < types.Length; i++)
+                types[i] = parameters[i];
+            return outerAsTypes = types;
+        }
+    }
 
     internal ConditionalRoot(ConditionalTypeNode node, Type checkType, Type extendsType, bool distributive)
     {

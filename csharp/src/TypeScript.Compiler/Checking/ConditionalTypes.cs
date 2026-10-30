@@ -150,7 +150,9 @@ internal sealed class ConditionalTypes(TypeContext context, TypeAlgebra algebra,
         var key = TypeCacheKey.Instantiation(values, alias, forConstraint);
         if (root.Instantiations?.TryGetValue(key, out var cached) == true)
             return cached;
-        var effective = TypeMapper.Create(parameters.Cast<Type>().ToArray(), values);
+        // The source side of the mapper never changes for a root, so materialize it once on the
+        // root instead of rebuilding a Type[] through Cast/ToArray on every miss.
+        var effective = TypeMapper.Create(root.OuterTypeParametersAsTypes, values);
         var distribution = root.IsDistributive
             ? await views.ReducedAsync(
                 await effective.MapTypeAsync(root.CheckType, cancellation).ConfigureAwait(false),
@@ -193,7 +195,7 @@ internal sealed class ConditionalTypes(TypeContext context, TypeAlgebra algebra,
         var values = new Type[parameters.Count];
         for (int i = 0; i < values.Length; i++)
             values[i] = await combined.MapAsync(parameters[i], cancellation).ConfigureAwait(false);
-        var effective = TypeMapper.Create(parameters.Cast<Type>().ToArray(), values);
+        var effective = TypeMapper.Create(conditional.Root.OuterTypeParametersAsTypes, values);
         var check = conditional.Root.IsDistributive
             ? await effective.MapTypeAsync(conditional.Root.CheckType, cancellation).ConfigureAwait(false)
             : null;

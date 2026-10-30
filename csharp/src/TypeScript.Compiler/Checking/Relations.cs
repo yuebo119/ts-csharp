@@ -13,13 +13,14 @@ internal enum RelationKind
 
 internal sealed class Relation(RelationKind kind)
 {
-    private readonly Dictionary<RelationKey, RelationComparisonResult> results = [];
+    // r90 T2-3：关系缓存换成开放寻址表。它只有插入/覆盖/整体清空三种操作，没有删除，
+    // 因此不需要墓碑；键的哈希与内容放在同一个槽里，省掉 Dictionary 的桶数组间接寻址。
+    private readonly PackedMap results = new();
     internal RelationKind Kind { get; } = kind;
     internal int Count => results.Count;
-    internal IEnumerable<KeyValuePair<RelationKey, RelationComparisonResult>> Results => results;
 
-    internal RelationComparisonResult Get(RelationKey key) => results.GetValueOrDefault(key);
-    internal void Set(RelationKey key, RelationComparisonResult result) => results[key] = result;
+    internal RelationComparisonResult Get(RelationKey key) => results.Get(key);
+    internal void Set(RelationKey key, RelationComparisonResult result) => results.Set(key, result);
     internal void Clear() => results.Clear();
 }
 
@@ -43,6 +44,8 @@ internal sealed class RelationSession(
     private RelationComparisonResult initialReliability = state.Reliability;
     internal int Remaining { get; set; } = (16_000_000 - relation.Count) / 8;
     internal bool Overflow { get; private set; }
+    // Owned per session so relation entry does not allocate one operation per call (r90 T1-1).
+    internal RelationOperation? Operation { get; set; }
     internal int PendingCount => maybe.Count;
     internal IReadOnlyList<Type> SourceStack => sourceStack;
     internal IReadOnlyList<Type> TargetStack => targetStack;
