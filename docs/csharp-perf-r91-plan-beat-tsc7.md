@@ -112,3 +112,28 @@ P0 落地后重测。若 medium/ck1 的 check 仍慢，按 r90 的探针数据�
 结论：两项改动在基准上没有可宣告的收益，按预注册规则回退，源码回到 `dd007c2`。ck1 的 87 ms 差距不由声明 checker 或辅助 checker 主导；同一夹具的 emit 仍是 102 ms 对 24 ms，下一项应直接做 print/transform。
 
 另外记录一个门禁副作用：去掉辅助 checker 会让 `--tracing-safety` 的断言数从 10974 降到 10641（`TracingTests` 对每条 trace 事件逐条断言）。实施时用 `CompilationCapture.Current is not null` 门控可保留 tracing 会话的 checker，safety 恢复 95/96。
+
+## 10. print 容量实验：分配 −35.8%，实际耗时落在构建噪声内，已回退（2026-11-01）
+
+改动：`CompilerProgram.Emit.cs:174` 的 `SyntaxPrinter` 工作栈容量从 `tree.Statements.Count + 1024` 改为 `+ 64`。`Part` 约 64 字节，512 个小文件原来每个预分配 1024 个 Part，合计约 33 MB。
+
+确定性结果（tiny-files，`--checkers 1 --extendedDiagnostics`）：
+
+| 指标 | 旧 | 新 | 变化 |
+| --- | ---: | ---: | ---: |
+| `CLR allocated bytes` | 87,986,448 | 56,508,312 | −31.5 MB（−35.8%） |
+| `Print time` | 327 ms | 321 ms | −6 ms |
+| `Emit time` | 356 ms | 343 ms | −13 ms |
+
+配对 A/B（15 对 × 23 负载，control p95 0.28）：
+
+| 方向 | geomean | CI 排除 1.0 |
+| --- | ---: | --- |
+| 正向（旧 before → 新 after） | 1.0116 | 0 项更快，6 项更慢 |
+| 反向（新 before → 旧 after） | 0.9898 | 5 项旧更快，0 项旧更慢 |
+
+两个方向一致：新二进制慢约 1%。这是同码不同构建的本底差，与 r90 控制组（r86c 对 r90-head，1.4%/2.2%）同量级，不是容量改动本身。分配收益真实，实际耗时效应低于构建噪声，按协议回退。
+
+方法学结论：当前窗口每次重新发布 AOT 二进制的构建噪声就是 1~2%，与要追的微优化同量级。后续改动必须满足其一：用同一二进制的环境变量开关做 A/B；或追求 >5% 的结构性效应。否则测不出来。
+
+下一项仍是 emit print/transform：ck1 的 print 84 ms 对 tsc7-cs 的整个 emit 24 ms，差距是结构性的。建议先给 print 路径加同一二进制的开关（例如 `TSHARP_PRINT_MODE=legacy|new`），再做 printer/writer 跨文件复用与扁平 Part 栈的实现，用同二进制 A/B 验证。
