@@ -91,3 +91,24 @@ P0 落地后重测。若 medium/ck1 的 check 仍慢，按 r90 的探针数据�
 | 6 | P1-3 check 每操作 | 剩余差距 | 高，需新剖析 |
 
 前两项是小改动，落地并测完就能确认 ck1 与 pr 族的可压缩量。第三项决定“全项超越”是否成立：print 吞吐若只能提升 1.5 倍，ck1 仍会差 20 ms 左右。
+
+## 9. P0-2 / P0-3 实测：中性，已回退（2026-11-01）
+
+实施内容：
+1. `IncrementalProgram.InitializeAsync` 在干净非增量构建（`previous == null`、非 incremental、非 tracing/diagnostics 会话）跳过辅助 checker，`ReferencesAsync` 同步跳过。
+2. `GetDeclarationDiagnosticsCoreAsync` 优先从 `checkerPool` 取文件属主 checker，池不存在时回退单 checker。
+
+门禁：build 0/0；同目录换二进制 `BYTECHECK-OK`（10 夹具）；safety 95/96，失败集合等于文档基线；架构 177 边/328 公开类型。
+
+配对 A/B（旧 r90-t22b 对 新二进制，23 负载 × 15 对，control p95 0.207）：
+
+| 指标 | 结果 |
+| --- | --- |
+| geomean（after/before） | 1.015 |
+| after 更快且 CI 排除 1.0 | 0 项 |
+| after 更慢且 CI 排除 1.0 | 4 项（pr-impl 1.021、ck2 1.023、pr-package 1.024、pr-noop 1.030） |
+| 其余 | 19 项 CI 含 1.0 |
+
+结论：两项改动在基准上没有可宣告的收益，按预注册规则回退，源码回到 `dd007c2`。ck1 的 87 ms 差距不由声明 checker 或辅助 checker 主导；同一夹具的 emit 仍是 102 ms 对 24 ms，下一项应直接做 print/transform。
+
+另外记录一个门禁副作用：去掉辅助 checker 会让 `--tracing-safety` 的断言数从 10974 降到 10641（`TracingTests` 对每条 trace 事件逐条断言）。实施时用 `CompilationCapture.Current is not null` 门控可保留 tracing 会话的 checker，safety 恢复 95/96。
