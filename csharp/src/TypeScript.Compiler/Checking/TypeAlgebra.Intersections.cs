@@ -92,7 +92,7 @@ internal sealed partial class TypeAlgebra
                         return variable;
                     // Identity proves this constituent is a subtype without
                     // comparing every preceding member of a large union.
-                    bool someSubtype = constraint is UnionType knownUnion && knownUnion.TypesSpan.BinarySearch(primitive, order) >= 0;
+                    bool someSubtype = constraint is UnionType knownUnion && knownUnion.ContainsIdentical(primitive);
                     if (!someSubtype && constraint is UnionType union)
                         foreach (var constituent in union.Types)
                             if (await host.IsSubtypeAsync(constituent, primitive, true, cancellation).ConfigureAwait(false))

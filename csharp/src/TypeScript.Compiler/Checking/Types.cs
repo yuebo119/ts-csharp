@@ -8,70 +8,47 @@ namespace TypeScript.Compiler.Checking;
 // syntax and binding may be shared by programs; these objects must not be shared.
 public abstract class Type
 {
-    private TypeFlags flags;
-    private ObjectFlags objectFlags;
-    private Symbol? symbol;
-    private TypeAlias? alias;
-
+    // r90 全量迁移切片 2：字段不再存在对象里，全部落在 TypeStore 的 32 字节记录中。
+    // 对象只剩 Context 与 Id（约 32 字节），记录区按 id 顺序排列。
     public TypeContext Context { get; }
     public uint Id { get; }
 
+    private TypeId Handle => new(Id);
+
     public TypeFlags Flags
     {
-        get => flags;
-        internal set
-        {
-            flags = value;
-            // The mirror only tracks scalar mutations while the verifier runs: ObjectFlags is
-            // written in hot loops, and a store write there would be a per-mutation constant.
-            if (TypeStore.Verifying)
-                Context.Store.Write(this);
-        }
+        get => Context.Store.FlagsOf(Handle);
+        internal set => Context.Store.SetFlags(Handle, value);
     }
 
     public ObjectFlags ObjectFlags
     {
-        get => objectFlags;
-        internal set
-        {
-            objectFlags = value;
-            if (TypeStore.Verifying)
-                if (TypeStore.Enabled)
-                    Context.Store.Write(this);
-        }
+        get => Context.Store.ObjectFlagsOf(Handle);
+        internal set => Context.Store.SetObjectFlags(Handle, value);
     }
 
-    // Symbol and Alias are set once per type (or not at all), so the mirror tracks them always.
     public Symbol? Symbol
     {
-        get => symbol;
-        internal set
-        {
-            symbol = value;
-            if (TypeStore.Enabled)
-                Context.Store.Write(this);
-        }
+        get => Context.Store.SymbolOf(Handle);
+        internal set => Context.Store.SetSymbol(Handle, value);
     }
 
     public TypeAlias? Alias
     {
-        get => alias;
-        internal set
-        {
-            alias = value;
-            if (TypeStore.Enabled)
-                Context.Store.Write(this);
-        }
+        get => Context.Store.AliasOf(Handle);
+        internal set => Context.Store.SetAlias(Handle, value);
     }
 
     private protected Type(TypeContext context, TypeFlags flags, ObjectFlags objectFlags = 0)
     {
         Context = context;
         Id = context.NextTypeId();
-        this.flags = flags;
-        this.objectFlags = objectFlags;
-        if (TypeStore.Enabled)
-            context.Store.Write(this);
+        // 注册表是所有句柄视图的解析目标，迁移完成后删除。
+        context.Store.Register(this);
+        // 记录此时还没有值，直接写初始字段，不能走 Write(this)（那会读到未初始化的记录）。
+        var handle = Handle;
+        context.Store.SetFlags(handle, flags);
+        context.Store.SetObjectFlags(handle, objectFlags);
         context.Capture?.TypeCreated(this, context.TraceRecorder);
     }
 
@@ -252,9 +229,11 @@ public sealed class EvolvingArrayType : ObjectType
 
 public abstract class UnionOrIntersectionType : StructuredType
 {
-    private readonly Type[] types;
+    // r90 全量迁移切片 1：成员表进 TypeStore 的 TypeId 数据区，类型只持 (offset,count) 句柄。
+    // 消费面仍按 IReadOnlyList<Type> 读，经 id → Type 注册表解析；迁移后期该表与视图一起删除。
+    private readonly int handleOffset;
+    private readonly int handleCount;
     public IReadOnlyList<Type> Types { get; }
-    internal ReadOnlySpan<Type> TypesSpan => types;
     internal Dictionary<Utf8String, Symbol>? PropertyCache { get; set; }
     internal Dictionary<Utf8String, Symbol>? PropertyCacheWithoutFunctionAugment { get; set; }
     internal IReadOnlyList<Symbol>? ResolvedProperties { get; set; }
@@ -262,12 +241,18 @@ public abstract class UnionOrIntersectionType : StructuredType
     private protected UnionOrIntersectionType(TypeContext context, TypeFlags flags, ObjectFlags objectFlags, ReadOnlySpan<Type> types)
         : base(context, flags, objectFlags)
     {
-        // A bare array is the IReadOnlyList view; TypesSpan exposes the same storage internally,
-        // so the previous read-only wrapper was one extra allocation per union and intersection.
-        // r90 T3-2 slice 1 moved this list into the store's data area behind a handle and measured
-        // +1.5% on d149 (5/5 pairs slower), so the array is back: see docs/csharp-perf-report-r90.md §6.
-        this.types = types.ToArray();
-        Types = this.types;
+        (handleOffset, handleCount) = context.Store.AllocateIds(types);
+        Types = new TypeStore.ConstituentList(context.Store, handleOffset, handleCount);
+    }
+
+    /// <summary>Identity membership over the handle list, by reference. Sorted-order searching is
+    /// not used here: C4 was measured at +5.7% with `TypeOrder` and is closed (report §1.5).</summary>
+    internal bool ContainsIdentical(Type type)
+    {
+        for (int i = 0; i < Types.Count; i++)
+            if (ReferenceEquals(Types[i], type))
+                return true;
+        return false;
     }
 }
 
