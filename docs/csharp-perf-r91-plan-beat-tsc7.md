@@ -137,3 +137,19 @@ P0 落地后重测。若 medium/ck1 的 check 仍慢，按 r90 的探针数据�
 方法学结论：当前窗口每次重新发布 AOT 二进制的构建噪声就是 1~2%，与要追的微优化同量级。后续改动必须满足其一：用同一二进制的环境变量开关做 A/B；或追求 >5% 的结构性效应。否则测不出来。
 
 下一项仍是 emit print/transform：ck1 的 print 84 ms 对 tsc7-cs 的整个 emit 24 ms，差距是结构性的。建议先给 print 路径加同一二进制的开关（例如 `TSHARP_PRINT_MODE=legacy|new`），再做 printer/writer 跨文件复用与扁平 Part 栈的实现，用同二进制 A/B 验证。
+
+## 11. print 容量默认切换：tiny-files −4.35%（同二进制 A/B，2026-11-01）
+
+同一二进制、`TSHARP_PRINT_CAPACITY=large|small`、21 对交替、3 预热：
+
+| 负载 | large ms | small ms | 比值 | small 更快的对数 |
+| --- | ---: | ---: | ---: | ---: |
+| tiny-files ck1 | 542.8 | 519.2 | 0.9565 | 16/21 |
+| medium ck1 | 210.9 | 211.2 | 1.0016 | 11/21 |
+| medium ck4 | 106.8 | 108.9 | 1.0192 | 9/21，配对 0.713~1.389，噪声 |
+
+结论：容量改动对 tiny-files 有 4.35% 的真实收益，medium 中性。此前“新二进制慢 1%”确认是构建噪声，不是改动。默认切换为 small；`TSHARP_PRINT_CAPACITY=large` 保留回退与后续 A/B。
+
+门禁：bytecheck 同目录 `BYTECHECK-OK`（10 夹具）、safety 95/96 落在基线、架构 177 边/328 公开类型。
+
+边界：这 4.35% 落在已经领先的 tiny-files 上，不改变 checkers-1/2 与 project-references 的差距。ck1 的 print 84 ms 对 tsc7-cs 整个 emit 24 ms 仍是结构性问题，需要 printer/writer 跨文件复用或 transform/print 两阶段拆分，并配 `TSHARP_PRINT_MODE` 同二进制开关验证。

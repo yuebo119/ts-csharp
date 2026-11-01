@@ -117,6 +117,11 @@ public sealed partial class CompilerProgram
         private readonly List<Utf8String> emitted = [];
         private readonly List<SourceMapEmitResult> maps = [];
         private bool skipped;
+        // Same-binary A/B switch for the printer work stack. The default sizes the stack from the
+        // statement count so 512-file projects stop reserving ~33 MB of unused parts;
+        // TSHARP_PRINT_CAPACITY=large restores the historical 1024-part margin.
+        private static readonly int PendingCapacityMargin =
+            Environment.GetEnvironmentVariable("TSHARP_PRINT_CAPACITY") == "large" ? 1024 : 64;
         private Utf8String NewLine => options.NewLine == NewLineKind.CRLF ? "\r\n"u8 : "\n"u8;
 
         /// <summary>Statement count from which overlapping the two transforms pays for the thread hand-off.</summary>
@@ -171,7 +176,7 @@ public sealed partial class CompilerProgram
                             RemoveComments = options.RemoveComments == true, NewLine = NewLine,
                             NoEmitHelpers = options.NoEmitHelpers == true, TargetYear = options.EmitTargetYear,
                             InlineSources = options.InlineSources == true
-                        }, context, tree.Statements?.Count + 1024 ?? 0);
+                        }, context, tree.Statements?.Count + PendingCapacityMargin ?? 0);
                         if (emitOptions.PipelineDeclarationTransform && emitOptions.Only == EmitOnly.All && paths.Declaration.Length != 0)
                             // Off the calling thread: PrintAsync prints synchronously before its first
                             // await, so without Task.Run the JavaScript print would finish before the
