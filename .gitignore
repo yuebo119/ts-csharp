@@ -43,6 +43,7 @@ coverage*.xml
 .serena/
 .cortex/
 .ai/brain-data/
+.ai/state.md
 
 # 编译器增量状态与探针产物
 *.tsbuildinfo
