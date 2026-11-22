@@ -8,7 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <AssemblyMetadata Include="TypeScriptVersion" Value="$(TypeScriptVersion)" />
-    <PackageReference Include="System.IO.Hashing" Version="11.0.0-rc.2.26470.103" />
+    <PackageReference Include="System.IO.Hashing" Version="11.0.0" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="../../NOTICE.txt" Link="NOTICE-Go.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
