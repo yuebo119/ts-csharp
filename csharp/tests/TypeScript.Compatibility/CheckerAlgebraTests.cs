@@ -121,6 +121,33 @@ internal static class CheckerAlgebraTests
             Check(merged == ascending);
             Check(merged is UnionType { Types.Count: 64 } rotatedRun && rotatedRun.Types.SequenceEqual(((UnionType)ascending).Types));
         }
+        Type PrimitiveUnion(params Type[] members)
+        {
+            Array.Sort(members, algebra.Order);
+            return context.GetUnionFromSortedTypes(members, ObjectFlags.PrimitiveUnion);
+        }
+        var common = context.GetStringLiteralType("common"u8);
+        foreach (int unionCount in new[] { 2, 3, 63, 64, 65 })
+        {
+            var unions = Enumerable.Range(0, unionCount)
+                .Select(i => (Type)PrimitiveUnion(common, context.GetStringLiteralType(Utf8String.Copy("u"u8) + i))).ToArray();
+            Check(ReferenceEquals(algebra.IntersectionAsync(unions).GetAwaiter().GetResult(), common));
+        }
+        var aLiteral = context.GetStringLiteralType("a"u8);
+        var left = PrimitiveUnion(context.UndefinedType, aLiteral);
+        var right = PrimitiveUnion(context.MissingType, aLiteral);
+        var missingIntersection = algebra.IntersectionAsync([left, right]).GetAwaiter().GetResult();
+        Check(missingIntersection is UnionType { Types.Count: 2 } missingUnion
+            && missingUnion.Types.Contains(context.MissingType) && missingUnion.Types.Contains(aLiteral));
+        var literal = context.GetStringLiteralType("literal"u8);
+        var otherLiteral = context.GetStringLiteralType("other"u8);
+        var literalUnion = PrimitiveUnion(literal, otherLiteral);
+        var primitiveUnion = PrimitiveUnion(context.StringType, context.NumberType);
+        Check(algebra.IntersectionAsync([literalUnion, primitiveUnion]).GetAwaiter().GetResult() is UnionType { Types.Count: 2 } literalIntersection
+            && literalIntersection.Types.SequenceEqual(((UnionType)literalUnion).Types));
+        var disjoint = PrimitiveUnion(context.GetNumberLiteralType(1), context.GetNumberLiteralType(2));
+        var stringPrimitive = PrimitiveUnion(context.StringType, context.UndefinedType);
+        Check(ReferenceEquals(algebra.IntersectionAsync([disjoint, stringPrimitive]).GetAwaiter().GetResult(), context.NeverType));
         Console.WriteLine($"{assertions} algebra ownership/limit/cancellation assertions; template, intersection and origin depth {depth}");
     }
 }

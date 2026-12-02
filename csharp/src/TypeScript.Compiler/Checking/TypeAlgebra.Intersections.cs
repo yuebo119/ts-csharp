@@ -266,6 +266,26 @@ internal sealed partial class TypeAlgebra
         }
         if (unions.Count == 1)
             return false;
+        List<Type>? legacy = VerifyUnionMask ? IntersectPrimitiveUnionsLegacy(unions) : null;
+        List<Type> result;
+        if (!UseUnionMask || !TryIntersectPrimitiveUnionsByMembership(unions, out var masked))
+            result = legacy ?? IntersectPrimitiveUnionsLegacy(unions);
+        else
+            result = masked;
+        if (legacy is not null)
+        {
+            bool equal = legacy.Count == result.Count;
+            for (int i = 0; equal && i < legacy.Count; i++)
+                equal = ReferenceEquals(legacy[i], result[i]);
+            if (!equal)
+                throw new InvalidOperationException($"Primitive union membership mask differs from legacy result: unions={unions.Count}, legacy=[{string.Join(",", legacy.Select(t => $"{t.Id}:{t.Flags}"))}], mask=[{string.Join(",", result.Select(t => $"{t.Id}:{t.Flags}"))}]");
+        }
+        types[index] = context.GetUnionFromSortedTypes(CollectionsMarshal.AsSpan(result), O.PrimitiveUnion);
+        return true;
+    }
+
+    private List<Type> IntersectPrimitiveUnionsLegacy(List<UnionType> unions)
+    {
         var seen = new HashSet<Type>();
         var result = new List<Type>();
         foreach (var union in unions)
@@ -279,8 +299,73 @@ internal sealed partial class TypeAlgebra
                     else
                         Insert(result, type);
                 }
-        types[index] = context.GetUnionFromSortedTypes(CollectionsMarshal.AsSpan(result), O.PrimitiveUnion);
+        return result;
+    }
+
+    private bool TryIntersectPrimitiveUnionsByMembership(List<UnionType> unions, out List<Type> result)
+    {
+        result = [];
+        if (unions.Count > 64)
+            return false;
+        var masks = new Dictionary<Type, ulong>();
+        for (int i = 0; i < unions.Count; i++)
+            foreach (var type in unions[i].Types)
+            {
+                if ((type.Flags & (F.AnyOrUnknown | F.Undefined)) != 0
+                    && type != context.UndefinedType && type != context.MissingType)
+                    return false;
+                masks[type] = masks.GetValueOrDefault(type) | (1UL << i);
+            }
+        ulong all = ulong.MaxValue >> (64 - unions.Count);
+        var runStarts = new List<int>();
+        for (int i = 0; i < unions.Count; i++)
+        {
+            int start = result.Count;
+            ulong earlier = (1UL << i) - 1;
+            foreach (var type in unions[i].Types)
+            {
+                ulong mask = masks[type];
+                if ((mask & earlier) != 0)
+                    continue;
+                ulong also = type == context.MissingType ? masks.GetValueOrDefault(context.UndefinedType)
+                    : type == context.UndefinedType ? masks.GetValueOrDefault(context.MissingType)
+                    : PrimitiveContainingLiteral(type, true) is { } primitive ? masks.GetValueOrDefault(primitive) : 0;
+                if ((mask | also) == all)
+                    result.Add(type);
+            }
+            if (start > 0 && result.Count > start)
+                runStarts.Add(start);
+        }
+        if (runStarts.Count != 0)
+            MergeAscendingRuns(result, runStarts);
+        if (context.MissingType != context.UndefinedType)
+        {
+            int missing = result.IndexOf(context.MissingType), undefined = result.IndexOf(context.UndefinedType);
+            if (missing >= 0 && undefined >= 0)
+            {
+                if (result[0] == context.MissingType)
+                    result.RemoveAt(undefined);
+                else if (result[0] == context.UndefinedType)
+                {
+                    result[0] = context.MissingType;
+                    result.RemoveAt(missing);
+                }
+            }
+        }
         return true;
+    }
+
+    private Type? PrimitiveContainingLiteral(Type type, bool matchSymbol)
+    {
+        if ((type.Flags & F.StringLiteral) != 0)
+            return context.StringType;
+        if ((type.Flags & (F.Enum | F.NumberLiteral)) != 0)
+            return context.NumberType;
+        if ((type.Flags & F.BigIntLiteral) != 0)
+            return context.BigIntType;
+        if (matchSymbol && (type.Flags & F.UniqueESSymbol) != 0)
+            return context.ESSymbolType;
+        return null;
     }
 
     internal bool UnionContains(UnionType union, Type type, bool matchSymbol)
@@ -291,11 +376,7 @@ internal sealed partial class TypeAlgebra
             return union.Types.Contains(context.UndefinedType);
         if (type == context.UndefinedType)
             return union.Types.Contains(context.MissingType);
-        Type? primitive = (type.Flags & F.StringLiteral) != 0 ? context.StringType
-            : (type.Flags & (F.Enum | F.NumberLiteral)) != 0 ? context.NumberType
-            : (type.Flags & F.BigIntLiteral) != 0 ? context.BigIntType
-            : (type.Flags & F.UniqueESSymbol) != 0 && matchSymbol ? context.ESSymbolType : null;
-        return primitive is not null && union.Types.Contains(primitive);
+        return PrimitiveContainingLiteral(type, matchSymbol) is { } primitive && union.Types.Contains(primitive);
     }
 
     private async ValueTask<List<Type>> CrossProductIntersections(

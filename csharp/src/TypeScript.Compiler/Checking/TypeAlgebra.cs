@@ -36,6 +36,8 @@ internal interface ITypeAlgebraHost
 
 internal sealed partial class TypeAlgebra(TypeContext context, TypeOrder order, ITypeAlgebraHost host)
 {
+    private static readonly bool UseUnionMask = Environment.GetEnvironmentVariable("TSHARP_UNION_MASK") != "legacy";
+    private static readonly bool VerifyUnionMask = Environment.GetEnvironmentVariable("TSHARP_UNION_SHADOW") == "1";
     internal TypeOrder Order => order;
     private readonly Dictionary<(uint First, uint Second, UnionReduction Reduction, TypeCacheKey Alias), Type> unionPairs = [];
     private readonly UnionPairCache pairCache = new();
@@ -231,7 +233,7 @@ internal sealed partial class TypeAlgebra(TypeContext context, TypeOrder order, 
             if (order.Compare(types[i - 1], types[i]) > 0)
                 runs.Add(i);
         if (runs.Count > 1)
-            MergeRuns(types);
+            MergeAscendingRuns(types, runs);
         if (types.Count > 1)
         {
             int unique = 1;
@@ -242,63 +244,6 @@ internal sealed partial class TypeAlgebra(TypeContext context, TypeOrder order, 
         }
         return (types, includes);
 
-        // Merges the ascending runs whose start offsets are in 'runs', pairwise and bottom-up.
-        // The comparator is a total order in which only identical types compare equal, so the
-        // merged sequence is exactly what a full sort would produce; duplicates collapse in
-        // the pass above. Buffers are reused across calls and alternate source/destination
-        // between passes, so the final sequence may end up in either one.
-        void MergeRuns(List<Type> list)
-        {
-            int count = list.Count;
-            runs.Add(count);
-            var source = list;
-            var target = mergeScratch;
-            int runCount = runs.Count - 1;
-            while (runCount > 1)
-            {
-                target.Clear();
-                if (target.Capacity < count)
-                    target.Capacity = count;
-                nextRuns.Clear();
-                nextRuns.Add(0);
-                int r = 0;
-                while (r < runCount)
-                {
-                    int start = runs[r];
-                    int end = runs[r + 1];
-                    if (r + 1 < runCount)
-                    {
-                        int mid = runs[r + 1];
-                        int end2 = runs[r + 2];
-                        int i = start, j = mid;
-                        while (i < mid && j < end2)
-                            target.Add(order.Compare(source[i], source[j]) <= 0 ? source[i++] : source[j++]);
-                        while (i < mid)
-                            target.Add(source[i++]);
-                        while (j < end2)
-                            target.Add(source[j++]);
-                        nextRuns.Add(target.Count);
-                        r += 2;
-                    }
-                    else
-                    {
-                        for (int i = start; i < end; i++)
-                            target.Add(source[i]);
-                        nextRuns.Add(target.Count);
-                        r += 1;
-                    }
-                }
-                (source, target) = (target, source);
-                (runs, nextRuns) = (nextRuns, runs);
-                runCount = runs.Count - 1;
-            }
-            if (!ReferenceEquals(source, list))
-            {
-                for (int i = 0; i < count; i++)
-                    list[i] = source[i];
-            }
-            runs.Clear();
-        }
 
         void Add(Type type)
         {
@@ -322,6 +267,66 @@ internal sealed partial class TypeAlgebra(TypeContext context, TypeOrder order, 
             else
                 types.Add(type);
         }
+    }
+
+    // Merges the ascending runs whose start offsets are in runStarts, pairwise and bottom-up.
+    // The comparator is a total order in which only identical types compare equal, so the
+    // merged sequence is exactly what a full sort would produce; duplicates collapse in
+    // the caller. Buffers are reused across calls and alternate source/destination between
+    // passes, so the final sequence may end up in either one.
+    private void MergeAscendingRuns(List<Type> list, List<int> runStarts)
+    {
+        int count = list.Count;
+        runStarts.Add(count);
+        var source = list;
+        var target = mergeScratch;
+        var sourceRuns = runStarts;
+        var targetRuns = nextRuns;
+        int runCount = sourceRuns.Count - 1;
+        while (runCount > 1)
+        {
+            target.Clear();
+            if (target.Capacity < count)
+                target.Capacity = count;
+            targetRuns.Clear();
+            targetRuns.Add(0);
+            int r = 0;
+            while (r < runCount)
+            {
+                int start = sourceRuns[r];
+                int end = sourceRuns[r + 1];
+                if (r + 1 < runCount)
+                {
+                    int mid = sourceRuns[r + 1];
+                    int end2 = sourceRuns[r + 2];
+                    int i = start, j = mid;
+                    while (i < mid && j < end2)
+                        target.Add(order.Compare(source[i], source[j]) <= 0 ? source[i++] : source[j++]);
+                    while (i < mid)
+                        target.Add(source[i++]);
+                    while (j < end2)
+                        target.Add(source[j++]);
+                    targetRuns.Add(target.Count);
+                    r += 2;
+                }
+                else
+                {
+                    for (int i = start; i < end; i++)
+                        target.Add(source[i]);
+                    targetRuns.Add(target.Count);
+                    r += 1;
+                }
+            }
+            (source, target) = (target, source);
+            (sourceRuns, targetRuns) = (targetRuns, sourceRuns);
+            runCount = sourceRuns.Count - 1;
+        }
+        if (!ReferenceEquals(source, list))
+        {
+            for (int i = 0; i < count; i++)
+                list[i] = source[i];
+        }
+        sourceRuns.Clear();
     }
 
     private static List<UnionType> NamedUnions(IReadOnlyList<Type> types, CancellationToken cancellation)
