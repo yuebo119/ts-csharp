@@ -23,6 +23,7 @@ public sealed partial class ProjectBuilder : IAsyncDisposable
     private readonly bool ownsMapperHost;
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly Dictionary<Utf8String, ProjectTask> projects;
+    private ProjectParseCache? parseCache;
     private IReadOnlyList<ProjectTask> buildOrder = [];
     private bool disposed;
     private bool hasBuilt;

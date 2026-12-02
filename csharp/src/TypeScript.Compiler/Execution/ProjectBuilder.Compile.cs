@@ -101,9 +101,10 @@ public sealed partial class ProjectBuilder
         await using var capture = CompilationCapture.Start(fileSystem, currentDirectory, task.Config!, allowTrace: false);
         ParsedConfig? SharedConfig(Utf8String path) => projects.TryGetValue(path, out var shared) ? shared.Config : null;
         Func<Utf8String, ParsedConfig?>? sharedConfig = Environment.GetEnvironmentVariable("TSHARP_BUILD_CONFIG_REUSE") == "legacy" ? null : SharedConfig;
+        ProjectParseCache? libraryCache = Environment.GetEnvironmentVariable("TSHARP_BUILD_LIB_CACHE") == "legacy" ? null : parseCache ??= new();
         var program = await CompilerProgram.CreateAsync(fileSystem, currentDirectory, task.Config!,
             WatchMode && !options.Force ? task.Previous?.Program : null, false, -1,
-            libraryDirectory, task.Mapper, cancellation, default, false, sharedConfig).ConfigureAwait(false);
+            libraryDirectory, task.Mapper, cancellation, default, false, sharedConfig, libraryCache).ConfigureAwait(false);
         incremental = await IncrementalProgram.CreateAsync(program, fileSystem, previous: WatchMode && !options.Force ? task.Previous : null, mapperIdentities: task.MapperIdentities,
             defaultLibraryDirectory: libraryDirectory, hashWithText: hashWithText, reuseBuildInfo: !options.Force, cancellation: cancellation).ConfigureAwait(false);
         errors.AddRange(await incremental.GetDiagnosticsAsync(cancellation).ConfigureAwait(false));

@@ -2,10 +2,11 @@ using System.Collections.Concurrent;
 using System.IO.Hashing;
 using TypeScript.Compiler.Ast;
 using TypeScript.Compiler.Binding;
+using TypeScript.Compiler.Hosts;
 using TypeScript.Compiler.Syntax;
 using TypeScript.Compiler.Text;
 
-namespace TypeScript.Compiler.Projects;
+namespace TypeScript.Compiler.Programs;
 
 /// <summary>Shares syntax across programs without making the cache an owner of retired source graphs.</summary>
 internal sealed class ProjectParseCache
@@ -24,8 +25,16 @@ internal sealed class ProjectParseCache
     {
         if (options.ScriptKind == ScriptKind.Unknown)
         {
-            var kind = DocumentSnapshot.InferKind(options.FileName);
-            options = options with { ScriptKind = kind == ScriptKind.Unknown ? ScriptKind.TS : kind };
+            var extension = CompilerPath.Extension(options.FileName).ToLowerInvariant();
+            var kind = extension switch
+            {
+                var value when value == ".js"u8 || value == ".mjs"u8 || value == ".cjs"u8 => ScriptKind.JS,
+                var value when value == ".jsx"u8 => ScriptKind.JSX,
+                var value when value == ".tsx"u8 => ScriptKind.TSX,
+                var value when value == ".json"u8 => ScriptKind.JSON,
+                _ => ScriptKind.TS
+            };
+            options = options with { ScriptKind = kind };
         }
         var key = new Key(options, XxHash128.HashToUInt128(source.Bytes.Span), source.Length);
         if ((Interlocked.Increment(ref requests) & 63) == 0) Trim();

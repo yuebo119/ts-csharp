@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using TypeScript.Compiler.Hosts;
+using TypeScript.Compiler.Programs;
 
 namespace TypeScript.Compiler.Projects;
 

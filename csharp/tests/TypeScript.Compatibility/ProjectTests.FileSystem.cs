@@ -1,4 +1,5 @@
 using TypeScript.Compiler.Hosts;
+using TypeScript.Compiler.Programs;
 using TypeScript.Compiler.Projects;
 using TypeScript.Compiler.Syntax;
 using TypeScript.Compiler.Text;

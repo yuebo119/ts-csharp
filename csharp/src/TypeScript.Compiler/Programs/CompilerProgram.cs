@@ -182,12 +182,13 @@ public sealed partial class CompilerProgram
         Utf8String? defaultLibraryDirectory = null, ContentMapperProject? mapperProject = null, CancellationToken cancellation = default,
         Utf8String globalTypingsCache = default, bool skipModuleResolution = false) =>
         CreateAsync(fileSystem, currentDirectory, config, previous, useProjectReferenceSources, concurrency,
-            defaultLibraryDirectory, mapperProject, cancellation, globalTypingsCache, skipModuleResolution, null);
+            defaultLibraryDirectory, mapperProject, cancellation, globalTypingsCache, skipModuleResolution, null, null);
 
     internal static ValueTask<CompilerProgram> CreateAsync(IFileSystem fileSystem, Utf8String currentDirectory, ParsedConfig config,
         CompilerProgram? previous, bool useProjectReferenceSources, int concurrency,
         Utf8String? defaultLibraryDirectory, ContentMapperProject? mapperProject, CancellationToken cancellation,
-        Utf8String globalTypingsCache, bool skipModuleResolution, Func<Utf8String, ParsedConfig?>? sharedConfig) =>
+        Utf8String globalTypingsCache, bool skipModuleResolution, Func<Utf8String, ParsedConfig?>? sharedConfig,
+        ProjectParseCache? parseCache) =>
         new Builder(
             fileSystem,
             currentDirectory,
@@ -197,7 +198,7 @@ public sealed partial class CompilerProgram
             concurrency < 0 ? DefaultParseConcurrency() : concurrency,
             defaultLibraryDirectory,
             mapperProject,
-            cancellation, globalTypingsCache, skipModuleResolution, sharedConfig).Build();
+            cancellation, globalTypingsCache, skipModuleResolution, sharedConfig, parseCache).Build();
 
     // Parse and bind share one slot per file; the default keeps the historical cap while
     // TSHARP_PARSE_CONCURRENCY allows an A/B over wider caps.
@@ -246,6 +247,7 @@ public sealed partial class CompilerProgram
         private readonly Dictionary<Utf8String, int> loadedDepth;
         private ContentMapperProject? mapperProject;
         private readonly ConcurrentDictionary<Utf8String, MappedSourceFile> supplemental;
+        private readonly ProjectParseCache? parseCache;
 
         private sealed record ParsedSource(
             SourceFileNode? File,
@@ -271,7 +273,7 @@ public sealed partial class CompilerProgram
             ContentMapperProject? mapperProject,
             CancellationToken cancellation,
             Utf8String globalTypingsCache, bool skipModuleResolution,
-            Func<Utf8String, ParsedConfig?>? sharedConfig)
+            Func<Utf8String, ParsedConfig?>? sharedConfig, ProjectParseCache? parseCache)
         {
             ArgumentOutOfRangeException.ThrowIfLessThan(concurrency, 1);
             this.fs = fs;
@@ -302,6 +304,7 @@ public sealed partial class CompilerProgram
             loadedDepth = new(comparer);
             supplemental = new(comparer);
             this.mapperProject = mapperProject;
+            this.parseCache = parseCache;
             filePackages = new(comparer);
             references = new(fs, cwd, config, useSources, sharedConfig, cancellation);
             resolutionFs = references.ResolutionFileSystem();
@@ -957,6 +960,11 @@ public sealed partial class CompilerProgram
                 return new(old.Syntax, parseOptions, format, scope?.Directory ?? Utf8String.Empty, type);
             }
             var text = source ?? SourceText.FromOwnedBytes(bytes!);
+            if (library && parseCache is not null && fs is not ICompilerSyntaxProvider)
+            {
+                var cached = await parseCache.ParseAsync(parseOptions, text, cancellation).ConfigureAwait(false);
+                return new(cached, parseOptions, format, scope?.Directory ?? Utf8String.Empty, type);
+            }
             var syntax = fs is ICompilerSyntaxProvider syntaxProvider
                 ? await syntaxProvider.ParseSourceAsync(parseOptions, text, cancellation).ConfigureAwait(false)
                 : await Parser.ParseSourceFileAsync(parseOptions, text, cancellation).ConfigureAwait(false);
