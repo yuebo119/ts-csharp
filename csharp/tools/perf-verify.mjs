@@ -68,8 +68,11 @@ function run(name) {
             writeFileSync(path.join(target, "run.err"), Buffer.concat(err));
             // --listFiles prints absolute paths that contain the label; normalize before hashing
             // so a baseline recorded under one label stays comparable under another.
+            const binaryRoot = path.resolve(binaryDirectory);
             const normalized = stdout.toString().split(target).join("<target>")
-                .split(target.replaceAll("\\", "/")).join("<target>");
+                .split(target.replaceAll("\\", "/")).join("<target>")
+                .split(binaryRoot).join("<binary>")
+                .split(binaryRoot.replaceAll("\\", "/")).join("<binary>");
             const artifacts = {};
             for (const file of walk(target)) {
                 const rel = path.relative(target, file).split(path.sep).join("/");
