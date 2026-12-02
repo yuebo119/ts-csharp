@@ -2,6 +2,8 @@
 
 > **元数据** ｜ 类型: 外部源码评估 ｜ 日期: 2026-10-21 ｜ 对象: `C:\dev\GitHub\tsrs`（git 03415780，workspace 0.18.0）｜ 关联: `.ai/perf-ledger.md`、`docs/csharp-perf-report-r39-l3a.md`、`docs/csharp-perf-report-r38.md`
 > 方法：子代理通读 tsrs 全仓（只读，未构建），主代理核对本仓源码事实后交叉对照。本仓侧断言均带文件行号证据；tsrs 侧数据以其 `notes/`、`docs/`、`bench/RESULTS.md` 为据。
+>
+> **后续更新（2026-12-02）**：本文结论适用于 2026-10-21 的 tsrs 0.18.0。最新 main `3779050` 的同机对照、版本间新增机制与剩余空间见 `docs/csharp-perf-report-r92-tsrs-latest.md`；本文的“三个缓存族未探测”已由 r40/r42 完成并关闭，不再作为当前待办。
 
 ## 1. 结论
 
