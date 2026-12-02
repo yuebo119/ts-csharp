@@ -43,6 +43,13 @@ const executables = {
 };
 const filter = new RegExp(option("--filter", ".*"));
 const samples = Number(option("--samples", "21"));
+const envOption = key => Object.fromEntries((option(key, "") ? option(key).split(",") : [])
+    .filter(Boolean).map(pair => {
+        const separator = pair.indexOf("=");
+        if (separator <= 0) throw new Error(`Invalid ${key} entry: ${pair}`);
+        return [pair.slice(0, separator), pair.slice(separator + 1)];
+    }));
+const referenceEnv = envOption("--reference-env"), candidateEnv = envOption("--candidate-env");
 const env = { ...!nativeAot ? { DOTNET_ROOT: option("--dotnet-root", process.env.DOTNET_ROOT ?? "D:/dotnet-sdk-11.0.100-rtm.26473.115-win-x64"), DOTNET_TieredCompilation: "1", COMPlus_TieredCompilation: "1" } : {}, DOTNET_gcServer: serverGC ? "1" : "0", COMPlus_gcServer: serverGC ? "1" : "0" };
 await mkdir(directory, { recursive: true });
 const inputs = {}, fixtures = {};
@@ -102,9 +109,10 @@ async function artifacts(folder) {
     await visit();
     return Object.fromEntries(Object.entries(result).sort());
 }
-async function execute(backend, name, args, extraEnv = {}, command = executables[backend]) {
+async function execute(backend, name, args, extraEnv = {}, command = executables[backend], includeOverrides = true) {
     const folder = fixtures[name][backend];
-    const result = await metrics.call({ kind: "run", executable: command, arguments: args, directory: folder, environment: { ...env, ...extraEnv } });
+    const overrides = includeOverrides ? backend === backends[0] ? referenceEnv : candidateEnv : {};
+    const result = await metrics.call({ kind: "run", executable: command, arguments: args, directory: folder, environment: { ...env, ...extraEnv, ...overrides } });
     own.push(result.metrics.pid);
     if (["medium", "declarations", "tiny-files", "tiny-incremental", "huge-file", "build"].includes(name)) assert.equal(result.exitCode, 0, `${name}: ${result.stdout}${result.stderr}`);
     let stdout = result.stdout.replaceAll(folder.replaceAll("\\", "/"), "<workspace>").replaceAll(folder, "<workspace>").replaceAll("\r\n", "\n");
@@ -153,7 +161,7 @@ try {
     // Identical reference controls establish startup/measurement noise before the candidate comparison.
     const raw = path.join(directory, "reference-noise.jsonl");
     await writeFile(raw, "");
-    const noise = await paired(metrics, samples, backend => execute(backend, "empty", ["--version"], {}, executables[backends[0]]), raw, 3, backends);
+    const noise = await paired(metrics, samples, backend => execute(backend, "empty", ["--version"], {}, executables[backends[0]], false), raw, 3, backends);
     controls.push({ name: "same reference executable and arguments", elapsedMs: summarizePairs(noise, undefined, backends), p95RelativePairDifference: percentile(noise.map(pair => Math.abs(pair[backends[0]].elapsedMs - pair[backends[1]].elapsedMs) / pair[backends[0]].elapsedMs), 0.95) });
     await compare("help", backend => execute(backend, "empty", ["--help"]));
     await compare("version", backend => execute(backend, "empty", ["--version"]));
@@ -191,6 +199,8 @@ try {
         packageManifest: packageManifest.sourceSha256,
         baselineManifest: baseline?.sourceSha256,
         comparison: backends,
+        referenceEnv,
+        candidateEnv,
         samples,
         inputsSha256: sha256(JSON.stringify(inputs)),
         controls,
