@@ -24,7 +24,9 @@ async function execute(args, expectedStatus) {
     assert.equal(status, expectedStatus, stdout + stderr); assert.equal(stderr, "");
     return stdout;
 }
-await execute(["--version"], 0);
+const version = await execute(["--version"], 0);
+assert.match(version, /^Version /);
+assert.equal(await execute(["-v"], 0), version);
 assert.match(await execute(["--help"], 0), /TypeScript/);
 await writeFile(path.join(project, "tsconfig.json"), '{"compilerOptions":{"lib":["es5"],"incremental":true,"declaration":true,"outDir":"dist","strict":true},"files":["index.ts"]}');
 await writeFile(path.join(project, "index.ts"), "export const value: number = 42;");

@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using System.Text;
+using TypeScript.Compiler.Diagnostics;
 using TypeScript.Compiler.Execution;
 using TypeScript.Compiler.Hosts;
+using TypeScript.Compiler.Incremental;
 using TypeScript.Compiler.Text;
 
 // Startup accounting for the fixed per-process cost: with TSHARP_STARTUP_TRACE set, report how
@@ -17,6 +19,11 @@ ConsoleCancelEventHandler cancel = (_, signal) => { signal.Cancel = true; cancel
 Console.CancelKeyPress += cancel;
 try
 {
+    if (Environment.GetEnvironmentVariable("TSHARP_STARTUP_FAST") != "legacy" && args is ["--version"] or ["-v"])
+    {
+        Console.Out.Write(Messages.Version_0.Format(null, BuildInfo.CompilerVersion).ToString() + "\n");
+        return 0;
+    }
     if (args.Length > 0 && args[0] == "--api") return await ApiCommand.RunAsync(args[1..], cancellation.Token);
     if (args.Length > 0 && args[0] == "--lsp") return await LspCommand.RunAsync(args[1..], cancellation.Token);
     await using var command = new CompilerCommand(new LibraryFileSystem(new PhysicalFileSystem()),
