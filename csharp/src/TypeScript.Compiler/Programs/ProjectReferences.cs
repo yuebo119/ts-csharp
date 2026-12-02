@@ -30,6 +30,17 @@ public sealed class ProjectReferences
         ParsedConfig root,
         bool useSources,
         CancellationToken cancellation = default)
+        : this(fileSystem, currentDirectory, root, useSources, null, cancellation)
+    {
+    }
+
+    internal ProjectReferences(
+        IFileSystem fileSystem,
+        Utf8String currentDirectory,
+        ParsedConfig root,
+        bool useSources,
+        Func<Utf8String, ParsedConfig?>? sharedConfig,
+        CancellationToken cancellation = default)
     {
         fs = fileSystem;
         preserveSymlinks = root.Options.PreserveSymlinks == true;
@@ -67,7 +78,13 @@ public sealed class ProjectReferences
                     errors.Add(ReferenceError(Messages.File_0_not_found));
                     continue;
                 }
-                var child = projects.GetValueOrDefault(path) ?? parser.Parse(path, cancellation: cancellation);
+                ParsedConfig child;
+                if (projects.TryGetValue(path, out var existing))
+                    child = existing;
+                else if (sharedConfig?.Invoke(CompilerPath.Resolve(currentDirectory, path)) is { } shared)
+                    child = shared;
+                else
+                    child = parser.Parse(path, cancellation: cancellation);
                 if (config.FileNames.Length != 0)
                 {
                     if (child.Options.Composite != true)

@@ -99,9 +99,11 @@ public sealed partial class ProjectBuilder
         }
         if (options.Verbose) messages.Add(new(Messages.Building_project_0, 0, 0, [Relative(task.Path)]));
         await using var capture = CompilationCapture.Start(fileSystem, currentDirectory, task.Config!, allowTrace: false);
+        ParsedConfig? SharedConfig(Utf8String path) => projects.TryGetValue(path, out var shared) ? shared.Config : null;
+        Func<Utf8String, ParsedConfig?>? sharedConfig = Environment.GetEnvironmentVariable("TSHARP_BUILD_CONFIG_REUSE") == "legacy" ? null : SharedConfig;
         var program = await CompilerProgram.CreateAsync(fileSystem, currentDirectory, task.Config!,
-            previous: WatchMode && !options.Force ? task.Previous?.Program : null,
-            defaultLibraryDirectory: libraryDirectory, mapperProject: task.Mapper, cancellation: cancellation).ConfigureAwait(false);
+            WatchMode && !options.Force ? task.Previous?.Program : null, false, -1,
+            libraryDirectory, task.Mapper, cancellation, default, false, sharedConfig).ConfigureAwait(false);
         incremental = await IncrementalProgram.CreateAsync(program, fileSystem, previous: WatchMode && !options.Force ? task.Previous : null, mapperIdentities: task.MapperIdentities,
             defaultLibraryDirectory: libraryDirectory, hashWithText: hashWithText, reuseBuildInfo: !options.Force, cancellation: cancellation).ConfigureAwait(false);
         errors.AddRange(await incremental.GetDiagnosticsAsync(cancellation).ConfigureAwait(false));

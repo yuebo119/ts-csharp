@@ -181,6 +181,13 @@ public sealed partial class CompilerProgram
         CompilerProgram? previous = null, bool useProjectReferenceSources = false, int concurrency = -1,
         Utf8String? defaultLibraryDirectory = null, ContentMapperProject? mapperProject = null, CancellationToken cancellation = default,
         Utf8String globalTypingsCache = default, bool skipModuleResolution = false) =>
+        CreateAsync(fileSystem, currentDirectory, config, previous, useProjectReferenceSources, concurrency,
+            defaultLibraryDirectory, mapperProject, cancellation, globalTypingsCache, skipModuleResolution, null);
+
+    internal static ValueTask<CompilerProgram> CreateAsync(IFileSystem fileSystem, Utf8String currentDirectory, ParsedConfig config,
+        CompilerProgram? previous, bool useProjectReferenceSources, int concurrency,
+        Utf8String? defaultLibraryDirectory, ContentMapperProject? mapperProject, CancellationToken cancellation,
+        Utf8String globalTypingsCache, bool skipModuleResolution, Func<Utf8String, ParsedConfig?>? sharedConfig) =>
         new Builder(
             fileSystem,
             currentDirectory,
@@ -190,7 +197,7 @@ public sealed partial class CompilerProgram
             concurrency < 0 ? DefaultParseConcurrency() : concurrency,
             defaultLibraryDirectory,
             mapperProject,
-            cancellation, globalTypingsCache, skipModuleResolution).Build();
+            cancellation, globalTypingsCache, skipModuleResolution, sharedConfig).Build();
 
     // Parse and bind share one slot per file; the default keeps the historical cap while
     // TSHARP_PARSE_CONCURRENCY allows an A/B over wider caps.
@@ -263,7 +270,8 @@ public sealed partial class CompilerProgram
             Utf8String? libraryDirectory,
             ContentMapperProject? mapperProject,
             CancellationToken cancellation,
-            Utf8String globalTypingsCache, bool skipModuleResolution)
+            Utf8String globalTypingsCache, bool skipModuleResolution,
+            Func<Utf8String, ParsedConfig?>? sharedConfig)
         {
             ArgumentOutOfRangeException.ThrowIfLessThan(concurrency, 1);
             this.fs = fs;
@@ -295,7 +303,7 @@ public sealed partial class CompilerProgram
             supplemental = new(comparer);
             this.mapperProject = mapperProject;
             filePackages = new(comparer);
-            references = new(fs, cwd, config, useSources, cancellation);
+            references = new(fs, cwd, config, useSources, sharedConfig, cancellation);
             resolutionFs = references.ResolutionFileSystem();
             diagnostics.AddRange(config.Diagnostics);
             diagnostics.AddRange(references.Diagnostics);
