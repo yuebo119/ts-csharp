@@ -252,6 +252,7 @@ node tools/performance-cli-local.mjs --manifest ../built/perf-r92/manifest-tsrs-
 | C# NativeAOT 发布 | 已完成 |
 | 21 负载同批对照 | 已完成，逐对产物全等 |
 | 旧官方 tsrs vs 最新 PGO | 已完成，7 负载无显著回退 |
+| 25 夹具 bytecheck | **阻塞**：历史脚本与夹具集未留存，当前 `perf-verify.mjs` 只有 10 个夹具；未把 10 夹具结果标成 25/25 |
 | 产品优化实施 | 未开始，本轮仅分析 |
 | r90 表示层方案裁决 | 仍未决 |
 | 改名方案 | 仍未决 |
