@@ -12,11 +12,6 @@ public sealed partial class SyntaxPrinter
     // Keep each emitter's span temporaries out of the dispatcher's stack frame.
     private void Emit(SyntaxNode node)
     {
-        if (context.GetSnippetTabStop(node) is { } order)
-        {
-            pending.Push(new(Text: Utf8String.FromString("$" + order.ToString(System.Globalization.CultureInfo.InvariantCulture)), Raw: true));
-            return;
-        }
         switch (node)
         {
             case IdentifierNode id:
@@ -451,10 +446,10 @@ public sealed partial class SyntaxPrinter
                 break;
             case PartiallyEmittedExpressionNode expression:
                 var emitFlags = context.GetFlags(expression);
-                Push(expression.Pos != expression.Expression!.Pos && (emitFlags & EmitFlags.NoLeadingComments) == 0
+                Push(!fastCode && expression.Pos != expression.Expression!.Pos && (emitFlags & EmitFlags.NoLeadingComments) == 0
                         ? new(CommentPosition: expression.Expression.Pos, ListComment: true) : default,
                     N(expression.Expression),
-                    expression.End != expression.Expression.End && (emitFlags & EmitFlags.NoTrailingComments) == 0
+                    !fastCode && expression.End != expression.Expression!.End && (emitFlags & EmitFlags.NoTrailingComments) == 0
                         ? new(CommentPosition: expression.Expression.End) : default);
                 break;
             case NotEmittedStatementNode or NotEmittedTypeElementNode:
@@ -658,7 +653,7 @@ public sealed partial class SyntaxPrinter
                     // The next element's comment position sits on its leading trivia, which starts with
                     // the comment, so the query must run before the line break to keep it on the same
                     // line as the delimiter (the reference printer emits "comma, comment, newline").
-                    if ((context.GetFlags(next) & EmitFlags.NoLeadingComments) == 0 && context.GetCommentRange(next).Pos >= 0)
+                    if (!fastCode && (context.GetFlags(next) & EmitFlags.NoLeadingComments) == 0 && context.GetCommentRange(next).Pos >= 0)
                         parts.Add(new(CommentPosition: context.GetCommentRange(next).Pos, TrailingComment: true));
                     if (!sameLine) parts.Add(new(NewLine: true));
                 }
@@ -666,7 +661,7 @@ public sealed partial class SyntaxPrinter
                 // line of its own: that element's leading-trivia position sits at the opening
                 // bracket, so querying there pulls in a comment belonging to the bracket line
                 // (measured: `const f = [  // after bracket` printed it before the first element).
-                else if ((context.GetFlags(elements[i]) & EmitFlags.NoLeadingComments) == 0
+                else if (!fastCode && (context.GetFlags(elements[i]) & EmitFlags.NoLeadingComments) == 0
                     && elements[i].Pos >= 0 && array.Pos >= 0 && LineOf(array.Pos) == LineOf(SkipTrivia(elements[i].Pos)))
                     parts.Add(new(CommentPosition: context.GetCommentRange(elements[i]).Pos, TrailingComment: true));
                 parts.Add(N(elements[i]));
@@ -682,12 +677,15 @@ public sealed partial class SyntaxPrinter
             // before the closing bracket. In this printer the two scans cannot reach the same comment
             // (a trailing scan stops at the first line break, a leading scan only collects after one).
             bool trailingComma = HasTrailingComma(array.Elements) && arrayElements.End > 0;
-            if (trailingComma && arrayElements[^1].End >= 0)
-                parts.Add(new(CommentPosition: arrayElements.End, TrailingComment: true));
-            if (trailingComma)
-                parts.Add(new(CommentPosition: arrayElements.End));
-            else if (arrayElements[^1].End >= 0)
-                parts.Add(new(CommentPosition: arrayElements[^1].End));
+            if (!fastCode)
+            {
+                if (trailingComma && arrayElements[^1].End >= 0)
+                    parts.Add(new(CommentPosition: arrayElements.End, TrailingComment: true));
+                if (trailingComma)
+                    parts.Add(new(CommentPosition: arrayElements.End));
+                else if (arrayElements[^1].End >= 0)
+                    parts.Add(new(CommentPosition: arrayElements[^1].End));
+            }
         }
         // The closing bracket follows the source unless the array itself starts on a new line: the
         // reference sets LFPreferNewLine from the array's MultiLine flag (a line break right after
@@ -717,21 +715,27 @@ public sealed partial class SyntaxPrinter
             bool trailingCommaProperties = HasTrailingComma(obj.Properties) && sourceFile is { ScriptKind: not ScriptKind.JSON };
             if (trailingCommaProperties)
             {
-                pending.Push(new(CommentPosition: obj.Properties!.End));
-                if (obj.Properties![^1].End >= 0)
-                    pending.Push(new(CommentPosition: obj.Properties.End, TrailingComment: true));
+                if (!fastCode)
+                {
+                    pending.Push(new(CommentPosition: obj.Properties!.End));
+                    if (obj.Properties![^1].End >= 0)
+                        pending.Push(new(CommentPosition: obj.Properties.End, TrailingComment: true));
+                }
                 pending.Push(T(Utf8Literals.Comma));
             }
-            else if (obj.Properties is { Count: > 0 } lastProperties && lastProperties[^1].End >= 0)
+            else if (!fastCode && obj.Properties is { Count: > 0 } lastProperties && lastProperties[^1].End >= 0)
                 pending.Push(new(CommentPosition: lastProperties[^1].End));
             if (obj.Properties is { } properties)
                 for (int i = properties.Count - 1; i >= 0; i--)
                 {
                     pending.Push(N(properties[i]));
                     if (i == 0)
-                        pending.Push(new(CommentPosition: (context.GetFlags(properties[i]) & EmitFlags.NoLeadingComments) == 0
-                            && properties[i].Pos >= 0 && obj.Pos >= 0 && LineOf(obj.Pos) == LineOf(SkipTrivia(properties[i].Pos))
-                            ? context.GetCommentRange(properties[i]).Pos : -1, ListComment: true));
+                    {
+                        if (!fastCode)
+                            pending.Push(new(CommentPosition: (context.GetFlags(properties[i]) & EmitFlags.NoLeadingComments) == 0
+                                && properties[i].Pos >= 0 && obj.Pos >= 0 && LineOf(obj.Pos) == LineOf(SkipTrivia(properties[i].Pos))
+                                ? context.GetCommentRange(properties[i]).Pos : -1, ListComment: true));
+                    }
                     else
                     {
                         var previous = properties[i - 1];
@@ -739,8 +743,9 @@ public sealed partial class SyntaxPrinter
                         bool sameLine = previous.Pos >= 0 && previous.End >= 0 && next.Pos >= 0 && next.End >= 0
                             && context.MostOriginal(previous).Parent is { } parent && parent == context.MostOriginal(next).Parent && !NewLineBetween(previous, next);
                         if (!sameLine) pending.Push(new(NewLine: true));
-                        pending.Push(new(CommentPosition: (context.GetFlags(next) & EmitFlags.NoLeadingComments) == 0
-                            ? context.GetCommentRange(next).Pos : -1, TrailingComment: true));
+                        if (!fastCode)
+                            pending.Push(new(CommentPosition: (context.GetFlags(next) & EmitFlags.NoLeadingComments) == 0
+                                ? context.GetCommentRange(next).Pos : -1, TrailingComment: true));
                         pending.Push(T(sameLine ? Utf8Literals.CommaSpace : Utf8Literals.Comma));
                     }
                 }
@@ -769,7 +774,8 @@ public sealed partial class SyntaxPrinter
         Push(N(property.Initializer));
         Push(T(Utf8Literals.ColonSpace));
         PushAnnotation(property.Type);
-        Push(Modifiers(property), N(property.Name), N(property.PostfixToken));
+        Push(N(property.Name), N(property.PostfixToken));
+        PushModifiers(property);
     }
 
     private void Emit(ShorthandPropertyAssignmentNode shorthand) =>
@@ -913,8 +919,12 @@ public sealed partial class SyntaxPrinter
     private void Emit(ThrowStatementNode statement) =>
         Push(T(Utf8Literals.Throw), N(ProtectFromAsi(statement.Expression)), Semicolon());
 
-    private void Emit(VariableStatementNode statement) =>
-        Push(Modifiers(statement), N(statement.DeclarationList), Semicolon());
+    private void Emit(VariableStatementNode statement)
+    {
+        Push(Semicolon());
+        Push(N(statement.DeclarationList));
+        PushModifiers(statement);
+    }
 
     private void Emit(VariableDeclarationListNode list)
     {
@@ -1033,18 +1043,33 @@ public sealed partial class SyntaxPrinter
             T(Utf8Literals.Space),
             N(clause.Block));
 
-    private void Emit(TypeAliasDeclarationNode alias) =>
-        Push(Modifiers(alias), T(Utf8Literals.TypePrefix), N(alias.Name), TypeArguments(alias.TypeParameters), T(Utf8Literals.AssignmentSeparator), N(alias.Type), Semicolon());
+    private void Emit(TypeAliasDeclarationNode alias)
+    {
+        pending.Push(Semicolon());
+        pending.Push(N(alias.Type));
+        pending.Push(T(Utf8Literals.AssignmentSeparator));
+        if (alias.TypeParameters is not null)
+            PushList(alias.TypeParameters, Utf8Literals.LessThan, Utf8Literals.CommaSpace, Utf8Literals.GreaterThan);
+        pending.Push(N(alias.Name));
+        pending.Push(T(Utf8Literals.TypePrefix));
+        PushModifiers(alias);
+    }
 
-    private void Emit(InterfaceDeclarationNode type) =>
-        Push(
-            Modifiers(type),
-            T(Utf8Literals.InterfacePrefix),
-            N(type.Name),
-            TypeArguments(type.TypeParameters),
-            List(type.HeritageClauses, default, default, default),
-            T(Utf8Literals.Space),
-            Scoped(Generate(type.Members), BlockMembers(type.Members)));
+    private void Emit(InterfaceDeclarationNode type)
+    {
+        pending.Push(new(NameScopeChange: -1));
+        PushBlockMembers(type.Members);
+        pending.Push(Generate(type.Members));
+        pending.Push(new(NameScopeChange: 1));
+        pending.Push(T(Utf8Literals.Space));
+        if (type.HeritageClauses is not null)
+            PushList(type.HeritageClauses, default, default, default);
+        if (type.TypeParameters is not null)
+            PushList(type.TypeParameters, Utf8Literals.LessThan, Utf8Literals.CommaSpace, Utf8Literals.GreaterThan);
+        pending.Push(N(type.Name));
+        pending.Push(T(Utf8Literals.InterfacePrefix));
+        PushModifiers(type);
+    }
 
     private void Emit(EnumDeclarationNode enumeration) =>
         Push(Modifiers(enumeration), T(Utf8Literals.Enum), N(enumeration.Name), T(Utf8Literals.Space), BlockMembers(enumeration.Members, comma: true));
@@ -1121,12 +1146,12 @@ public sealed partial class SyntaxPrinter
             bool indent = newLine && i > 0 && !multiLine;
             if (indent) parts.Add(new(IndentationChange: 1));
             parts.Add(newLine ? new(NewLine: true) : T(" "u8));
-            parts.Add(new(CommentPosition: (context.GetFlags(nodes[i]) & EmitFlags.NoLeadingComments) == 0 ? context.GetCommentRange(nodes[i]).Pos : -1, ListComment: true));
+            if (!fastCode) parts.Add(new(CommentPosition: (context.GetFlags(nodes[i]) & EmitFlags.NoLeadingComments) == 0 ? context.GetCommentRange(nodes[i]).Pos : -1, ListComment: true));
             parts.Add(N(nodes[i]));
             if (indent) parts.Add(new(IndentationChange: -1));
         }
         if (nodes.HasTrailingComma) parts.Add(T(","u8));
-        parts.Add(new(CommentPosition: nodes.HasTrailingComma && nodes.End > 0 ? nodes.End : nodes[^1].End));
+        if (!fastCode) parts.Add(new(CommentPosition: nodes.HasTrailingComma && nodes.End > 0 ? nodes.End : nodes[^1].End));
         parts.Add(ListPosition(nodes, true));
         if (multiLine) parts.Add(new(IndentationChange: -1));
         parts.Add(multiLine || ClosingLines(parent, nodes[^1], nodes.End) > 0 ? new(NewLine: true) : T(" "u8));
@@ -1237,11 +1262,11 @@ public sealed partial class SyntaxPrinter
                 ? default
                 : S(N(mapped.ReadonlyToken), T(mapped.ReadonlyToken.Kind is K.PlusToken or K.MinusToken ? "readonly "u8 : " "u8)),
             T(Utf8Literals.OpenBracket),
-            new(PositionTarget: mapped.TypeParameter),
+            positions is null ? default : new(PositionTarget: mapped.TypeParameter),
             N(mapped.TypeParameter?.Name),
             T(Utf8Literals.In),
             N(mapped.TypeParameter?.Constraint),
-            new(PositionTarget: mapped.TypeParameter, EndPosition: true),
+            positions is null ? default : new(PositionTarget: mapped.TypeParameter, EndPosition: true),
             mapped.NameType is null ? default : S(T(Utf8Literals.As), N(mapped.NameType)),
             T(Utf8Literals.CloseBracket),
             mapped.QuestionToken is null
@@ -1279,7 +1304,8 @@ public sealed partial class SyntaxPrinter
         Push(Semicolon());
         PushInitializer(property.Initializer);
         PushAnnotation(property.Type);
-        Push(Modifiers(property), N(property.Name), N(property.PostfixToken));
+        Push(N(property.Name), N(property.PostfixToken));
+        PushModifiers(property);
     }
 
     private void Emit(MethodSignatureDeclarationNode method) =>

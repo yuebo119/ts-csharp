@@ -276,6 +276,10 @@ public sealed partial class CompilerProgram
 
         private void AddSupplementalReferences(SourceFileNode tree, Utf8String declarationPath)
         {
+            // Supplemental mapper outputs only exist for content-mapper configurations; the
+            // ordinary compiler path previously scanned every program file for every emitted file.
+            if (program.Configuration.ContentMappers.Length == 0)
+                return;
             bool force = emitOptions.Only == EmitOnly.BuilderSignature || emitOptions.Force && emitOptions.Only == EmitOnly.Declarations;
             List<FileReference>? references = null;
             foreach (var file in program.SourceFiles)

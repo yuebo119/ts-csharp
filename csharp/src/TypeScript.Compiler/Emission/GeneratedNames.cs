@@ -22,7 +22,7 @@ public sealed record AutoGenerateInfo(long Id, GeneratedIdentifierFlags Flags, U
 public sealed partial class EmitContext
 {
     private static long nextAutoGenerateId;
-    private readonly Dictionary<SyntaxNode, AutoGenerateInfo> generatedNames = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<SyntaxNode, AutoGenerateInfo> generatedNames = new(IdentityKeyComparer<SyntaxNode>.Instance);
     public AutoGenerateInfo? GetAutoGenerateInfo(SyntaxNode node) => generatedNames.GetValueOrDefault(node);
     public IdentifierNode NewTempVariable(AutoGenerateOptions options = default) => GeneratedIdentifier(GeneratedIdentifierFlags.Auto, default, null, options);
     public IdentifierNode NewLoopVariable(AutoGenerateOptions options = default) => GeneratedIdentifier(GeneratedIdentifierFlags.Loop, default, null, options);
@@ -104,8 +104,8 @@ public sealed class NameGenerator(EmitContext context, Func<Utf8String, bool, bo
     private Scope? scope, privateScope;
     private readonly HashSet<Utf8String> generated = [];
     private readonly Dictionary<long, Utf8String> generatedById = [];
-    private readonly Dictionary<SyntaxNode, Utf8String> generatedByNode = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<SyntaxNode, Utf8String> generatedPrivateByNode = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<SyntaxNode, Utf8String> generatedByNode = new(IdentityKeyComparer<SyntaxNode>.Instance);
+    private readonly Dictionary<SyntaxNode, Utf8String> generatedPrivateByNode = new(IdentityKeyComparer<SyntaxNode>.Instance);
 
     public void PushScope(bool reuseTempVariableScope = false)
     {

@@ -23,8 +23,11 @@ public sealed partial class SyntaxPrinter
         return (text, positions.Clone(node, cancellation));
     }
 
-    private static Part ListPosition(NodeList? list, bool end = false) => new(PositionTarget: list, EndPosition: end);
-    private static Part Token(SyntaxNode node) => S(new(PositionTarget: node), T(Syntax.TokenFacts.Text(node.Kind)), new(PositionTarget: node, EndPosition: true));
+    // Position targets feed only the language-service display printer (positions != null); ordinary
+    // emit previously allocated a Payload object and pushed/pop a work item for every list end and
+    // operator token just to record into a null table.
+    private Part ListPosition(NodeList? list, bool end = false) => positions is null ? default : new(PositionTarget: list, EndPosition: end);
+    private Part Token(SyntaxNode node) => positions is null ? T(Syntax.TokenFacts.Text(node.Kind)) : S(new(PositionTarget: node), T(Syntax.TokenFacts.Text(node.Kind)), new(PositionTarget: node, EndPosition: true));
 
     private sealed class PrintPositions
     {

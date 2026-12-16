@@ -14,7 +14,7 @@ public sealed partial class SyntaxPrinter
     private void InitializeNames()
     {
         helperNames.Clear();
-        importedHelpers = sourceFile is not null && (context.GetFlags(context.MostOriginal(sourceFile)) & EmitFlags.ExternalHelpers) != 0;
+        importedHelpers = mostOriginalSource is not null && (context.GetFlags(mostOriginalSource) & EmitFlags.ExternalHelpers) != 0;
         externalHelpers = sourceFile is not null ? context.GetExternalHelpersModuleName(sourceFile) : null;
         // Collecting every identifier in the file is only needed to keep a generated name from
         // colliding with a declared one, so the walk is deferred until a name is actually generated.
@@ -27,7 +27,7 @@ public sealed partial class SyntaxPrinter
             if (identifiers is not null)
                 return identifiers;
             identifiers = [];
-            foreach (var node in context.MostOriginal(sourceFile!).DescendantsAndSelf())
+            foreach (var node in (mostOriginalSource ?? sourceFile!).DescendantsAndSelf())
             {
                 cancellation.ThrowIfCancellationRequested();
                 if (node is IdentifierNode identifier)
@@ -41,6 +41,9 @@ public sealed partial class SyntaxPrinter
 
     private Utf8String HelperText(IdentifierNode node)
     {
+        // Most files request no helper and generate no names; skip both side-table probes for them.
+        if (!context.HasHelpers)
+            return NameText(node);
         if ((context.GetFlags(node) & EmitFlags.HelperName) == 0) return nameGenerator.GenerateName(node);
         if (externalHelpers is not null) return Utf8String.Concat(nameGenerator.GenerateName(externalHelpers), "."u8, node.Text);
         if (!importedHelpers) return nameGenerator.GenerateName(node);
@@ -54,7 +57,7 @@ public sealed partial class SyntaxPrinter
 
     private Utf8String NameText(SyntaxNode node)
     {
-        if (context.GetAutoGenerateInfo(node) is not null)
+        if (context.GeneratedNameCount != 0 && context.GetAutoGenerateInfo(node) is not null)
             return nameGenerator.GenerateName(node);
         return node switch
         {
@@ -75,57 +78,71 @@ public sealed partial class SyntaxPrinter
             GenerateNames(name);
     }
 
+    private readonly Stack<Stack<SyntaxNode>> generateNamesFree = new();
+
     private void GenerateNames(SyntaxNode node)
     {
-        var pendingNames = new Stack<SyntaxNode>();
-        pendingNames.Push(node);
-        while (pendingNames.TryPop(out var current))
+        // Reused scratch stack: GenerateNames runs once per statement/type-member list, and a
+        // fresh Stack per call grew through Array.Resize copies of the reference array.
+        var pendingNames = generateNamesFree.TryPop(out var pooled) ? pooled : new Stack<SyntaxNode>(32);
+        pendingNames.Clear();
+        try
         {
-            cancellation.ThrowIfCancellationRequested();
-            switch (current)
+            pendingNames.Push(node);
+            while (pendingNames.TryPop(out var current))
             {
-                case BlockNode n: AddList(n.Statements); break;
-                case CaseOrDefaultClauseNode n: AddList(n.Statements); break;
-                case LabeledStatementNode n: Add(n.Statement); break;
-                case WithStatementNode n: Add(n.Statement); break;
-                case DoStatementNode n: Add(n.Statement); break;
-                case WhileStatementNode n: Add(n.Statement); break;
-                case IfStatementNode n: Add(n.ElseStatement); Add(n.ThenStatement); break;
-                case ForStatementNode n: Add(n.Statement); Add(n.Initializer); break;
-                case ForInOrOfStatementNode n: Add(n.Statement); Add(n.Initializer); break;
-                case SwitchStatementNode n: Add(n.CaseBlock); break;
-                case CaseBlockNode n: AddList(n.Clauses); break;
-                case TryStatementNode n: Add(n.FinallyBlock); Add(n.CatchClause); Add(n.TryBlock); break;
-                case CatchClauseNode n: Add(n.Block); Add(n.VariableDeclaration); break;
-                case VariableStatementNode n: Add(n.DeclarationList); break;
-                case VariableDeclarationListNode n: AddList(n.Declarations); break;
-                case FunctionDeclarationNode n:
-                    GenerateName(n.Name);
-                    if ((context.GetFlags(n) & EmitFlags.ReuseTempVariableScope) != 0)
-                    {
-                        Add(n.Body);
-                        AddList(n.Parameters);
-                    }
-                    break;
-                case BindingPatternNode n: AddList(n.Elements); break;
-                case ImportDeclarationNode n: Add(n.ImportClause); break;
-                case ImportClauseNode n: GenerateName(n.Name); Add(n.NamedBindings); break;
-                case NamedImportsNode n: AddList(n.Elements); break;
-                case ImportSpecifierNode n: GenerateName(n.PropertyName ?? n.Name); break;
-                default: GenerateName(current.DeclarationName); break;
+                cancellation.ThrowIfCancellationRequested();
+                switch (current)
+                {
+                    case BlockNode n: AddList(n.Statements); break;
+                    case CaseOrDefaultClauseNode n: AddList(n.Statements); break;
+                    case LabeledStatementNode n: Add(n.Statement); break;
+                    case WithStatementNode n: Add(n.Statement); break;
+                    case DoStatementNode n: Add(n.Statement); break;
+                    case WhileStatementNode n: Add(n.Statement); break;
+                    case IfStatementNode n: Add(n.ElseStatement); Add(n.ThenStatement); break;
+                    case ForStatementNode n: Add(n.Statement); Add(n.Initializer); break;
+                    case ForInOrOfStatementNode n: Add(n.Statement); Add(n.Initializer); break;
+                    case SwitchStatementNode n: Add(n.CaseBlock); break;
+                    case CaseBlockNode n: AddList(n.Clauses); break;
+                    case TryStatementNode n: Add(n.FinallyBlock); Add(n.CatchClause); Add(n.TryBlock); break;
+                    case CatchClauseNode n: Add(n.Block); Add(n.VariableDeclaration); break;
+                    case VariableStatementNode n: Add(n.DeclarationList); break;
+                    case VariableDeclarationListNode n: AddList(n.Declarations); break;
+                    case FunctionDeclarationNode n:
+                        GenerateName(n.Name);
+                        if ((context.GetFlags(n) & EmitFlags.ReuseTempVariableScope) != 0)
+                        {
+                            Add(n.Body);
+                            AddList(n.Parameters);
+                        }
+                        break;
+                    case BindingPatternNode n: AddList(n.Elements); break;
+                    case ImportDeclarationNode n: Add(n.ImportClause); break;
+                    case ImportClauseNode n: GenerateName(n.Name); Add(n.NamedBindings); break;
+                    case NamedImportsNode n: AddList(n.Elements); break;
+                    case ImportSpecifierNode n: GenerateName(n.PropertyName ?? n.Name); break;
+                    default: GenerateName(current.DeclarationName); break;
+                }
+            }
+
+            void Add(SyntaxNode? child)
+            {
+                if (child is not null)
+                    pendingNames.Push(child);
+            }
+            void AddList(NodeList? children)
+            {
+                if (children is not null)
+                    for (int i = children.Count - 1; i >= 0; i--)
+                        pendingNames.Push(children[i]);
             }
         }
-
-        void Add(SyntaxNode? child)
+        finally
         {
-            if (child is not null)
-                pendingNames.Push(child);
-        }
-        void AddList(NodeList? children)
-        {
-            if (children is not null)
-                for (int i = children.Count - 1; i >= 0; i--)
-                    pendingNames.Push(children[i]);
+            pendingNames.Clear();
+            if (generateNamesFree.Count < 8)
+                generateNamesFree.Push(pendingNames);
         }
     }
 

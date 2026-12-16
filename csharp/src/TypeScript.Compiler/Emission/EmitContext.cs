@@ -30,8 +30,8 @@ public sealed partial class EmitContext
         };
     }
 
-    private readonly Dictionary<SyntaxNode, SyntaxNode> originals = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<SyntaxNode, NodeData> nodes = new(ReferenceEqualityComparer.Instance);
+    private readonly RefMap<SyntaxNode, SyntaxNode> originals = new();
+    private readonly RefMap<SyntaxNode, NodeData> nodes = new();
     private readonly List<EmitHelper> helpers = [];
     private readonly HashSet<EmitHelper> helperSet = new(ReferenceEqualityComparer.Instance);
     public NodeFactory Factory { get; }
@@ -52,15 +52,16 @@ public sealed partial class EmitContext
 
     internal NodeData Data(SyntaxNode node)
     {
-        if (!nodes.TryGetValue(node, out var data))
+        ref var data = ref nodes.GetValueRefOrAddDefault(node, out bool exists);
+        if (!exists)
         {
             Diagnostics.CompilationCapture.CountNodeData();
-            nodes.Add(node, data = new());
+            data = new();
         }
-        return data;
+        return data!;
     }
 
-    internal NodeData? TryData(SyntaxNode node) => nodes.GetValueOrDefault(node);
+    internal NodeData? TryData(SyntaxNode node) => nodes.TryGet(node);
 
     public void SetOriginal(SyntaxNode node, SyntaxNode original, bool overwrite = false)
     {
@@ -68,17 +69,17 @@ public sealed partial class EmitContext
         ArgumentNullException.ThrowIfNull(original);
         if (ReferenceEquals(node, original))
             throw new ArgumentException("A node cannot be its own original", nameof(original));
-        for (var ancestor = original; ancestor is not null; ancestor = originals.GetValueOrDefault(ancestor))
+        for (var ancestor = original; ancestor is not null; ancestor = originals.TryGet(ancestor))
             if (ancestor == node)
                 throw new ArgumentException("Cyclic original-node association", nameof(original));
-        if (originals.TryGetValue(node, out var existing))
+        if (originals.TryGet(node) is { } existing)
         {
             if (existing != original && !overwrite)
                 throw new InvalidOperationException("Original node already set");
         }
-        else if (nodes.TryGetValue(original, out var data))
-            nodes[node] = data.Clone();
-        originals[node] = original;
+        else if (nodes.TryGet(original) is { } data)
+            nodes.Set(node, data.Clone());
+        originals.Set(node, original);
     }
 
     // Transform-phase allocation attribution frames (diagnostics only).
@@ -97,12 +98,12 @@ public sealed partial class EmitContext
         return Math.Max(0, delta - children);
     }
 
-    public SyntaxNode? Original(SyntaxNode node) => originals.GetValueOrDefault(node);
+    public SyntaxNode? Original(SyntaxNode node) => originals.TryGet(node);
     public void UnsetOriginal(SyntaxNode node) => originals.Remove(node);
 
     public SyntaxNode MostOriginal(SyntaxNode node)
     {
-        while (originals.TryGetValue(node, out var original))
+        while (originals.TryGet(node) is { } original)
             node = original;
         return node;
     }
