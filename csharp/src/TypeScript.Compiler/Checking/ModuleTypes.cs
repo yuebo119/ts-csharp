@@ -39,8 +39,8 @@ internal sealed class ModuleTypes(TypeContext context, CheckerLinks links, Alias
             else
                 inherited.Add(member);
         }
-        declared.Sort(order.CompareSymbols);
-        inherited.Sort(order.CompareSymbols);
+        order.SortSymbols(declared);
+        order.SortSymbols(inherited);
         var type = context.NewObjectType(ObjectFlags.Anonymous | ObjectFlags.MembersResolved, result);
         type.Members = resolved.Members;
         type.Properties = [.. declared, .. inherited];

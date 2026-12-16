@@ -9,7 +9,7 @@ internal readonly record struct AssignmentMark(int LastPosition, bool Definite);
 internal sealed class AssignmentMarks(CheckerLinks links, CheckerSymbols symbols, ReferenceSymbols references, EntityNames names)
 {
     private readonly Dictionary<Symbol, AssignmentMark> marks = [];
-    private readonly Dictionary<SyntaxNode, List<SyntaxNode>> activeMarks = [];
+    private readonly Dictionary<SyntaxNode, List<SyntaxNode>> activeMarks = new(IdentityKeyComparer<SyntaxNode>.Instance);
 
     internal async ValueTask<bool> AssignedAsync(Symbol symbol, CancellationToken cancellation = default)
     {

@@ -136,7 +136,7 @@ internal sealed partial class Checker
         if (locals is null)
             return;
         var variableParents = new HashSet<SyntaxNode>();
-        var imports = new Dictionary<ImportClauseNode, List<SyntaxNode>>();
+        var imports = new Dictionary<ImportClauseNode, List<SyntaxNode>>(IdentityKeyComparer<ImportClauseNode>.Instance);
         foreach (var local in locals.Values)
         {
             var referenced = program.Symbols.ReferenceKinds(local);

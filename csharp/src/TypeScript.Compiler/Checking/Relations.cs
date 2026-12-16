@@ -19,8 +19,8 @@ internal sealed class Relation(RelationKind kind)
     internal RelationKind Kind { get; } = kind;
     internal int Count => results.Count;
 
-    internal RelationComparisonResult Get(RelationKey key) => results.Get(key);
-    internal void Set(RelationKey key, RelationComparisonResult result) => results.Set(key, result);
+    internal RelationComparisonResult Get(in RelationKey key) => results.Get(in key);
+    internal void Set(in RelationKey key, RelationComparisonResult result) => results.Set(in key, result);
     internal void Clear() => results.Clear();
 }
 
@@ -120,12 +120,15 @@ internal sealed class RelationSession(
         context.RequireOwned(target);
         if (Overflow)
             return Ternary.False;
-        var (key, constrained) = await keys.CreateAsync(
-            source,
-            target,
-            intersection,
-            relation.Kind == RelationKind.Identity,
-            cancellation: cancellation).ConfigureAwait(false);
+        RelationKey key;
+        bool constrained = false;
+        if (!keys.TryCreateSimple(source, target, intersection, relation.Kind == RelationKind.Identity, out key))
+            (key, constrained) = await keys.CreateAsync(
+                source,
+                target,
+                intersection,
+                relation.Kind == RelationKind.Identity,
+                cancellation: cancellation).ConfigureAwait(false);
         var cached = relation.Get(key);
         if (cached != 0
             && !(reportErrors && (cached & RelationComparisonResult.Failed) != 0 && (cached & RelationComparisonResult.Overflow) == 0))
@@ -252,11 +255,13 @@ internal sealed class RelationSession(
         cancellation.ThrowIfCancellationRequested();
         if (Overflow)
         {
-            var (key, _) = await keys.CreateAsync(
-                source,
-                target,
-                identity: relation.Kind == RelationKind.Identity,
-                cancellation: cancellation).ConfigureAwait(false);
+            RelationKey key;
+            if (!keys.TryCreateSimple(source, target, 0, relation.Kind == RelationKind.Identity, out key))
+                (key, _) = await keys.CreateAsync(
+                    source,
+                    target,
+                    identity: relation.Kind == RelationKind.Identity,
+                    cancellation: cancellation).ConfigureAwait(false);
             Record(key, RelationComparisonResult.Failed | RelationComparisonResult.ComplexityOverflow);
             await reportOverflow(source, target, cancellation).ConfigureAwait(false);
         }
@@ -266,7 +271,7 @@ internal sealed class RelationSession(
         targetStack.Clear();
     }
 
-    private void Record(RelationKey key, RelationComparisonResult result) => relation.Set(key, result);
+    private void Record(in RelationKey key, RelationComparisonResult result) => relation.Set(in key, result);
 
     internal void Abort()
     {

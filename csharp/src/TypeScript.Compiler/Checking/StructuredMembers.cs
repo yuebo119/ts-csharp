@@ -354,10 +354,17 @@ internal sealed class StructuredMembers(TypeContext context, CheckerSymbols symb
     // resolution can re-enter member lookup while one pair is live (the NamedAsync test resolves
     // aliases), so pairs rent from a LIFO stack instead of living as one shared scratch pair; a
     // nested call rents a different pair and returns it first. Clear on rent, not on return, so an
-    // abandoned (exception-unwound) pair self-heals.
-    private Stack<(List<Symbol> Declared, List<Symbol> Inherited)>? availableLists;
+    // abandoned (exception-unwound) pair self-heals. The pool holds one reference per pair: a
+    // value-tuple stack entry copied two references through the write barrier on every rent/pop.
+    private sealed class MemberLists
+    {
+        internal List<Symbol> Declared = null!;
+        internal List<Symbol> Inherited = null!;
+    }
 
-    private (List<Symbol> Declared, List<Symbol> Inherited) RentLists(int capacity)
+    private Stack<MemberLists>? availableLists;
+
+    private MemberLists RentLists(int capacity)
     {
         if (availableLists is { Count: > 0 } pool && pool.TryPop(out var pair))
         {
@@ -365,10 +372,14 @@ internal sealed class StructuredMembers(TypeContext context, CheckerSymbols symb
             pair.Inherited.Clear();
             return pair;
         }
-        return (new List<Symbol>(capacity), new List<Symbol>(capacity));
+        return new()
+        {
+            Declared = new List<Symbol>(capacity),
+            Inherited = new List<Symbol>(capacity)
+        };
     }
 
-    private void ReturnLists((List<Symbol> Declared, List<Symbol> Inherited) pair)
+    private void ReturnLists(MemberLists pair)
     {
         (availableLists ??= []).Push(pair);
     }
@@ -382,10 +393,28 @@ internal sealed class StructuredMembers(TypeContext context, CheckerSymbols symb
         // ResolveAsync restores this provisional state if resolution fails.
         type.Members = members;
         type.ObjectFlags |= O.MembersResolved;
-        var (declared, inherited) = RentLists(members?.Count ?? 0);
+        var lists = RentLists(members?.Count ?? 0);
+        var declared = lists.Declared;
+        var inherited = lists.Inherited;
         try
         {
-            if (members is not null)
+            // Enumerating through IReadOnlyDictionary boxes the small-table iterator into a ReadSmall
+            // state machine (and copies a 24-byte KeyValuePair per MoveNext); the concrete SymbolTable's
+            // pattern-based struct enumerator avoids both.
+            if (members is SymbolTable table)
+            {
+                foreach (var (name, symbol) in table)
+                {
+                    if (!await NamedAsync(name, symbol, cancellation).ConfigureAwait(false))
+                        continue;
+                    if (type.Symbol is { } owner && (owner.Flags & (S.Class | S.Interface)) != 0 && symbol.ValueDeclaration is { } value
+                        && DeclaredIn(owner, value))
+                        declared.Add(symbol);
+                    else
+                        inherited.Add(symbol);
+                }
+            }
+            else if (members is not null)
                 foreach (var (name, symbol) in members)
                 {
                     if (!await NamedAsync(name, symbol, cancellation).ConfigureAwait(false))
@@ -399,8 +428,8 @@ internal sealed class StructuredMembers(TypeContext context, CheckerSymbols symb
             // TypeOrder implements IComparer<Symbol>: sorting through the interface avoids the delegate
             // (and the Comparer wrapper the delegate overload builds) that List.Sort(method group) would
             // allocate on every member table.
-            declared.Sort(order);
-            inherited.Sort(order);
+            order.SortSymbols(declared);
+            order.SortSymbols(inherited);
             cancellation.ThrowIfCancellationRequested();
             var properties = new Symbol[declared.Count + inherited.Count];
             declared.CopyTo(properties, 0);
@@ -412,7 +441,7 @@ internal sealed class StructuredMembers(TypeContext context, CheckerSymbols symb
         }
         finally
         {
-            ReturnLists((declared, inherited));
+            ReturnLists(lists);
         }
     }
 
@@ -439,6 +468,13 @@ internal sealed class StructuredMembers(TypeContext context, CheckerSymbols symb
         if (table is null)
             return null;
         var result = new SymbolTable(table.Count);
+        if (table is SymbolTable small)
+        {
+            foreach (var (name, symbol) in small)
+                if (await NamedAsync(name, symbol, cancellation).ConfigureAwait(false))
+                    result[name] = (await instantiation.SymbolAsync(symbol, mapper, cancellation).ConfigureAwait(false))!;
+            return result;
+        }
         foreach (var (name, symbol) in table)
             if (await NamedAsync(name, symbol, cancellation).ConfigureAwait(false))
                 result[name] = (await instantiation.SymbolAsync(symbol, mapper, cancellation).ConfigureAwait(false))!;

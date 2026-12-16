@@ -169,7 +169,7 @@ internal sealed class ObjectSpreads(TypeContext context, CheckerLinks links, Typ
             Array.Resize(ref named, filled);
         // TypeOrder is a total order (unique symbol ids break every tie), so the in-place sort
         // matches the previously used stable Order() while skipping its iterator machinery.
-        Array.Sort(named, algebra.Order);
+        algebra.Order.SortSymbols(named);
         result.Properties = named;
         result.CallSignatures = result.ConstructSignatures = [];
         result.IndexInfos = indexes;

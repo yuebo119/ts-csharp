@@ -149,7 +149,7 @@ internal sealed class AliasResolver(CheckerSymbols symbols, CheckerLinks links, 
             {
                 if (target == symbol || seen?.Contains(target) == true)
                     break;
-                seen ??= new(ReferenceEqualityComparer.Instance) { symbol };
+                seen ??= new(IdentityKeyComparer<Symbol>.Instance) { symbol };
                 seen.Add(target);
             }
             flags |= target.Flags;

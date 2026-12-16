@@ -28,7 +28,7 @@ internal sealed class ArrayLiterals(TypeContext context, TypeAlgebra algebra, Ex
     internal async ValueTask<Type> CheckAsync(ArrayLiteralExpressionNode node, CheckMode mode = 0, CancellationToken cancellation = default)
     {
         // CachedAsync's non-delegate frame (see ObjectLiterals): no closure per array literal.
-        await using var frame = await contexts.EnterCachedAsync(node, cancellation).ConfigureAwait(false);
+        using var frame = await contexts.EnterCachedAsync(node, cancellation).ConfigureAwait(false);
         return await CreateArrayLiteralAsync(node, mode, cancellation).ConfigureAwait(false);
     }
 

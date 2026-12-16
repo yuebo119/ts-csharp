@@ -116,7 +116,7 @@ internal sealed class TypeParameterScopes(TypeContext context, CheckerLinks link
         if (data.DeclaredType is { } cached)
             return (InterfaceType)cached;
         bool ownsConstruction = constructingClasses is null;
-        constructingClasses ??= new(ReferenceEqualityComparer.Instance);
+        constructingClasses ??= new(IdentityKeyComparer<Symbol>.Instance);
         var kind = (symbol.Flags & S.Class) != 0 ? ObjectFlags.Class : ObjectFlags.Interface;
         var result = (InterfaceType)context.NewObjectType(kind, symbol);
         data.DeclaredType = result;
@@ -164,25 +164,30 @@ internal sealed class TypeParameterScopes(TypeContext context, CheckerLinks link
 
     private async ValueTask<bool> ThislessAsync(Symbol symbol, CancellationToken cancellation)
     {
-        foreach (var declaration in symbol.Declarations.OfType<InterfaceDeclarationNode>())
+        foreach (var declaration in symbol.Declarations)
         {
+            if (declaration is not InterfaceDeclarationNode iface) continue;
             cancellation.ThrowIfCancellationRequested();
-            if (((symbols.Binding(declaration)?.Get(declaration)?.Flags ?? declaration.Flags) & NodeFlags.ContainsThis) != 0)
+            if (((symbols.Binding(iface)?.Get(iface)?.Flags ?? iface.Flags) & NodeFlags.ContainsThis) != 0)
                 return false;
-            foreach (var heritage in declaration.HeritageClauses?.OfType<HeritageClauseNode>() ?? [])
-                if (heritage.Token == K.ExtendsKeyword && heritage.Types is { } elements)
-                    foreach (var element in elements)
+            if (iface.HeritageClauses is not { } clauses) continue;
+            for (int clauseIndex = 0; clauseIndex < clauses.Count; clauseIndex++)
+            {
+                if (clauses[clauseIndex] is not HeritageClauseNode heritage
+                    || heritage.Token != K.ExtendsKeyword || heritage.Types is not { } elements) continue;
+                foreach (var element in elements)
+                {
+                    var name = element is TypeReferenceNode reference ? reference.TypeName
+                        : ((ExpressionWithTypeArgumentsNode)element).Expression;
+                    if (name is IdentifierNode or QualifiedNameNode || IsEntityExpression(name))
                     {
-                        var name = element is TypeReferenceNode reference ? reference.TypeName
-                            : ((ExpressionWithTypeArgumentsNode)element).Expression;
-                        if (name is IdentifierNode or QualifiedNameNode || IsEntityExpression(name))
-                        {
-                            var parent = await host.ResolveTypeNameAsync(name!, cancellation).ConfigureAwait(false);
-                            if (parent is null || (parent.Flags & S.Interface) == 0
-                                || (await ClassOrInterfaceAsync(parent, cancellation).ConfigureAwait(false)).ThisType is not null)
-                                return false;
-                        }
+                        var parent = await host.ResolveTypeNameAsync(name!, cancellation).ConfigureAwait(false);
+                        if (parent is null || (parent.Flags & S.Interface) == 0
+                            || (await ClassOrInterfaceAsync(parent, cancellation).ConfigureAwait(false)).ThisType is not null)
+                            return false;
                     }
+                }
+            }
         }
         return true;
     }

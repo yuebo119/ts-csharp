@@ -27,7 +27,7 @@ internal sealed partial class Checker : ITypePropertyHost, ITypeViewHost, ICompo
         var result = new List<Symbol>();
         foreach (var (name, symbol) in members)
             if (await Members.NamedAsync(name, symbol, cancellation)) result.Add(symbol);
-        result.Sort(Algebra.Order.CompareSymbols);
+        Algebra.Order.SortSymbols(result);
         return result;
     }
 

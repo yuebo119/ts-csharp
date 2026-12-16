@@ -9,18 +9,18 @@ namespace TypeScript.Compiler.Checking;
 // TryGet/Has do not allocate links or force assignment of a global node ID.
 internal sealed class LinkStore<TKey, TValue> where TKey : class where TValue : class, new()
 {
-    private readonly Dictionary<TKey, TValue> values = new(ReferenceEqualityComparer.Instance);
+    private readonly RefMap<TKey, TValue> values = new();
     internal int Count => values.Count;
 
-    internal TValue? TryGet(TKey key) => values.GetValueOrDefault(key);
+    internal TValue? TryGet(TKey key) => values.TryGet(key);
 
-    internal bool Has(TKey key) => values.ContainsKey(key);
+    internal bool Has(TKey key) => values.TryGet(key) is not null;
 
     internal bool Remove(TKey key) => values.Remove(key);
 
     internal TValue Get(TKey key)
     {
-        ref var value = ref CollectionsMarshal.GetValueRefOrAddDefault(values, key, out _);
+        ref var value = ref values.GetValueRefOrAddDefault(key, out _);
         if (value is null)
         {
             Diagnostics.CompilationCapture.CountLinkCreate();

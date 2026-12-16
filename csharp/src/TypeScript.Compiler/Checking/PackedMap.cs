@@ -23,7 +23,7 @@ internal sealed class PackedMap
 
     internal int Count => count;
 
-    internal RelationComparisonResult Get(RelationKey key)
+    internal RelationComparisonResult Get(in RelationKey key)
     {
         int hash = key.GetHashCode();
         int mask = slots.Length - 1;
@@ -33,13 +33,13 @@ internal sealed class PackedMap
             ref var slot = ref slots[index];
             if (!slot.Used)
                 return 0;
-            if (slot.Hash == hash && slot.Key.Equals(key))
+            if (slot.Hash == hash && slot.Key.EqualsRef(in key))
                 return slot.Value;
             index = (index + 1) & mask;
         }
     }
 
-    internal void Set(RelationKey key, RelationComparisonResult value)
+    internal void Set(in RelationKey key, RelationComparisonResult value)
     {
         if ((count + 1) * 10 >= slots.Length * 7)
         {
@@ -62,7 +62,7 @@ internal sealed class PackedMap
                 count++;
                 return;
             }
-            if (slot.Hash == hash && slot.Key.Equals(key))
+            if (slot.Hash == hash && slot.Key.EqualsRef(in key))
             {
                 slot.Value = value;
                 return;
@@ -79,14 +79,14 @@ internal sealed class PackedMap
         count = 0;
     }
 
-    private void Insert(RelationKey key, RelationComparisonResult value)
+    private void Insert(in RelationKey key, RelationComparisonResult value)
     {
         int hash = key.GetHashCode();
         int mask = slots.Length - 1;
         int index = hash & mask;
         while (slots[index].Used)
         {
-            if (slots[index].Hash == hash && slots[index].Key.Equals(key))
+            if (slots[index].Hash == hash && slots[index].Key.EqualsRef(in key))
             {
                 slots[index].Value = value;
                 return;

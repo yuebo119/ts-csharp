@@ -57,10 +57,14 @@ internal sealed class BaseTypes(TypeContext context, TypeAlgebra algebra, TypeCo
                 if ((symbol.Flags & SymbolFlags.Interface) != 0)
                 {
                     var result = (type.ResolvedBaseTypes ?? []).ToList();
-                    foreach (var declaration in symbol.Declarations.OfType<InterfaceDeclarationNode>())
-                        foreach (var heritage in declaration.HeritageClauses?.OfType<HeritageClauseNode>()
-                            .Where(h => h.Token == SyntaxKind.ExtendsKeyword).Take(1) ?? [])
-                            if (heritage.Token == SyntaxKind.ExtendsKeyword && heritage.Types is { } bases)
+                    foreach (var declaration in symbol.Declarations)
+                    {
+                        if (declaration is not InterfaceDeclarationNode iface || iface.HeritageClauses is not { } clauses) continue;
+                        for (int clauseIndex = 0; clauseIndex < clauses.Count; clauseIndex++)
+                        {
+                            if (clauses[clauseIndex] is not HeritageClauseNode heritage || heritage.Token != SyntaxKind.ExtendsKeyword)
+                                continue;
+                            if (heritage.Types is { } bases)
                                 foreach (var node in bases)
                                 {
                                     var baseType = await host.ReducedAsync(
@@ -72,13 +76,16 @@ internal sealed class BaseTypes(TypeContext context, TypeAlgebra algebra, TypeCo
                                     if (!await ValidAsync(baseType, cancellation).ConfigureAwait(false))
                                         host.InvalidInterfaceBase(node);
                                     else if (type == baseType || await HasBaseAsync(baseType, type, cancellation).ConfigureAwait(false))
-                                        await host.CircularBaseAsync(declaration, type, cancellation).ConfigureAwait(false);
+                                        await host.CircularBaseAsync(iface, type, cancellation).ConfigureAwait(false);
                                     else
                                     {
                                         result.Add(baseType);
                                         type.ResolvedBaseTypes = result.AsReadOnly();
                                     }
                                 }
+                            break;
+                        }
+                    }
                 }
             }
             else
@@ -86,9 +93,9 @@ internal sealed class BaseTypes(TypeContext context, TypeAlgebra algebra, TypeCo
             bool resolved = resolutions.Pop();
             active = false;
             if (!resolved && type.Symbol is { } circular)
-                foreach (var declaration in circular.Declarations.Where(
-                    d => d.Kind is SyntaxKind.ClassDeclaration or SyntaxKind.InterfaceDeclaration))
-                    await host.CircularBaseAsync(declaration, type, cancellation).ConfigureAwait(false);
+                foreach (var declaration in circular.Declarations)
+                    if (declaration.Kind is SyntaxKind.ClassDeclaration or SyntaxKind.InterfaceDeclaration)
+                        await host.CircularBaseAsync(declaration, type, cancellation).ConfigureAwait(false);
             cancellation.ThrowIfCancellationRequested();
             type.ObjectFlags &= ~ObjectFlags.MembersResolved;
             type.BaseTypesResolved = true;

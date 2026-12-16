@@ -46,9 +46,10 @@ internal readonly struct RelationKey : IEquatable<RelationKey>
         }
     }
 
-    public bool Equals(RelationKey other) => hash == other.hash && Intersection == other.Intersection
+    internal bool EqualsRef(in RelationKey other) => hash == other.hash && Intersection == other.Intersection
         && source == other.source && target == other.target && parts.AsSpan().SequenceEqual(other.parts);
-    public override bool Equals(object? obj) => obj is RelationKey other && Equals(other);
+    public bool Equals(RelationKey other) => EqualsRef(in other);
+    public override bool Equals(object? obj) => obj is RelationKey other && EqualsRef(in other);
     public override int GetHashCode() => hash;
 }
 
@@ -78,15 +79,36 @@ internal sealed class RelationKeys(TypeContext context, TypeReferences reference
         context.RequireOwned(target);
         if (identity && source.Id > target.Id)
             (source, target) = (target, source);
-        // The plain two-type key is the common case, and a non-reference can never be generic, so the
-        // two probing calls are skipped outright instead of being awaited to return false.
-        if (source is not TypeReference && target is not TypeReference)
+        // The plain two-type key is the common case, and a reference without the Reference flag
+        // can never be generic, so the two probing calls are skipped outright.
+        if (!GenericCandidate(source) && !GenericCandidate(target))
             return (new(source, target, intersection), false);
         if (!await GenericAsync(source, cancellation).ConfigureAwait(false)
             || !await GenericAsync(target, cancellation).ConfigureAwait(false))
             return (new(source, target, intersection), false);
         return await CreateGenericAsync((TypeReference)source, (TypeReference)target, intersection, ignoreConstraints,
             cancellation).ConfigureAwait(false);
+    }
+
+    // Synchronous fast path for the overwhelmingly common non-generic key. Callers construct the
+    // key straight into a stack slot, avoiding the 32-byte RelationKey + 40-byte tuple copies that
+    // the generic async entry point performs on every relation lookup.
+    private static bool GenericCandidate(Type type) => type is TypeReference { Node: null } candidate
+        && (candidate.ObjectFlags & ObjectFlags.Reference) != 0;
+
+    internal bool TryCreateSimple(Type source, Type target, IntersectionState intersection, bool identity, out RelationKey key)
+    {
+        context.RequireOwned(source);
+        context.RequireOwned(target);
+        if (identity && source.Id > target.Id)
+            (source, target) = (target, source);
+        if (GenericCandidate(source) || GenericCandidate(target))
+        {
+            key = default;
+            return false;
+        }
+        key = new RelationKey(source, target, intersection);
+        return true;
     }
 
     // Keep the recursive writer's closure and collections off the ordinary two-type path.
@@ -135,20 +157,27 @@ internal sealed class RelationKeys(TypeContext context, TypeReferences reference
     {
         if (type is not TypeReference { Node: null } reference || (type.ObjectFlags & ObjectFlags.Reference) == 0)
             return false;
-        var pending = new Stack<Type>();
         var arguments = await references.TypeArgumentsAsync(reference, cancellation).ConfigureAwait(false);
+        Stack<Type>? pending = null;
         for (int i = arguments.Count - 1; i >= 0; i--)
-            pending.Push(arguments[i]);
-        while (pending.TryPop(out var current))
+        {
+            var argument = arguments[i];
+            if (argument is TypeParameter)
+                return true;
+            if (argument is TypeReference { Node: null } nested && (nested.ObjectFlags & ObjectFlags.Reference) != 0)
+                (pending ??= []).Push(nested);
+        }
+        while (pending is not null && pending.TryPop(out var current))
         {
             cancellation.ThrowIfCancellationRequested();
-            if (current is TypeParameter)
-                return true;
-            if (current is TypeReference { Node: null } nested && (current.ObjectFlags & ObjectFlags.Reference) != 0)
+            var next = await references.TypeArgumentsAsync((TypeReference)current, cancellation).ConfigureAwait(false);
+            for (int i = next.Count - 1; i >= 0; i--)
             {
-                var next = await references.TypeArgumentsAsync(nested, cancellation).ConfigureAwait(false);
-                for (int i = next.Count - 1; i >= 0; i--)
-                    pending.Push(next[i]);
+                var argument = next[i];
+                if (argument is TypeParameter)
+                    return true;
+                if (argument is TypeReference { Node: null } nested && (nested.ObjectFlags & ObjectFlags.Reference) != 0)
+                    pending.Push(nested);
             }
         }
         return false;

@@ -799,8 +799,8 @@ public sealed partial class Binder
 
     internal static int ModuleState(ModuleDeclarationNode node)
     {
-        var states = new Dictionary<SyntaxNode, int>(ReferenceEqualityComparer.Instance);
-        var dependencies = new Dictionary<SyntaxNode, SyntaxNode[]>(ReferenceEqualityComparer.Instance);
+        var states = new Dictionary<SyntaxNode, int>(IdentityKeyComparer<SyntaxNode>.Instance);
+        var dependencies = new Dictionary<SyntaxNode, SyntaxNode[]>(IdentityKeyComparer<SyntaxNode>.Instance);
         var stack = new Stack<(SyntaxNode Node, bool Exit)>();
         stack.Push((node, false));
         while (stack.TryPop(out var item))

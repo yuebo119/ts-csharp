@@ -42,7 +42,7 @@ internal sealed class ObjectLiterals(TypeContext context, CheckerLinks links, Ch
     ObjectSpreads spreads, Dictionary<Type, SyntaxNode> patterns, IObjectLiteralHost host)
 {
     private readonly Dictionary<Type, Type> regular = [];
-    private readonly Dictionary<SyntaxNode, Utf8String?> effectiveNames = [];
+    private readonly Dictionary<SyntaxNode, Utf8String?> effectiveNames = new(IdentityKeyComparer<SyntaxNode>.Instance);
     // Scratch for GrammarAsync's duplicate detection, rented LIFO: nested literal checks (computed-name
     // expressions re-enter the checker) each rent their own dictionary, and a throw simply skips the
     // return, so the pool self-heals by allocating a fresh one on the next call.
@@ -78,7 +78,7 @@ internal sealed class ObjectLiterals(TypeContext context, CheckerLinks links, Ch
         await GrammarAsync(node, destructuring, cancellation).ConfigureAwait(false);
         // The frame is CachedAsync's non-delegate form: this method's own continuation plays the
         // action role, so no closure display class or delegate is created per literal.
-        await using var frame = await contexts.EnterCachedAsync(node, cancellation).ConfigureAwait(false);
+        using var frame = await contexts.EnterCachedAsync(node, cancellation).ConfigureAwait(false);
         return await CreateLiteralAsync(node, symbol, destructuring, mode, cancellation).ConfigureAwait(false);
     }
 

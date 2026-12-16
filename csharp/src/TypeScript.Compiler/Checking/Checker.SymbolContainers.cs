@@ -146,7 +146,7 @@ internal sealed partial class Checker
                 if (variables.Count != 0)
                     break;
             }
-            variables.Sort(Algebra.Order.CompareSymbols);
+            Algebra.Order.SortSymbols(variables);
         }
         variables.AddRange(additional);
         variables.Add(container);

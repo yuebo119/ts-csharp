@@ -15,6 +15,7 @@ public sealed class Symbol
     private readonly long id;
 
     public long Id => id;
+    public override int GetHashCode() => (int)(uint)id;
 
     public SymbolFlags Flags { get; internal set; }
     public CheckFlags CheckFlags { get; internal set; }

@@ -201,7 +201,7 @@ internal sealed class MappedMembers(TypeContext context, TypeAlgebra algebra, Ty
             cancellation.ThrowIfCancellationRequested();
             type.Members = members.AsReadOnly();
             var properties = members.Where(p => Named(p.Key)).Select(p => p.Value).ToArray();
-            Array.Sort(properties, order.CompareSymbols);
+            order.SortSymbols(properties);
             type.Properties = properties;
             type.IndexInfos = indexes.ToArray();
 

@@ -27,6 +27,29 @@ public abstract class SyntaxNode(SyntaxKind kind)
     public int Pos { get; set; } = -1;
     public int End { get; set; } = -1;
     public SyntaxNode? Parent { get; internal set; }
+    [ThreadStatic] private static int identityBlock;
+    [ThreadStatic] private static int identityOffset;
+    private static int nextIdentityBlock;
+    private int identityHash = NextIdentity();
+    internal int CachedIdentityHash() => identityHash;
+
+    // Default-comparer dictionaries over AST nodes (checker caches, binder maps) previously
+    // called RuntimeHelpers.GetHashCode per probe; the identity value is already available.
+    public override int GetHashCode() => identityHash;
+    private static int NextIdentity()
+    {
+        // Thread-local sequential blocks: one shared Interlocked per node contends across the
+        // parallel parse and emit threads, while the identity hash only needs distinct values.
+        int offset = identityOffset;
+        if (offset == 0 || offset == 0xFFFF)
+        {
+            identityBlock = Interlocked.Add(ref nextIdentityBlock, 1 << 16);
+            offset = 1;
+        }
+        else offset++;
+        identityOffset = offset;
+        return identityBlock + offset;
+    }
     internal virtual SyntaxNode? DeclarationName => null;
     internal virtual NodeList? ModifierList => null;
     internal virtual bool HasFunctionSignature => false;
@@ -82,6 +105,8 @@ public abstract class SyntaxNode(SyntaxKind kind)
     {
         var clone = (SyntaxNode)MemberwiseClone();
         clone.ClearBindingState();
+        // Clones are distinct identities; keep hashes spread across clones instead of copying.
+        clone.identityHash = NextIdentity();
         return clone;
     }
 

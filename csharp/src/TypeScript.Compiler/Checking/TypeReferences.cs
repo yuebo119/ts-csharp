@@ -432,20 +432,25 @@ internal sealed class TypeReferences(TypeContext context, CheckerLinks links, Ch
     {
         int result = 0;
         for (int i = 0; i < parameters.Count; i++)
-            if (parameters[i].Symbol?.Declarations.OfType<TypeParameterDeclarationNode>().Any(d => d.DefaultType is not null) != true)
+            if (parameters[i].Symbol?.Declarations.FirstOfType<TypeParameterDeclarationNode>(
+                    static declaration => declaration.DefaultType is not null) is null)
                 result = i + 1;
         return result;
     }
 
     private static bool IsJs(SyntaxNode? node) => node is not null && (node.Flags & NodeFlags.JavaScriptFile) != 0;
 
-    private static bool LocalAlias(Symbol symbol) => symbol.Declarations.OfType<TypeAliasDeclarationNode>().Any(declaration =>
+    private static bool LocalAlias(Symbol symbol)
+    {
+        foreach (var declaration in symbol.Declarations)
         {
-            for (var parent = declaration.Parent; parent is not null; parent = parent.Parent)
+            if (declaration is not TypeAliasDeclarationNode aliasDeclaration) continue;
+            for (var parent = aliasDeclaration.Parent; parent is not null; parent = parent.Parent)
                 if (SemanticSyntax.FunctionDeclarationLike(parent))
                     return true;
-            return false;
-        });
+        }
+        return false;
+    }
 
     internal static NodeList? Arguments(SyntaxNode node) => node switch
     {

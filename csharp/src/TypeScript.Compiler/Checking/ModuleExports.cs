@@ -30,7 +30,7 @@ internal sealed class ModuleExports(CheckerLinks links, AliasResolver aliases, A
         var data = links.Modules.Get(module);
         if (data.ResolvedExports is { } cached)
             return cached;
-        var visited = new HashSet<Symbol>(ReferenceEqualityComparer.Instance);
+        var visited = new HashSet<Symbol>(IdentityKeyComparer<Symbol>.Instance);
         var nonTypeOnlyNames = new HashSet<Utf8String>();
         var typeOnly = new Dictionary<Utf8String, SyntaxNode>(Utf8StringComparer.Ordinal);
         Symbol? original = null;

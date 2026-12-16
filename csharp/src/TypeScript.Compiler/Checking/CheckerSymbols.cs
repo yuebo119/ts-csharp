@@ -52,8 +52,8 @@ internal sealed class CheckerSymbols
     private readonly ICheckerSymbolHost host;
     private readonly CheckerLinks links;
     private readonly Dictionary<long, BoundSourceFile> bindingsById = [];
-    private readonly Dictionary<SourceFileNode, BoundSourceFile> sourceBindings = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<Symbol, S> references = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<SourceFileNode, BoundSourceFile> sourceBindings = new(IdentityKeyComparer<SourceFileNode>.Instance);
+    private readonly Dictionary<Symbol, S> references = new(IdentityKeyComparer<Symbol>.Instance);
     private readonly SymbolTable globals;
     private readonly List<PatternModule> patterns = [];
     private readonly Dictionary<Utf8String, Symbol> patternAugmentations = new();

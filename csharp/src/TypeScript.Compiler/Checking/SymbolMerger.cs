@@ -12,7 +12,7 @@ namespace TypeScript.Compiler.Checking;
 internal sealed class SymbolMerger(Symbol unknownSymbol, Symbol globalThisSymbol,
     Func<Symbol, Symbol> resolveSymbol, Action<Symbol, Symbol, bool> reportConflict)
 {
-    private readonly Dictionary<Symbol, Symbol> merged = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<Symbol, Symbol> merged = new(IdentityKeyComparer<Symbol>.Instance);
     private MergeJournal? journal;
 
     internal Symbol? GetMergedSymbol(Symbol? symbol) => symbol is null ? null : merged.GetValueOrDefault(symbol, symbol);
@@ -160,9 +160,9 @@ internal sealed class SymbolMerger(Symbol unknownSymbol, Symbol globalThisSymbol
     {
         private readonly record struct Snapshot(S Flags, Symbol? Parent, SyntaxNode? Value, SymbolDeclarations Declarations);
 
-        private readonly Dictionary<Symbol, Snapshot> symbols = new(ReferenceEqualityComparer.Instance);
+        private readonly Dictionary<Symbol, Snapshot> symbols = new(IdentityKeyComparer<Symbol>.Instance);
         private readonly Dictionary<SymbolTable, KeyValuePair<Utf8String, Symbol>[]> tables = new(ReferenceEqualityComparer.Instance);
-        private readonly Dictionary<Symbol, Symbol?> mappings = new(ReferenceEqualityComparer.Instance);
+        private readonly Dictionary<Symbol, Symbol?> mappings = new(IdentityKeyComparer<Symbol>.Instance);
 
         internal void Capture(Symbol symbol)
         {

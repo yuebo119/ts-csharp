@@ -45,17 +45,49 @@ internal sealed class ExpressionContexts(TypeContext context, TypeAlgebra algebr
     TypeProperties properties, SymbolTypes values, TupleTypes tuples, BindingPatterns bindingPatterns,
     Dictionary<Type, SyntaxNode> patterns, IExpressionContextHost host)
 {
-    private readonly List<(SyntaxNode Node, Type? Type, bool Cache)> contexts = [];
+    // A hand-rolled array stack instead of List<(SyntaxNode, Type?, bool)>: every push/pop and
+    // every linear scan of the active context chain copies 24-byte tuples through the write
+    // barrier, and this chain is scanned for every contextual type query.
+    private struct ContextEntry
+    {
+        internal SyntaxNode Node;
+        internal Type? Type;
+        internal bool Cache;
+    }
+
+    private ContextEntry[] contexts = new ContextEntry[16];
+    private int contextCount;
     private readonly List<(SyntaxNode Node, InferenceContext? Context)> inferences = [];
-    private readonly Dictionary<SyntaxNode, Type> contextFree = [];
-    internal int ContextDepth => contexts.Count;
+    private readonly Dictionary<SyntaxNode, Type> contextFree = new(IdentityKeyComparer<SyntaxNode>.Instance);
+    internal int ContextDepth => contextCount;
     internal int InferenceDepth => inferences.Count;
+
+    private void PushContext(SyntaxNode node, Type? type, bool cache)
+    {
+        if (contextCount == contexts.Length)
+            Array.Resize(ref contexts, contexts.Length * 2);
+        ref var entry = ref contexts[contextCount++];
+        entry.Node = node;
+        entry.Type = type;
+        entry.Cache = cache;
+    }
+
+    private void PopContext()
+    {
+        ref var entry = ref contexts[--contextCount];
+        entry.Node = null!;
+        entry.Type = null;
+        entry.Cache = false;
+    }
 
     internal Type? AppliedContext(SyntaxNode node, ContextFlags flags)
     {
-        for (int i = contexts.Count - 1; i >= 0; i--)
-            if (contexts[i].Node == node && (flags == 0 || !contexts[i].Cache))
-                return contexts[i].Type;
+        for (int i = contextCount - 1; i >= 0; i--)
+        {
+            ref readonly var entry = ref contexts[i];
+            if (entry.Node == node && (flags == 0 || !entry.Cache))
+                return entry.Type;
+        }
         return null;
     }
 
@@ -67,14 +99,14 @@ internal sealed class ExpressionContexts(TypeContext context, TypeAlgebra algebr
     {
         cancellation.ThrowIfCancellationRequested();
         context.RequireOwned(type);
-        contexts.Add((node, type, false));
+        PushContext(node, type, false);
         try
         {
             return await action().ConfigureAwait(false);
         }
         finally
         {
-            contexts.RemoveAt(contexts.Count - 1);
+            PopContext();
         }
     }
 
@@ -91,7 +123,7 @@ internal sealed class ExpressionContexts(TypeContext context, TypeAlgebra algebr
         cancellation.ThrowIfCancellationRequested();
         if (contextFree.TryGetValue(node, out var cached))
             return cached;
-        contexts.Add((node, context.AnyType, false));
+        PushContext(node, context.AnyType, false);
         try
         {
             var type = await host.CheckExpressionAsync(node, CheckMode.SkipContextSensitive, cancellation).ConfigureAwait(false);
@@ -100,43 +132,39 @@ internal sealed class ExpressionContexts(TypeContext context, TypeAlgebra algebr
         }
         finally
         {
-            contexts.RemoveAt(contexts.Count - 1);
+            PopContext();
         }
     }
 
     internal async ValueTask<T> CachedAsync<T>(SyntaxNode node, Func<ValueTask<T>> action, CancellationToken cancellation = default)
     {
         var type = await GetAsync(node, cancellation: cancellation).ConfigureAwait(false);
-        contexts.Add((node, type, true));
+        PushContext(node, type, true);
         try
         {
             return await action().ConfigureAwait(false);
         }
         finally
         {
-            contexts.RemoveAt(contexts.Count - 1);
+            PopContext();
         }
     }
 
     // Non-delegate form of CachedAsync: the caller's own method body plays the action role between
     // the frame's push and its disposal, so hot callers (object literals) avoid the per-call
-    // closure display class and delegate. Reentrancy keeps the same LIFO list discipline.
+    // closure display class and delegate. Reentrancy keeps the same LIFO stack discipline.
     internal async ValueTask<CachedFrame> EnterCachedAsync(SyntaxNode node, CancellationToken cancellation = default)
     {
         var type = await GetAsync(node, cancellation: cancellation).ConfigureAwait(false);
-        contexts.Add((node, type, true));
+        PushContext(node, type, true);
         return new(this);
     }
 
-    internal readonly struct CachedFrame : IAsyncDisposable
+    internal readonly struct CachedFrame : IDisposable
     {
         private readonly ExpressionContexts owner;
         internal CachedFrame(ExpressionContexts owner) => this.owner = owner;
-        public ValueTask DisposeAsync()
-        {
-            owner.contexts.RemoveAt(owner.contexts.Count - 1);
-            return ValueTask.CompletedTask;
-        }
+        public void Dispose() => owner.PopContext();
     }
 
     internal InferenceContext? InferenceFor(SyntaxNode node)
@@ -160,7 +188,7 @@ internal sealed class ExpressionContexts(TypeContext context, TypeAlgebra algebr
         var contextNode = node.Kind == SyntaxKind.JsxAttributes && node.Parent is not JsxSelfClosingElementNode
             ? node.Parent!.Parent!
             : node;
-        contexts.Add((contextNode, type, false));
+        PushContext(contextNode, type, false);
         inferences.Add((contextNode, inferenceContext));
         try
         {
@@ -178,7 +206,7 @@ internal sealed class ExpressionContexts(TypeContext context, TypeAlgebra algebr
         {
             inferenceContext?.IntraExpressionSites.Clear();
             inferences.RemoveAt(inferences.Count - 1);
-            contexts.RemoveAt(contexts.Count - 1);
+            PopContext();
         }
     }
 
@@ -191,9 +219,12 @@ internal sealed class ExpressionContexts(TypeContext context, TypeAlgebra algebr
             cancellation.ThrowIfCancellationRequested();
             if ((node.Flags & NodeFlags.InWithStatement) != 0)
                 return null;
-            foreach (var entry in contexts)
+            for (int i = contextCount - 1; i >= 0; i--)
+            {
+                ref readonly var entry = ref contexts[i];
                 if (entry.Node == node && (flags == 0 || !entry.Cache))
                     return entry.Type;
+            }
             switch (node.Parent)
             {
                 case VariableDeclarationNode or ParameterDeclarationNode or PropertyDeclarationNode or PropertySignatureDeclarationNode

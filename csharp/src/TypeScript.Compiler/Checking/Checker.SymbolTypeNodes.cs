@@ -190,7 +190,7 @@ internal sealed partial class Checker
                 if (matches.Count != 0)
                 {
                     var sorted = matches.Keys.ToList();
-                    sorted.Sort(Algebra.Order.CompareSymbols);
+                    Algebra.Order.SortSymbols(sorted);
                     name = matches[sorted[0]];
                 }
             }

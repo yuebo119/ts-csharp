@@ -7,7 +7,7 @@ namespace TypeScript.Compiler.Checking;
 
 internal sealed class Deprecations(CheckerSymbols symbols)
 {
-    private readonly Dictionary<SyntaxNode, bool> declarations = [];
+    private readonly Dictionary<SyntaxNode, bool> declarations = new(IdentityKeyComparer<SyntaxNode>.Instance);
 
     internal static Diagnostic Related(Diagnostic diagnostic, IReadOnlyList<SyntaxNode> declarations)
     {
@@ -23,8 +23,6 @@ internal sealed class Deprecations(CheckerSymbols symbols)
 
     internal bool Declaration(SyntaxNode declaration)
     {
-        if (declarations.TryGetValue(declaration, out bool cached))
-            return cached;
         var root = SemanticSyntax.RootDeclaration(declaration);
         var flags = root.Flags;
         if (root is VariableDeclarationNode)
@@ -36,15 +34,20 @@ internal sealed class Deprecations(CheckerSymbols symbols)
         }
         if (root is VariableStatementNode)
             flags |= root.Flags;
+        // Files without any JSDoc-deprecated tag flag clear this bit on every ancestor, so the
+        // common case needs neither the cache probe nor an insert.
+        if ((flags & NodeFlags.PossiblyContainsDeprecatedTag) == 0)
+            return false;
+        if (declarations.TryGetValue(declaration, out bool cached))
+            return cached;
         bool deprecated = false;
-        if ((flags & NodeFlags.PossiblyContainsDeprecatedTag) != 0)
-            for (var node = declaration; node is not null; node = node.Parent)
-                if ((node.Flags & NodeFlags.PossiblyContainsDeprecatedTag) != 0)
-                {
-                    deprecated = SemanticSyntax.Source(node)?.GetDocumentation(node)
-                        .Any(comment => comment.Tags?.Any(tag => tag.Kind == SyntaxKind.JSDocDeprecatedTag) == true) == true;
-                    break;
-                }
+        for (var node = declaration; node is not null; node = node.Parent)
+            if ((node.Flags & NodeFlags.PossiblyContainsDeprecatedTag) != 0)
+            {
+                deprecated = SemanticSyntax.Source(node)?.GetDocumentation(node)
+                    .Any(comment => comment.Tags?.Any(tag => tag.Kind == SyntaxKind.JSDocDeprecatedTag) == true) == true;
+                break;
+            }
         return declarations[declaration] = deprecated;
     }
 
