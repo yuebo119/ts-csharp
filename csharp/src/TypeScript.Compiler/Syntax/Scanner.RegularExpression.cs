@@ -42,7 +42,6 @@ public sealed partial class Scanner
     // use heap stacks, including recovery for missing closing tokens.
     private sealed partial class RegularExpressionValidator(Scanner scanner, int start, int end, bool unicode, bool sets)
     {
-        private readonly int expressionStart = start;
         private int at = start;
         private int pendingLowSurrogate;
         private int captures;

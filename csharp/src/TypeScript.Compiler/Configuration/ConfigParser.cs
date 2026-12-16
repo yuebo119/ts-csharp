@@ -50,13 +50,6 @@ public sealed partial class ConfigParser(IFileSystem fileSystem, Utf8String curr
         JsonElement? DisplayExclude,
         JsonElement Raw);
 
-    private static readonly JsonDocumentOptions JsonOptions = new()
-    {
-        CommentHandling = JsonCommentHandling.Skip,
-        AllowTrailingCommas = true,
-        MaxDepth = int.MaxValue
-    };
-
     public Utf8String? FindConfig(Utf8String startDirectory) => FindConfig(startDirectory, "tsconfig.json"u8);
 
     public Utf8String? FindConfig(Utf8String startDirectory, Utf8String name)

@@ -2,7 +2,7 @@
 
 TypeScript 编译器的 C#/.NET 11 原生移植：完整实现扫描、解析、绑定、类型检查、发射与语言服务，产物与参考实现逐字节一致，可 NativeAOT 发布。
 
-- 编译器库约 18 万行、834 个 C# 文件，覆盖 tsc 的四个阶段与全部语言服务面
+- 编译器库约 18 万行、702 个 C# 文件，覆盖 tsc 的四个阶段与全部语言服务面
 - Release 构建在 analyzer 与 AOT 兼容验证全开、警告视为错误的配置下 0 警告 0 错误
 - 文本层为 UTF-8/WTF-8 字节域，扫描与发射全程零拷贝切片，与参考实现的字节语义一致
 - 内置逐字节产物门禁与 96 项安全套件，变更的正确性由机械断言而非人工检查保证
@@ -75,7 +75,7 @@ tsc --project . --extendedDiagnostics --pretty false   # 分阶段时间/分配�
 | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | `csharp/src/TypeScript.Compiler/`            | 编译器库：Syntax、Ast、Binding、Checking、Emission、Semantics、Diagnostics、Programs、Projects、Incremental、LanguageServices、LanguageServer、Api、Text |
 | `csharp/src/TypeScript.CommandLine/`         | CLI 入口（`tsgo-cs` 开发产物，产品构建命名为 `tsc`）                                                                                                   |
-| `csharp/tests/TypeScript.Compatibility/`     | 兼容性台架：93 个 `--*-safety` 旗标与语法阶梯校验                                                                                                      |
+| `csharp/tests/TypeScript.Compatibility/`     | 兼容性台架：96 个 `--*-safety` 旗标与语法阶梯校验                                                                                                      |
 | `csharp/tests/TypeScript.RegularExpression/` | 正则扫描台架（stdin JSONL 协议）                                                                                                                 |
 | `csharp/tests/TypeScript.SourceMetadata/`    | 解析与 JSDoc 元数据台架                                                                                                                        |
 | `csharp/tools/`                              | 构建与验证脚本：夹具生成、逐字节门禁、确定性测量、safety 套件驱动                                                                                                   |
@@ -112,8 +112,8 @@ flowchart LR
 ## 兼容性与验证
 
 - **契约面**：[csharp/compatibility/contracts.md](csharp/compatibility/contracts.md) 逐面列出与参考实现（Go 移植）必须一致的范围：CLI 与进程、语言语义、API、二进制 AST、LSP、增量状态、宿主与内容映射、打包与诊断；差异必须分类而非默认照抄或忽略。
-- **逐字节产物门禁**：`node csharp/tools/perf-fixtures.mjs` 生成 10 个负载夹具，`node csharp/tools/perf-verify.mjs --label post --binary <构建输出目录> --compare pre` 对其中 6 个断言退出码、stdout 与发射文件哈希全等。
-- **安全套件**：`node csharp/tools/run-safety-suite.mjs` 逐个运行 93 个 `--*-safety` 旗标，失败集合须落在文档基线内。
+- **逐字节产物门禁**：`node csharp/tools/perf-fixtures.mjs` 生成 10 个负载夹具，`node csharp/tools/perf-verify.mjs --label post --binary <构建输出目录> --compare pre` 对 10 个夹具断言退出码、stdout 与发射文件哈希全等。
+- **安全套件**：`node csharp/tools/run-safety-suite.mjs` 逐个运行 96 个 `--*-safety` 旗标，失败集合须落在文档基线内。
 - **确定性测量**：`node csharp/tools/perf-measure.mjs --fixture <夹具> --binary <目录> --runs N` 输出分阶段时间、分配字节与类型计数，可多二进制对照。
 - **证据归档**：`csharp/compatibility/evidence/` 保存诊断枚举校验、增量检查器复用等机器可读证据。
 

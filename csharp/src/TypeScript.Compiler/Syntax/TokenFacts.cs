@@ -21,6 +21,18 @@ public static partial class TokenFacts
     public static bool IsIdentifierPart(int ch, bool jsx = false) =>
         IsIdentifierStart(ch) || IsDigit(ch) || jsx && ch == '-' || ch >= 128 && InRanges(IdentifierPartBoundaries, ch);
 
+    internal static bool IsIdentifierText(Utf8String text)
+    {
+        if (text.Length == 0) return false;
+        for (int i = 0; i < text.Length;)
+        {
+            int point = Wtf8.Decode(text.Span[i..], out int width);
+            if (i == 0 ? !IsIdentifierStart(point) : !IsIdentifierPart(point)) return false;
+            i += width;
+        }
+        return true;
+    }
+
     private static bool InRanges(ReadOnlySpan<int> boundaries, int ch)
     {
         int index = boundaries.BinarySearch(ch);

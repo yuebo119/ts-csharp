@@ -30,7 +30,7 @@ internal interface IElementAccessErrorHost
 internal sealed class ElementAccessErrors(TypeContext context, TypeAlgebra algebra, CheckerSymbols symbols, TypeProperties properties,
     SymbolTypes values, IElementAccessErrorHost host)
 {
-    internal async ValueTask<Type?> MissingAsync(Type original, Type type, Type index, Type fullIndex,
+    internal async ValueTask<Type?> MissingAsync(Type type, Type index, Type fullIndex,
         ElementAccessExpressionNode node, Utf8String? name, AccessFlags flags, CancellationToken cancellation = default)
     {
         cancellation.ThrowIfCancellationRequested();

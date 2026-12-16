@@ -293,13 +293,7 @@ internal static class SymbolDisplay
         return (text.ToUtf8String(), declaration, text.Runs);
     }
 
-    internal static SyntaxNode? Container(SyntaxNode node)
-    {
-        for (var parent = node.Parent; parent is not null; parent = parent.Parent)
-            if (parent.Kind is K.SourceFile or K.MethodDeclaration or K.MethodSignature or K.FunctionDeclaration or K.FunctionExpression
-                or K.GetAccessor or K.SetAccessor or K.ClassDeclaration or K.InterfaceDeclaration or K.EnumDeclaration or K.ModuleDeclaration) return parent;
-        return null;
-    }
+    internal static SyntaxNode? Container(SyntaxNode node) => ReferenceNavigation.Container(node);
     internal static SyntaxNode? CallOrNew(SyntaxNode node)
     {
         if (node.Parent is PropertyAccessExpressionNode access && access.Name == node) node = access;

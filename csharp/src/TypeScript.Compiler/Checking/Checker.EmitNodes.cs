@@ -38,7 +38,7 @@ internal sealed partial class Checker
         EmitContext emission, NodeBuilderFlags flags, INodeBuilderSymbolTracker? tracker,
         NodeBuilderInternalFlags internalFlags, CancellationToken cancellation = default) =>
         EmitSyntaxQueryAsync<SyntaxNode?>(expression, enclosing, flags | NodeBuilderFlags.MultilineObjectLiterals, async state =>
-            CopyEmitSyntax(await ExpressionTypeForEmitAsync(expression, enclosing, state, cancellation), state, emission, cancellation),
+            CopyEmitSyntax(await ExpressionTypeForEmitAsync(expression, state, cancellation), state, emission, cancellation),
             null, cancellation, tracker, internalFlags);
 
     internal ValueTask<SyntaxNode?> CreateDeclarationTypeForEmitAsync(SyntaxNode declaration, SyntaxNode? enclosing,
@@ -52,7 +52,7 @@ internal sealed partial class Checker
         EmitContext emission, NodeBuilderFlags flags, INodeBuilderSymbolTracker? tracker,
         NodeBuilderInternalFlags internalFlags, CancellationToken cancellation = default) =>
         EmitSyntaxQueryAsync<SyntaxNode?>(declaration, enclosing, flags, async state =>
-            CopyEmitSyntax(await ReturnTypeForEmitAsync(declaration, enclosing, state, cancellation), state, emission, cancellation),
+            CopyEmitSyntax(await ReturnTypeForEmitAsync(declaration, state, cancellation), state, emission, cancellation),
             null, cancellation, tracker, internalFlags);
 
     internal ValueTask<NodeList?> CreateTypeParametersForEmitAsync(SyntaxNode declaration, SyntaxNode? enclosing,

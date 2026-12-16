@@ -103,7 +103,7 @@ internal static class CheckerConstraintTests
         var sameSymbol = new Symbol(SymbolFlags.Interface, "I"u8);
         var older = context.NewObjectType(ObjectFlags.Interface, sameSymbol);
         var newer = context.NewObjectType(ObjectFlags.Interface, sameSymbol);
-        Check(recursion.IsDeeplyNestedAsync(older, [older, newer, older, newer], 4).GetAwaiter().GetResult() == false);
+        Check(!recursion.IsDeeplyNestedAsync(older, [older, newer, older, newer], 4).GetAwaiter().GetResult());
         Check(recursion.IsDeeplyNestedAsync(older, [older, newer, newer, newer], 4).GetAwaiter().GetResult());
 
         var noDefault = context.NewTypeParameter();

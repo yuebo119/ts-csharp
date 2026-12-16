@@ -10,11 +10,10 @@ public sealed class EmitTextWriter(Utf8String newLine = default, int indentSize 
     private readonly Utf8StringBuilder text = new(capacity);
     private readonly Utf8String newLine = newLine.Length == 0 ? "\n"u8 : newLine;
     private readonly int indentSize = indentSize >= 0 ? indentSize : 4;
-    private int lineStart;
     private bool atLineStart = true;
     private bool carriageReturn;
-    // UTF-16 units appended since lineStart. Maintained inside the tracking loop so Column is O(1)
-    // instead of rescanning the line on every source-map position.
+    // UTF-16 units appended on the current line. Maintained inside the tracking loop so Column is
+    // O(1) instead of rescanning the line on every source-map position.
     private int column;
 
     /// <summary>
@@ -51,7 +50,7 @@ public sealed class EmitTextWriter(Utf8String newLine = default, int indentSize 
     public void Clear()
     {
         text.Clear();
-        lineStart = Line = Indentation = column = 0;
+        Line = Indentation = column = 0;
         atLineStart = true;
         carriageReturn = HasTrailingComment = false;
     }
@@ -88,7 +87,6 @@ public sealed class EmitTextWriter(Utf8String newLine = default, int indentSize 
     {
         if (value.IsEmpty)
             return;
-        int start = text.Length;
         text.Append(value);
         HasTrailingComment = false;
         if (TrackLineStarts)
@@ -102,14 +100,10 @@ public sealed class EmitTextWriter(Utf8String newLine = default, int indentSize 
                 {
                     position++;
                     if (ascii == (byte)'\n' && carriageReturn)
-                    {
-                        lineStart = start + position;
                         column = 0;
-                    }
                     else if (ascii is (byte)'\r' or (byte)'\n')
                     {
                         Line++;
-                        lineStart = start + position;
                         column = 0;
                     }
                     else
@@ -120,14 +114,10 @@ public sealed class EmitTextWriter(Utf8String newLine = default, int indentSize 
                 int point = Wtf8.Decode(value[position..], out int width);
                 position += width;
                 if (point == '\n' && carriageReturn)
-                {
-                    lineStart = start + position;
                     column = 0;
-                }
                 else if (point is '\r' or '\n' or 0x2028 or 0x2029)
                 {
                     Line++;
-                    lineStart = start + position;
                     column = 0;
                 }
                 else

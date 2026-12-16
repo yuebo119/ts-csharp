@@ -81,24 +81,13 @@ internal sealed partial class DeclarationTransformer
     private static bool ExportsBase(SyntaxNode? node) => IsExports(node) || ModuleExports(node);
     private static bool ModuleExports(SyntaxNode? node) => AccessBase(node) is IdentifierNode { Text: var text } && text == "module"u8
         && PropertyText(AccessName(node!)!) == "exports"u8;
-    private static bool IdentifierText(Utf8String text)
-    {
-        if (text.Length == 0) return false;
-        for (int i = 0; i < text.Length;)
-        {
-            int point = Wtf8.Decode(text.Span[i..], out int width);
-            if (i == 0 ? !TokenFacts.IsIdentifierStart(point) : !TokenFacts.IsIdentifierPart(point)) return false;
-            i += width;
-        }
-        return true;
-    }
     private SyntaxNode PreferIdentifier(SyntaxNode node)
     {
         if (node is NumericLiteralNode numeric) node = F.NewStringLiteral(numeric.Text, TokenFlags.None);
         if (node is StringLiteralNode or NoSubstitutionTemplateLiteralNode)
         {
             var name = PropertyText(node);
-            if (IdentifierText(name) && TokenFacts.FromText(name.Span) is K.Unknown or K.DefaultKeyword)
+            if (TokenFacts.IsIdentifierText(name) && TokenFacts.FromText(name.Span) is K.Unknown or K.DefaultKeyword)
             {
                 var result = F.NewIdentifier(name);
                 result.Parent = node.Parent;
@@ -245,7 +234,7 @@ internal sealed partial class DeclarationTransformer
                 }
                 if (PropertyText(name) == "constructor"u8) continue;
                 if (name is PrefixUnaryExpressionNode) name = F.NewComputedPropertyName(name);
-                if (name is IdentifierNode identifier && !IdentifierText(identifier.Text)) name = F.NewStringLiteral(identifier.Text, TokenFlags.None);
+                if (name is IdentifierNode identifier && !TokenFacts.IsIdentifierText(identifier.Text)) name = F.NewStringLiteral(identifier.Text, TokenFlags.None);
                 var property = F.NewPropertyDeclaration(isStatic ? new([F.NewToken(K.StaticKeyword)]) : null, name, null, await EnsureTypeAsync(node), null);
                 if (node.Parent is ExpressionStatementNode statement) Located(property, statement);
                 properties.Add(property);

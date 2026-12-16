@@ -225,7 +225,7 @@ internal sealed partial class ClassFieldsTransformer : SyntaxRewriter
             bool isDeclaration = node is ClassDeclarationNode;
             environment.ClassName = node.DeclarationName as IdentifierNode ?? InferredClassName(original);
             if (environment.ClassName is null && Context.GetAssignedName(node) is StringLiteralNode assigned
-                && IdentifierText(assigned.Text)) environment.ClassName = F.NewIdentifier(assigned.Text);
+                && TokenFacts.IsIdentifierText(assigned.Text)) environment.ClassName = F.NewIdentifier(assigned.Text);
             if (LowerPrivate && Members(node).Any(PrivateInstanceMethod)) environment.Instances = HoistPrivateName("instances"u8);
             var statics = Members(node).Where(m => m is ClassStaticBlockDeclarationNode || m is PropertyDeclarationNode && Static(m)).ToArray();
             bool constructorReference = LowerPrivate && (named.HasAssignedName(node) || statics.Any(named.IsClassThisBlock)

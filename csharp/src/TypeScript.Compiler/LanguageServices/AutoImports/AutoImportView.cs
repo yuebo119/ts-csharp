@@ -121,7 +121,6 @@ internal sealed partial class AutoImportView(CompilerProgram program, Checker ch
     }
 
     private static bool Unusable(Utf8String name) => name.IsEmpty || name == "_default"u8 || name == "default"u8 || name == "export="u8 || name == Symbol.InternalExport;
-    private StringComparison PathComparison => program.UseCaseSensitiveFileNames ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
     private Utf8String Canonical(Utf8String path)
     {
         if (!extractionPackage.IsEmpty && CompilerPath.IsAbsolute(path)) path = PackageRealPath(path);

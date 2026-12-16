@@ -228,7 +228,7 @@ internal sealed partial class EsDecoratorsTransformer : SyntaxRewriter
         {
             IdentifierNode n when Context.GetAutoGenerateInfo(n) is null => n.Text,
             PrivateIdentifierNode n when Context.GetAutoGenerateInfo(n) is null => n.Text.Substring(1),
-            StringLiteralNode n when IdentifierText(n.Text) => n.Text,
+            StringLiteralNode n when TokenFacts.IsIdentifierText(n.Text) => n.Text,
             _ => member is ClassDeclarationNode or ClassExpressionNode ? "class"u8 : "member"u8
         };
         if (member is GetAccessorDeclarationNode) text = Utf8String.Concat("get_"u8, text);
@@ -236,17 +236,6 @@ internal sealed partial class EsDecoratorsTransformer : SyntaxRewriter
         if (name is PrivateIdentifierNode) text = Utf8String.Concat("private_"u8, text);
         if (Static(member)) text = Utf8String.Concat("static_"u8, text);
         return Unique(Utf8String.Concat(Utf8String.Concat("_"u8, text, "_"u8), suffix), nested: true);
-    }
-    private static bool IdentifierText(Utf8String text)
-    {
-        if (text.Length == 0) return false;
-        for (int offset = 0; offset < text.Length;)
-        {
-            int rune = Wtf8.Decode(text.Span[offset..], out int width);
-            if (offset == 0 ? !TokenFacts.IsIdentifierStart(rune) : !TokenFacts.IsIdentifierPart(rune)) return false;
-            offset += width;
-        }
-        return true;
     }
     private ClassInfo CreateClassInfo(SyntaxNode node)
     {

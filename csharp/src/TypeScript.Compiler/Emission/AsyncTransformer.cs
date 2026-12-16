@@ -203,7 +203,7 @@ internal sealed class AsyncTransformer : SyntaxRewriter
             var statements = Context.MergeEnvironment(body?.Statements, Context.EndVariableEnvironment());
             if (body is null) return null;
             BlockNode result;
-            if (emit && super.ElementAccess && body.MultiLine != true) result = EmitContext.CopyRange(F.NewBlock(statements, true), body);
+            if (emit && super.ElementAccess && !body.MultiLine) result = EmitContext.CopyRange(F.NewBlock(statements, true), body);
             else { result = Context.Clone(body); result.Statements = statements; }
             if (emit) super.AddHelper(result);
             return result;

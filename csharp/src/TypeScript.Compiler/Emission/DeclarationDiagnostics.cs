@@ -52,7 +52,7 @@ internal static class DeclarationDiagnostics
                     ? VariableType(node, result) : ParameterType(node, result);
                 return message is null ? null : new(node, message, name);
             case TypeParameterDeclarationNode:
-                return new(node, Constraint(node, result)!, name);
+                return new(node, Constraint(node)!, name);
             case ExpressionWithTypeArgumentsNode:
                 var owner = node.Parent!.Parent!;
                 name = SemanticSyntax.Name(owner);
@@ -362,7 +362,7 @@ internal static class DeclarationDiagnostics
         }
     }
 
-    private static DiagnosticMessage? Constraint(SyntaxNode node, SymbolAccessibilityResult result)
+    private static DiagnosticMessage? Constraint(SyntaxNode node)
     {
         switch (node.Parent!.Kind)
         {

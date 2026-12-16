@@ -143,7 +143,7 @@ public sealed partial class ModuleResolver
                 && CompilerOptions.ParsePaths(paths) is { } mappings)
             {
                 Utf8String module = CompilerPath.Relative(candidate, packageFile ?? index, true);
-                if (Paths(ext, module, candidate, mappings, Load) is { } mapped)
+                if (Paths(module, candidate, mappings, Load) is { } mapped)
                     return mapped;
             }
             if (packageFile is not null && Load(packageFile.Value) is { } result)
@@ -185,7 +185,6 @@ public sealed partial class ModuleResolver
         }
 
         private ResolvedModule? Paths(
-            Extensions ext,
             Utf8String module,
             Utf8String directory,
             IReadOnlyList<KeyValuePair<Utf8String, Utf8String[]>> paths,

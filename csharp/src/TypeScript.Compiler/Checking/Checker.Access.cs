@@ -254,7 +254,7 @@ internal sealed partial class Checker : IAccessExpressionHost, IIndexedAccessVal
         Utf8String? propertyName,
         AccessFlags flags,
         CancellationToken cancellation)
-            => ElementErrors.MissingAsync(original, objectType, index, fullIndex, node, propertyName, flags, cancellation);
+            => ElementErrors.MissingAsync(objectType, index, fullIndex, node, propertyName, flags, cancellation);
 
     public async ValueTask<bool> StaticPropertyAsync(Utf8String name, Type type, CancellationToken cancellation)
             => type.Symbol is { } symbol

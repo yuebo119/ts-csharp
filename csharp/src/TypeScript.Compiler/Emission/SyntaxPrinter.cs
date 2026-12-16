@@ -578,8 +578,6 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
     private static Part Scoped(Part inner) => new(Parts: [new(NameScopeChange: 1), inner, new(NameScopeChange: -1)]);
     private static Part Scoped(Part first, Part second) =>
         new(Parts: [new(NameScopeChange: 1), first, second, new(NameScopeChange: -1)]);
-    private static Part Scoped(Part first, Part second, Part third) =>
-        new(Parts: [new(NameScopeChange: 1), first, second, third, new(NameScopeChange: -1)]);
     private static Part Scoped(params ReadOnlySpan<Part> parts)
     {
         var result = new Part[parts.Length + 2];
@@ -627,7 +625,7 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
         var parts = RentPartList(4 * (nodes?.Count ?? 0) + 8);
         try
         {
-            BuildList(parts, nodes, before, separator, after, required, indent, emptyComments);
+            BuildList(parts, nodes, before, separator, after, indent, emptyComments);
             return new(Parts: parts.ToArray());
         }
         finally
@@ -654,7 +652,7 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
         var parts = RentPartList(4 * (nodes?.Count ?? 0) + 8);
         try
         {
-            BuildList(parts, nodes, before, separator, after, required, indent);
+            BuildList(parts, nodes, before, separator, after, indent);
             for (int i = parts.Count - 1; i >= 0; i--)
                 pending.Push(parts[i]);
         }
@@ -665,7 +663,7 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
     }
 
     private void BuildList(List<Part> parts, IReadOnlyList<SyntaxNode>? nodes, Utf8String before, Utf8String separator,
-        Utf8String after, bool required, bool indent, bool emptyComments = true)
+        Utf8String after, bool indent, bool emptyComments = true)
     {
         parts.Add(T(before));
         parts.Add(ListPosition(nodes as NodeList));
@@ -793,11 +791,6 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
         ? List(nodes, Utf8Literals.OpenBraceSpace, separator, Utf8Literals.SpaceCloseBrace)
         : List(nodes, Utf8Literals.OpenBrace, default, spaceWhenEmpty ? Utf8Literals.SpaceCloseBrace : Utf8Literals.CloseBrace, true, emptyComments: emptyComments);
     private static Part Body(SyntaxNode? body) => body is null ? Semicolon() : S(T(Utf8Literals.Space), N(body));
-    private Part TypeMembers(TypeLiteralNode node) => Scoped(Generate(node.Members),
-        (context.GetFlags(node) & EmitFlags.SingleLine) != 0 || node.Members is not { Count: > 0 }
-            ? Braces(node.Members, Utf8Literals.Space) : BlockMembers(node.Members));
-
-    /// <summary>Container-free counterpart of <see cref="TypeMembers"/>.</summary>
     private void PushTypeMembers(TypeLiteralNode node)
     {
         pending.Push(new(NameScopeChange: -1));

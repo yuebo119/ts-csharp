@@ -37,7 +37,7 @@ internal sealed partial class DeclarationTransformer
         if (checker.Symbols.Declaration(declaration) is not { } host) return;
         var property = node.Left is ElementAccessExpressionNode element ? await checker.GetElementAccessNameForEmitAsync(element, Cancellation)
             : node.Left is PropertyAccessExpressionNode { Name: { } propertyName } ? SyntaxNameText.Get(propertyName) : Utf8String.Empty;
-        if (!IdentifierText(property)) return;
+        if (!TokenFacts.IsIdentifierText(property)) return;
         var root = Context.MostOriginal(ExpandoRoot(declaration));
         if (await InvisibleAsync(declaration))
         {

@@ -200,6 +200,16 @@ internal static class ReferenceSyntax
             _ => false
         };
 
+    internal static bool ExportExpression(SyntaxNode location)
+    {
+        for (var node = location; node is not null; node = node.Parent)
+            if (node.Parent is ExportAssignmentNode export && export.Expression == node
+                && node is IdentifierNode or PropertyAccessExpressionNode
+                || node.Parent is ExportSpecifierNode specifier && (specifier.Name == node || specifier.PropertyName == node))
+                return true;
+        return false;
+    }
+
     private static SyntaxNode? Expression(SyntaxNode node) => node switch
     {
         ExpressionStatementNode n => n.Expression,

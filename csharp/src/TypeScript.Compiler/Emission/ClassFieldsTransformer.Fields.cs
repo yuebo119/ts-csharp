@@ -198,7 +198,7 @@ internal sealed partial class ClassFieldsTransformer
             if (LowerPrivate && environment.Instances is { } instances)
                 initializers.Add(F.NewExpressionStatement(Context.MethodCall(instances, "add"u8, [F.NewKeywordExpression(K.ThisKeyword)])));
             var properties = Members(container).OfType<PropertyDeclarationNode>().Where(p => !Static(p)).ToArray();
-            foreach (var property in properties.Where(ParameterProperty).Concat(properties.Where(p => environment.HoistInitializers == true && !ParameterProperty(p) && (UseDefine || p.Initializer is not null || LowerPrivate && (p.Name is PrivateIdentifierNode || AutoAccessor(p))))))
+            foreach (var property in properties.Where(ParameterProperty).Concat(properties.Where(p => environment.HoistInitializers && !ParameterProperty(p) && (UseDefine || p.Initializer is not null || LowerPrivate && (p.Name is PrivateIdentifierNode || AutoAccessor(p))))))
                 if (await PropertyExpressionAsync(property, F.NewKeywordExpression(K.ThisKeyword)) is { } expression) initializers.Add(PropertyStatement(expression, property));
             List<SyntaxNode> statements = [];
             var originalBody = node?.Body as BlockNode;

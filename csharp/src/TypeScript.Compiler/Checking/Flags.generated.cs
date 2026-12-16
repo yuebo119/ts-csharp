@@ -227,12 +227,6 @@ public enum TypePredicateKind : int
     AssertsIdentifier = 3,
 }
 
-public enum SignatureKind : int
-{
-    Call = 0,
-    Construct = 1,
-}
-
 public enum Ternary : sbyte
 {
     False = 0,
@@ -523,14 +517,6 @@ public enum SignatureCheckMode : uint
     StrictArity = 1u << 3,
     StrictTopSignature = 1u << 4,
     Callback = BivariantCallback | StrictCallback,
-}
-
-[Flags]
-public enum MinArgumentCountFlags : uint
-{
-    None = 0,
-    StrongArityForUntypedJS = 1u << 0,
-    VoidIsNonOptional = 1u << 1,
 }
 
 [Flags]

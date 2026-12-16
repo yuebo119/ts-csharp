@@ -16,17 +16,6 @@ internal sealed partial class ClassFieldsTransformer
     private bool LowerMember(SyntaxNode node) => LowerPrivate || Static(node) && (Context.GetFlags(node) & EmitFlags.TransformPrivateStaticElements) != 0;
     private static bool PrivateInstanceMethod(SyntaxNode node) => !Static(node) && node.DeclarationName is PrivateIdentifierNode
         && (node is MethodDeclarationNode or GetAccessorDeclarationNode or SetAccessorDeclarationNode || node is PropertyDeclarationNode && Binding.SemanticSyntax.HasModifier(node, K.AccessorKeyword));
-    private static bool IdentifierText(Utf8String text)
-    {
-        if (text.Length == 0) return false;
-        for (int i = 0; i < text.Length;)
-        {
-            int point = Wtf8.Decode(text.Span[i..], out int width);
-            if (i == 0 ? !TokenFacts.IsIdentifierStart(point) : !TokenFacts.IsIdentifierPart(point)) return false;
-            i += width;
-        }
-        return true;
-    }
     private static IdentifierNode? InferredClassName(SyntaxNode node) => node is not ClassExpressionNode ? null : node.Parent switch
     {
         PropertyAssignmentNode p => p.Name as IdentifierNode,

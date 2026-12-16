@@ -1,8 +1,3 @@
-using System.Globalization;
-using System.Text.Json;
-using TypeScript.Compiler.Experiments;
-using TypeScript.Compiler.Protocol;
-using TypeScript.Compiler.Storage;
 using TypeScript.Compiler.Text;
 
 namespace TypeScript.Compatibility;
@@ -800,21 +795,6 @@ internal static class Program
                 SyntaxTests.ScanLines();
                 return 0;
             }
-            if (args is [_, var profileInputs, var profileDirectory] && args[0] == "--profile-pipeline"u8)
-            {
-                ProfileExperiments.Run(profileInputs, profileDirectory);
-                return 0;
-            }
-            if (args is [_, var fixturePath, var resultsPath] && (args[0] == "--pipeline"u8 || args[0] == "--pipeline-benchmark"u8))
-            {
-                PipelineExperiments.Run(fixturePath, resultsPath, args[0] == "--pipeline-benchmark"u8);
-                return 0;
-            }
-            if (args.Length == 1 && args[0] == "--startup"u8)
-            {
-                Console.WriteLine("TypeScript C# NativeAOT experiment; compiler not implemented");
-                return 0;
-            }
             if (args.Length == 1 && args[0] == "--native-check"u8)
             {
                 if (System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported)
@@ -823,23 +803,7 @@ internal static class Program
                     $"{System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription}; Vector128={System.Runtime.Intrinsics.Vector128.IsHardwareAccelerated}; Vector256={System.Runtime.Intrinsics.Vector256.IsHardwareAccelerated}; Vector512={System.Runtime.Intrinsics.Vector512.IsHardwareAccelerated}");
                 return 0;
             }
-            if (args is [_, var seconds] && args[0] == "--profile-workload"u8)
-            {
-                Experiments.ProfileWorkload(int.Parse(seconds, CultureInfo.InvariantCulture));
-                return 0;
-            }
-            if (!(args is [_, _, _] && (args[0] == "--verify"u8 || args[0] == "--benchmark"u8)))
-                throw new ArgumentException(
-                    "Usage: --verify|--benchmark <input.json> <Go-output.json>, --startup, --profile-workload <seconds>");
-            using JsonDocument input = JsonDocument.Parse(File.ReadAllBytes(args[1].ToString()));
-            using JsonDocument expected = JsonDocument.Parse(File.ReadAllBytes(args[2].ToString()));
-            Verify(
-                input.RootElement,
-                expected.RootElement,
-                Utf8String.FromString(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(args[2].ToString()))!, "semantic-differences.json")));
-            if (args[0] == "--benchmark"u8)
-                Experiments.Benchmark(input.RootElement, expected.RootElement);
-            return 0;
+            throw new ArgumentException("Unsupported compatibility flag");
         }
         catch (Exception error)
         {
@@ -848,173 +812,4 @@ internal static class Program
         }
     }
 
-    private static void Verify(JsonElement input, JsonElement expected, Utf8String differencesPath)
-    {
-        int checks = 0;
-        void Check(bool condition, Utf8String message)
-        {
-            checks++;
-            if (!condition)
-                throw new InvalidDataException(message.ToString());
-        }
-        var expectedTexts = expected.GetProperty("texts"u8);
-        int textIndex = 0;
-        foreach (JsonElement textElement in input.GetProperty("texts"u8).EnumerateArray())
-        {
-            byte[] bytes = textElement.GetBytesFromBase64();
-            JsonElement wanted = expectedTexts[textIndex];
-            Utf8String decoded = new(bytes);
-            int scalarLines = 0;
-            foreach (byte value in bytes)
-                if (value == (byte)'\n')
-                    scalarLines++;
-            Check(bytes.AsSpan().Count((byte)'\n') == scalarLines, Utf8String.ConcatMany("BCL SIMD/scalar count "u8, Utf8String.Format(textIndex)));
-            int[] units = wanted.GetProperty("units"u8).EnumerateArray().Select(value => value.GetInt32()).ToArray();
-            var actualUnits = new List<int>();
-            for (int at = 0; at < decoded.Length;)
-            {
-                int point = Wtf8.Decode(decoded.Span[at..], out int width);
-                at += width;
-                if (point > 0xFFFF)
-                {
-                    actualUnits.Add(0xD800 + (point - 0x10000 >> 10));
-                    actualUnits.Add(0xDC00 + (point - 0x10000 & 0x3FF));
-                }
-                else
-                    actualUnits.Add(point);
-            }
-            Check(actualUnits.SequenceEqual(units), Utf8String.ConcatMany("WTF-8 text "u8, Utf8String.Format(textIndex)));
-            Check(
-                Wtf8.CombineSurrogatePairs(bytes).AsSpan().SequenceEqual(wanted.GetProperty("combined"u8).GetBytesFromBase64()),
-                Utf8String.ConcatMany("Concatenation "u8, Utf8String.Format(textIndex)));
-            textIndex++;
-        }
-        int numberIndex = 0;
-        int permittedPowerDifferences = 0;
-        var differences = new List<(int Index, Utf8String Go, Utf8String Candidate, Utf8String Node)>();
-        foreach (JsonElement pair in input.GetProperty("numbers"u8).EnumerateArray())
-        {
-            double x = BitConverter.UInt64BitsToDouble(
-                ulong.Parse(JsonStrings.GetString(pair[0])!, NumberStyles.HexNumber, CultureInfo.InvariantCulture));
-            double y = BitConverter.UInt64BitsToDouble(
-                ulong.Parse(JsonStrings.GetString(pair[1])!, NumberStyles.HexNumber, CultureInfo.InvariantCulture));
-            double[] results = NumberOperations.Evaluate(x, y);
-            JsonElement wanted = expected.GetProperty("numbers"u8)[numberIndex];
-            for (int i = 0; i < results.Length; i++)
-            {
-                Utf8String bits = double.IsNaN(results[i])
-                    ? "nan"u8
-                    : Utf8String.Format(BitConverter.DoubleToUInt64Bits(results[i]), "x16");
-                bool equal = bits == TypeScript.Compiler.Configuration.JsonStrings.GetString(wanted[i]);
-                if (!equal && i == 8)
-                {
-                    // Named policy: ECMAScript implementation-approximated power.
-                    // Compare against the independent Node/V8 result. Keep zero,
-                    // infinities, NaN, and sign exact; allow <=4 ULP only for
-                    // finite nonzero same-sign powers. This is a regression guard,
-                    // not a proof or a spec-mandated error bound.
-                    Utf8String jsBits = TypeScript.Compiler.Configuration.JsonStrings.GetString(input.GetProperty("powers"u8)[numberIndex])!;
-                    equal = bits == jsBits || NumberOperations.ApproximatePower(results[i], jsBits);
-                    if (equal)
-                    {
-                        permittedPowerDifferences++;
-                        differences.Add((numberIndex, JsonStrings.GetString(wanted[i])!, bits, jsBits));
-                    }
-                }
-                Check(equal, Utf8String.ConcatMany("Numeric pair "u8, Utf8String.Format(numberIndex), ", operation "u8, Utf8String.Format(i), ": "u8, Utf8String.Format(x), ", "u8, Utf8String.Format(y), "; "u8, bits, " != "u8, JsonStrings.GetString(wanted[i])));
-            }
-            numberIndex++;
-        }
-        var types = new List<TypeAtom[]>();
-        foreach (JsonElement expression in input.GetProperty("types"u8).EnumerateArray())
-            types.Add(TypeRelations.Parse(JsonStrings.GetString(expression), types));
-        int relationIndex = 0;
-        foreach (TypeAtom[] source in types)
-            foreach (TypeAtom[] target in types)
-            {
-                bool actual = TypeRelations.Assignable<StrictAssignment>(source, target);
-                Check(
-                    actual == expected.GetProperty("relations"u8)[relationIndex].GetBoolean(),
-                    Utf8String.ConcatMany("Type relation "u8, Utf8String.Format(relationIndex / types.Count), " -> "u8, Utf8String.Format(relationIndex % types.Count)));
-                Check(actual == TypeRelations.AssignableConcrete(source, target), Utf8String.ConcatMany("Generic/concrete relation "u8, Utf8String.Format(relationIndex)));
-                relationIndex++;
-            }
-        int nodeCount = 0;
-        int fileIndex = 0;
-        foreach (JsonElement file in expected.GetProperty("files"u8).EnumerateArray())
-        {
-            byte[] wire = file.GetProperty("wire"u8).GetBytesFromBase64();
-            var packet = new AstPacket(wire);
-            Check(packet.Reencode().AsSpan().SequenceEqual(wire), Utf8String.ConcatMany("AST packet "u8, JsonStrings.GetString(file.GetProperty("name"u8))));
-            Check(
-                packet.HasContentHash(input.GetProperty("files"u8)[fileIndex++].GetProperty("text"u8).GetBytesFromBase64()),
-                "BCL xxh3-128 content hash / byte order"u8);
-            nodeCount += packet.NodeCount;
-            var arena = new Arena<NodeRecord>(31);
-            for (int i = 0; i < packet.NodeCount; i++)
-            {
-                Handle<NodeRecord> handle = arena.Add(packet.GetNode(i));
-                Check(arena[handle] == packet.GetNode(i), Utf8String.ConcatMany("Arena node "u8, Utf8String.Format(i)));
-            }
-        }
-        Check(Experiments.CheckOwnershipAndStack(), "Ownership, identity, and stack safety"u8);
-        // Repeated decoding must remain stable across collections.
-        for (int repetition = 0; repetition < 5; repetition++)
-        {
-            GC.Collect();
-            foreach (JsonElement file in expected.GetProperty("files"u8).EnumerateArray())
-            {
-                byte[] bytes = file.GetProperty("wire"u8).GetBytesFromBase64();
-                Check(new AstPacket(bytes).Reencode().AsSpan().SequenceEqual(bytes), Utf8String.ConcatMany("Packet reload "u8, Utf8String.Format(repetition)));
-            }
-        }
-        Check(Experiments.CheckNativeInterop(), "Native process interop"u8);
-        Check(Experiments.CheckFileSystem(), "Filesystem byte and UTF-16 path roundtrip"u8);
-        byte[] firstPacket = expected.GetProperty("files"u8)[0].GetProperty("wire"u8).GetBytesFromBase64();
-        foreach (int length in new[] { 0, 1, 43, firstPacket.Length - 1 })
-        {
-            bool rejected = false;
-            try
-            {
-                _ = new AstPacket(firstPacket.AsSpan(0, length));
-            }
-            catch (InvalidDataException)
-            {
-                rejected = true;
-            }
-            Check(rejected, Utf8String.ConcatMany("Truncated packet accepted at "u8, Utf8String.Format(length)));
-        }
-        byte[] damaged = (byte[])firstPacket.Clone();
-        damaged.AsSpan(24, 4).Fill(255);
-        bool invalidOffsetRejected = false;
-        try
-        {
-            _ = new AstPacket(damaged);
-        }
-        catch (InvalidDataException)
-        {
-            invalidOffsetRejected = true;
-        }
-        Check(invalidOffsetRejected, "Invalid section accepted"u8);
-        using (var stream = File.Create(differencesPath.ToString()))
-        using (var writer = new Utf8JsonWriter(stream, new() { Indented = true }))
-        {
-            writer.WriteStartObject();
-            writer.WriteString("policy"u8, "ecmascript-power-approximation"u8);
-            writer.WriteStartArray("differences"u8);
-            foreach (var difference in differences)
-            {
-                writer.WriteStartObject();
-                writer.WriteNumber("pairIndex"u8, difference.Index);
-                writer.WriteString("goBits"u8, difference.Go);
-                writer.WriteString("candidateBits"u8, difference.Candidate);
-                writer.WriteString("nodeBits"u8, difference.Node);
-                writer.WriteEndObject();
-            }
-            writer.WriteEndArray();
-            writer.WriteEndObject();
-        }
-        Console.WriteLine(
-            $"Verified {checks} assertions: {textIndex} texts, {numberIndex} number pairs, {relationIndex} type relations, {nodeCount} AST records; {permittedPowerDifferences} permitted power rounding differences.");
-    }
 }

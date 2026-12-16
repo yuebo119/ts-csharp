@@ -41,11 +41,11 @@ internal sealed partial class Checker
         if (!EmitParseNode(expression))
             return ValueTask.FromResult<Utf8String>(Utf8Literals.Any);
         return EmitSyntaxQueryAsync(expression, enclosing, flags | NodeBuilderFlags.MultilineObjectLiterals, async state =>
-            PrintEmitSyntax(await ExpressionTypeForEmitAsync(expression, enclosing, state, cancellation), enclosing, state, cancellation),
+            PrintEmitSyntax(await ExpressionTypeForEmitAsync(expression, state, cancellation), enclosing, state, cancellation),
             Utf8String.Empty, cancellation, tracker, internalFlags);
     }
 
-    private async ValueTask<SyntaxNode> ExpressionTypeForEmitAsync(SyntaxNode expression, SyntaxNode? enclosing,
+    private async ValueTask<SyntaxNode> ExpressionTypeForEmitAsync(SyntaxNode expression,
         TypeSyntaxContext state, CancellationToken cancellation)
     {
         var type = await Algebra.RegularTypeAsync(await ExpressionTypeForQueryAsync(
@@ -237,11 +237,11 @@ internal sealed partial class Checker
         if (!EmitParseNode(declaration))
             return ValueTask.FromResult<Utf8String>(Utf8Literals.Any);
         return EmitSyntaxQueryAsync(declaration, enclosing, flags, async state =>
-            PrintEmitSyntax(await ReturnTypeForEmitAsync(declaration, enclosing, state, cancellation), enclosing, state, cancellation),
+            PrintEmitSyntax(await ReturnTypeForEmitAsync(declaration, state, cancellation), enclosing, state, cancellation),
             Utf8String.Empty, cancellation, tracker, internalFlags);
     }
 
-    private async ValueTask<SyntaxNode?> ReturnTypeForEmitAsync(SyntaxNode declaration, SyntaxNode? enclosing,
+    private async ValueTask<SyntaxNode?> ReturnTypeForEmitAsync(SyntaxNode declaration,
         TypeSyntaxContext state, CancellationToken cancellation)
     {
         var signature = await Signatures.FromDeclarationAsync(declaration, cancellation);

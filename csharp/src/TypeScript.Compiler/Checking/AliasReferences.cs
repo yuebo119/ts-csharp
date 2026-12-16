@@ -89,7 +89,7 @@ internal sealed class AliasReferences(CheckerSymbols symbols, CheckerLinks links
         if (parent == symbols.UnknownSymbol)
             return;
         bool isolated = options.IsolatedModules == true || options.VerbatimModuleSyntax == true;
-        if (isolated || (options.PreserveConstEnums == true || isolated) && ExportExpression(location)
+        if (isolated || (options.PreserveConstEnums == true || isolated) && ReferenceSyntax.ExportExpression(location)
             || (parentType.Flags & TypeFlags.Any) != 0 || parentType == parentType.Context.SilentNeverType
             || !(property is not null && ((property.Flags & (SymbolFlags.ConstEnum | SymbolFlags.ConstEnumOnlyModule)) != 0
                 || (property.Flags & SymbolFlags.EnumMember) != 0 && location.Parent is EnumMemberNode)))
@@ -113,7 +113,7 @@ internal sealed class AliasReferences(CheckerSymbols symbols, CheckerLinks links
                     & (SymbolFlags.Value | SymbolFlags.ExportValue)) == 0)
                     return;
                 bool isolated = options.IsolatedModules == true || options.VerbatimModuleSyntax == true;
-                if (!(isolated || (options.PreserveConstEnums == true || isolated) && ExportExpression(location)
+                if (!(isolated || (options.PreserveConstEnums == true || isolated) && ReferenceSyntax.ExportExpression(location)
                     || (symbols.ExportedValue(target)!.Flags & (SymbolFlags.ConstEnum | SymbolFlags.ConstEnumOnlyModule)) == 0))
                     return;
                 var data = links.Aliases.Get(symbol);
@@ -143,15 +143,5 @@ internal sealed class AliasReferences(CheckerSymbols symbols, CheckerLinks links
                 data.Referenced = false;
             throw;
         }
-    }
-
-    private static bool ExportExpression(SyntaxNode location)
-    {
-        for (var node = location; node is not null; node = node.Parent)
-            if (node.Parent is ExportAssignmentNode export && export.Expression == node
-                && node is IdentifierNode or PropertyAccessExpressionNode
-                || node.Parent is ExportSpecifierNode specifier && (specifier.Name == node || specifier.PropertyName == node))
-                return true;
-        return false;
     }
 }

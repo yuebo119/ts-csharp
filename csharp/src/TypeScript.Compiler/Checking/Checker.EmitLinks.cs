@@ -178,7 +178,7 @@ internal sealed partial class Checker
         var parent = ResolveReference(identifier, cancellation);
         if (parent == UnknownSymbol)
             return;
-        if (IsolatedModules || PreserveEmitConstEnums && EmitExportExpression(node))
+        if (IsolatedModules || PreserveEmitConstEnums && ReferenceSyntax.ExportExpression(node))
         {
             await AliasReferences.MarkAsync(parent, node, cancellation);
             return;
@@ -201,15 +201,5 @@ internal sealed partial class Checker
         else
             member = await Properties.PropertyAsync(apparent, ((IdentifierNode)right).Text, cancellation: cancellation);
         await AliasReferences.PropertyAsync(node, member, type, cancellation);
-    }
-
-    private static bool EmitExportExpression(SyntaxNode location)
-    {
-        for (var node = location; node is not null; node = node.Parent)
-            if (node.Parent is ExportAssignmentNode export && export.Expression == node
-                && node is IdentifierNode or PropertyAccessExpressionNode
-                || node.Parent is ExportSpecifierNode specifier && (specifier.Name == node || specifier.PropertyName == node))
-                return true;
-        return false;
     }
 }

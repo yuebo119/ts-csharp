@@ -389,7 +389,7 @@ public sealed partial class ModuleResolver
             if (!Relative(name) && options.Paths is { } paths)
             {
                 Message(Messages.X_paths_option_is_specified_looking_for_a_pattern_to_match_module_name_0, name);
-                var mapped = Paths(extensions, name, options.PathsBasePath ?? resolver.cwd, paths,
+                var mapped = Paths(name, options.PathsBasePath ?? resolver.cwd, paths,
                     candidate => RelativeLoad(extensions, candidate));
                 if (mapped is not null)
                     return mapped;
@@ -580,7 +580,7 @@ public sealed partial class ModuleResolver
                     return await ExportsAsync(info, rest.Length == 0 ? Utf8Literals.Dot : Utf8Literals.CurrentDirectoryPrefix + rest, ext).ConfigureAwait(false);
                 if (rest.Length != 0 && VersionPaths(info) is { ValueKind: JsonValueKind.Object } paths
                     && CompilerOptions.ParsePaths(paths) is { } mappings
-                    && Paths(ext, rest, packageDirectory, mappings, Load) is { } mapped)
+                    && Paths(rest, packageDirectory, mappings, Load) is { } mapped)
                     return mapped;
             }
             return Load(candidate);

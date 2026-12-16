@@ -8,8 +8,7 @@ namespace TypeScript.Compiler.Checking;
 // syntax and binding may be shared by programs; these objects must not be shared.
 public abstract class Type
 {
-    // r90 全量迁移切片 2：字段不再存在对象里，全部落在 TypeStore 的 32 字节记录中。
-    // 对象只剩 Context 与 Id（约 32 字节），记录区按 id 顺序排列。
+    // 字段落在 TypeStore 的 32 字节记录中；对象只保留 Context 与 Id（约 32 字节）。
     public TypeContext Context { get; }
     public uint Id { get; }
 
@@ -43,9 +42,8 @@ public abstract class Type
     {
         Context = context;
         Id = context.NextTypeId();
-        // 注册表是所有句柄视图的解析目标，迁移完成后删除。
+        // 注册表供 ConstituentList 按 id 取回对象。
         context.Store.Register(this);
-        // 记录此时还没有值，直接写初始字段，不能走 Write(this)（那会读到未初始化的记录）。
         var handle = Handle;
         context.Store.SetFlags(handle, flags);
         context.Store.SetObjectFlags(handle, objectFlags);
@@ -229,8 +227,8 @@ public sealed class EvolvingArrayType : ObjectType
 
 public abstract class UnionOrIntersectionType : StructuredType
 {
-    // r90 全量迁移切片 1：成员表进 TypeStore 的 TypeId 数据区，类型只持 (offset,count) 句柄。
-    // 消费面仍按 IReadOnlyList<Type> 读，经 id → Type 注册表解析；迁移后期该表与视图一起删除。
+    // 成员表存在 TypeStore 的 TypeId 数据区，类型只持 (offset,count) 句柄；
+    // 消费面通过 ConstituentList 按 IReadOnlyList<Type> 读取。
     private readonly int handleOffset;
     private readonly int handleCount;
     public IReadOnlyList<Type> Types { get; }

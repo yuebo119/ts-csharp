@@ -48,17 +48,9 @@ npx hereby csharp:package
 node csharp/tools/verify-package.mjs
 ```
 
-The following tools describe the earlier foundation experiments. Their native execution commands are outside the current publish-only validation policy; phase 8 runs correctness and performance checks on Release CoreCLR.
+NativeAOT's default x64 baseline does not enable AVX; host-native measurement builds pass `/p:IlcInstructionSet=native` and record `OptimizationPreference=Speed`. Retained CPU compatibility remains a release-packaging gate. Shared source uses portable SIMD-backed BCL count/search/UTF-8/hash operations; it has no x86-specific intrinsic dependency.
 
-`freeze-reference` extracts the pinned sources into a new ignored directory, builds an embedded oracle, runs the Go suite, and records tests/assets/contracts. To import an already verified run from this exact revision, pass `--events <gotestsum.jsonl>`; the imported file hash is recorded, but the script cannot prove the provenance of an arbitrary external event file. The initial evidence imports the full reference run recorded in the plan. Refreshing the reference revision is an explicit operation, not an automatic update to current HEAD.
-
-`pipeline` builds the probe inside the archived module, publishes the host-native candidate with locked dependencies, and checks the independently implemented C# pipeline against Go. The C# experiment uses packet version 9 with byte positions; the oracle translates Go's record coordinates for comparison through the unchanged JavaScript decoder. The class and arena variants both scan UTF-8. The runner takes performance measurements only with `--benchmark`. `measure-pipeline` verifies artifact/input hashes and measures five sequential native processes without rebuilding. No existing compiler baselines are overwritten. First publishing for a new RID needs a deliberate lockfile refresh; publishing success without execution does not validate that target.
-
-`verify-profiles` exercises the native producer and independently reads six profiles with `go tool pprof`. The producer uses real CPU/allocation/heap counters, bounded phase aggregation, cooperative checkpoints with NativeAOT stack names, and weak source-owner tracking. Exact phase/process totals are separate from approximate stack attribution; heap source counters are separate from whole-process heap bytes. Go is a development consumer, not a candidate runtime dependency. The earlier `profile.mjs` EventPipe experiment remains optional historical tooling.
-
-NativeAOT's default x64 baseline does not enable AVX. The runner passes `/p:IlcInstructionSet=native`, publishes into `built/csharp/native-host`, and records `OptimizationPreference=Speed`. The final pipeline results are in `pipeline-summary.json`, `pipeline-measurements.json`, and `native-profile-summary.json`. Only the host-native configuration is measured, as requested. Retained CPU compatibility remains a release-packaging gate. Shared source uses portable SIMD-backed BCL count/search/UTF-8/hash operations; it has no x86-specific intrinsic dependency.
-
-The original `run-experiments.mjs` and `remeasure.mjs` retain the foundation/primitive and uniform-record studies. The phase-1 storage decision comes from the complete typed pipeline, not those earlier hydration timings. Do not run builds, repository suites or profiling alongside measurement. Refresh checked-in evidence and the phase report after reviewing new results.
+Do not run builds, repository suites or profiling alongside measurement. Refresh checked-in evidence and the phase report after reviewing new results.
 
 To check C# formatting:
 
@@ -68,4 +60,4 @@ Push-Location csharp
 Pop-Location
 ```
 
-See [contracts](compatibility/contracts.md), the historical [phase-1 report](../docs/csharp-phase-0-1-results.md), and `phase1-scope.generated.json` for scope. The full compiler now uses typed classes and UTF-8/WTF-8 text throughout. The older representation experiments are not measurements of the current compiler.
+See [contracts](compatibility/contracts.md) and the historical [phase-1 report](../docs/csharp-phase-0-1-results.md) for scope. The full compiler uses typed classes and UTF-8/WTF-8 text throughout. The older representation experiments are not measurements of the current compiler.
