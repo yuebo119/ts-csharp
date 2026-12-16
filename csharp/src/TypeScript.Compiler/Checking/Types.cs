@@ -8,45 +8,44 @@ namespace TypeScript.Compiler.Checking;
 // syntax and binding may be shared by programs; these objects must not be shared.
 public abstract class Type
 {
-    // 字段落在 TypeStore 的 32 字节记录中；对象只保留 Context 与 Id（约 32 字节）。
+    private TypeFlags flags;
+    private ObjectFlags objectFlags;
+    private Symbol? symbol;
+    private TypeAlias? alias;
+
     public TypeContext Context { get; }
     public uint Id { get; }
 
-    private TypeId Handle => new(Id);
-
     public TypeFlags Flags
     {
-        get => Context.Store.FlagsOf(Handle);
-        internal set => Context.Store.SetFlags(Handle, value);
+        get => flags;
+        internal set => flags = value;
     }
 
     public ObjectFlags ObjectFlags
     {
-        get => Context.Store.ObjectFlagsOf(Handle);
-        internal set => Context.Store.SetObjectFlags(Handle, value);
+        get => objectFlags;
+        internal set => objectFlags = value;
     }
 
     public Symbol? Symbol
     {
-        get => Context.Store.SymbolOf(Handle);
-        internal set => Context.Store.SetSymbol(Handle, value);
+        get => symbol;
+        internal set => symbol = value;
     }
 
     public TypeAlias? Alias
     {
-        get => Context.Store.AliasOf(Handle);
-        internal set => Context.Store.SetAlias(Handle, value);
+        get => alias;
+        internal set => alias = value;
     }
 
     private protected Type(TypeContext context, TypeFlags flags, ObjectFlags objectFlags = 0)
     {
         Context = context;
         Id = context.NextTypeId();
-        // 注册表供 ConstituentList 按 id 取回对象。
-        context.Store.Register(this);
-        var handle = Handle;
-        context.Store.SetFlags(handle, flags);
-        context.Store.SetObjectFlags(handle, objectFlags);
+        this.flags = flags;
+        this.objectFlags = objectFlags;
         context.Capture?.TypeCreated(this, context.TraceRecorder);
     }
 
@@ -227,11 +226,9 @@ public sealed class EvolvingArrayType : ObjectType
 
 public abstract class UnionOrIntersectionType : StructuredType
 {
-    // 成员表存在 TypeStore 的 TypeId 数据区，类型只持 (offset,count) 句柄；
-    // 消费面通过 ConstituentList 按 IReadOnlyList<Type> 读取。
-    private readonly int handleOffset;
-    private readonly int handleCount;
+    private readonly Type[] types;
     public IReadOnlyList<Type> Types { get; }
+    internal ReadOnlySpan<Type> TypesSpan => types;
     internal Dictionary<Utf8String, Symbol>? PropertyCache { get; set; }
     internal Dictionary<Utf8String, Symbol>? PropertyCacheWithoutFunctionAugment { get; set; }
     internal IReadOnlyList<Symbol>? ResolvedProperties { get; set; }
@@ -239,18 +236,12 @@ public abstract class UnionOrIntersectionType : StructuredType
     private protected UnionOrIntersectionType(TypeContext context, TypeFlags flags, ObjectFlags objectFlags, ReadOnlySpan<Type> types)
         : base(context, flags, objectFlags)
     {
-        (handleOffset, handleCount) = context.Store.AllocateIds(types);
-        Types = new TypeStore.ConstituentList(context.Store, handleOffset, handleCount);
-    }
-
-    /// <summary>Identity membership over the handle list, by reference. Sorted-order searching is
-    /// not used here: C4 was measured at +5.7% with `TypeOrder` and is closed (report §1.5).</summary>
-    internal bool ContainsIdentical(Type type)
-    {
-        for (int i = 0; i < Types.Count; i++)
-            if (ReferenceEquals(Types[i], type))
-                return true;
-        return false;
+        // A bare array is the IReadOnlyList view; TypesSpan exposes the same storage internally,
+        // so the previous read-only wrapper was one extra allocation per union and intersection.
+        // r90 T3-2 slice 1 moved this list into the store's data area behind a handle and measured
+        // +1.5% on d149 (5/5 pairs slower), so the array is back: see docs/csharp-perf-report-r90.md §6.
+        this.types = types.ToArray();
+        Types = this.types;
     }
 }
 
