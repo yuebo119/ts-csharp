@@ -70,7 +70,161 @@ internal sealed class TypeStore
     private TypeRecord[]?[] recordChunks = new TypeRecord[]?[64];
     private int records;
 
+    // r90 全量迁移的脚手架：id → Type 解析表与 TypeId 数据区。迁移完成后（记录成为权威、
+    // 消费方直接按 id 读）这张表会被删掉；它是中间态必需品，因为 541 处 `.Types` 仍要拿到对象。
+    private Type?[]? registry;
+    private int[]?[]? idChunks;
+    private int idChunksUsed;
+    private int idCursor;
+    private const int IdChunkShift = 14;                       // 16384 个 int 每块
+    private const int IdPerChunk = 1 << IdChunkShift;          // 16384 * 4 B = 64 KiB
+    private const int IdChunkMask = IdPerChunk - 1;
+
     internal int RecordCount => records;
+
+    /// <summary>Registers the object behind an id so handle consumers can resolve it during migration.</summary>
+    internal void Register(Type type)
+    {
+        uint id = type.Id;
+        if (registry is null)
+            registry = new Type?[Math.Max(16, (int)id + 1)];
+        else if (id >= registry.Length)
+        {
+            int size = registry.Length;
+            while (id >= size)
+                size *= 2;
+            Array.Resize(ref registry, size);
+        }
+        registry[id] = type;
+    }
+
+    internal Type TypeAt(TypeId id) => registry![id.Value]!;
+
+    /// <summary>Copies a constituent list into the TypeId data area and returns the handle.
+    /// Lists longer than one chunk get a dedicated block (negative count encodes it).</summary>
+    internal (int Offset, int Count) AllocateIds(ReadOnlySpan<Type> types)
+    {
+        int length = types.Length;
+        if (length == 0)
+            return (0, 0);
+        if (length > IdPerChunk)
+        {
+            var block = new int[length];
+            for (int i = 0; i < length; i++)
+                block[i] = (int)types[i].Id;
+            largeIdBlocks.Add(block);
+            return (largeIdBlocks.Count - 1, -length);
+        }
+        int index = idCursor >> IdChunkShift;
+        int local = idCursor & IdChunkMask;
+        if (idChunks is null || index >= idChunksUsed || local + length > IdPerChunk)
+        {
+            index = idChunksUsed++;
+            EnsureIdChunk(index);
+            idCursor = index << IdChunkShift;
+            local = 0;
+        }
+        int slot = idCursor;
+        var chunk = idChunks![slot >> IdChunkShift]!;
+        for (int i = 0; i < length; i++)
+            chunk[local + i] = (int)types[i].Id;
+        idCursor = slot + length;
+        return (slot, length);
+    }
+
+    private readonly List<int[]> largeIdBlocks = [];
+
+    private void EnsureIdChunk(int index)
+    {
+        if (idChunks is null)
+            idChunks = new int[8][];
+        else if (index >= idChunks.Length)
+            Array.Resize(ref idChunks, Math.Max(index + 1, idChunks.Length * 2));
+        idChunks[index] ??= new int[IdPerChunk];
+    }
+
+    /// <summary>Handle read used by the id-backed views.</summary>
+    internal Type ConstituentAt(int offset, int count, int index)
+    {
+        int id = count < 0 ? largeIdBlocks[offset][index]
+            : idChunks![offset >> IdChunkShift]![(offset & IdChunkMask) + index];
+        return TypeAt(new TypeId((uint)id));
+    }
+
+    /// <summary>Read-only view over a TypeId sequence in the data area. During migration it resolves
+    /// ids through the registry; once records become authoritative the resolver goes away and the
+    /// hot consumers read ids directly.</summary>
+    internal sealed class ConstituentList(TypeStore store, int offset, int count) : IReadOnlyList<Type>
+    {
+        public int Count => count < 0 ? -count : count;
+
+        public Type this[int index]
+        {
+            get
+            {
+                if ((uint)index >= (uint)Count)
+                    throw new ArgumentOutOfRangeException(nameof(index));
+                return store.ConstituentAt(offset, count, index);
+            }
+        }
+
+        public IEnumerator<Type> GetEnumerator()
+        {
+            for (int i = 0; i < Count; i++)
+                yield return store.ConstituentAt(offset, count, i);
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    // ---- 记录即权威（r90 全量迁移切片 2）----
+    // 每个 Type 只保留 Context 与 Id；Flags/ObjectFlags/Symbol/Alias 全部落在 32 字节记录里。
+    // 读路径多一次块寻址，换来对象从约 160 字节降到 32 字节与记录区的顺序布局。
+    private ref TypeRecord RecordOf(TypeId id)
+    {
+        int chunk = (int)(id.Value >> RecordChunkShift);
+        var chunkArray = chunk < recordChunks.Length ? recordChunks[chunk] : null;
+        chunkArray ??= EnsureChunk(chunk);
+        if ((int)id.Value >= records)
+            records = (int)id.Value + 1;
+        return ref chunkArray[id.Value & RecordChunkMask];
+    }
+
+    internal TypeFlags FlagsOf(TypeId id) => RecordOf(id).Flags;
+
+    internal void SetFlags(TypeId id, TypeFlags value)
+    {
+        ref var record = ref RecordOf(id);
+        record.Id = id.Value;
+        record.Flags = value;
+    }
+
+    internal ObjectFlags ObjectFlagsOf(TypeId id) => RecordOf(id).ObjectFlags;
+
+    internal void SetObjectFlags(TypeId id, ObjectFlags value)
+    {
+        ref var record = ref RecordOf(id);
+        record.Id = id.Value;
+        record.ObjectFlags = value;
+    }
+
+    internal Binding.Symbol? SymbolOf(TypeId id) => RecordOf(id).Symbol;
+
+    internal void SetSymbol(TypeId id, Binding.Symbol? value)
+    {
+        ref var record = ref RecordOf(id);
+        record.Id = id.Value;
+        record.Symbol = value;
+    }
+
+    internal TypeAlias? AliasOf(TypeId id) => RecordOf(id).Alias;
+
+    internal void SetAlias(TypeId id, TypeAlias? value)
+    {
+        ref var record = ref RecordOf(id);
+        record.Id = id.Value;
+        record.Alias = value;
+    }
 
     /// <summary>Mirrors one type into its record. Called from the <see cref="Type"/> constructor and
     /// again whenever Symbol, Alias or (while verifying) Flags/ObjectFlags change.</summary>
