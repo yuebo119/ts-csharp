@@ -20,10 +20,10 @@ public sealed partial class EmitContext
         }
     }
 
-    private readonly Stack<EnvironmentScope> variableScopes = [], lexicalScopes = [];
+    private readonly Stack<EnvironmentScope> variableScopes = new(8), lexicalScopes = new(8);
     // Scopes are pushed and popped in lock step and their lists are consumed (copied) by the End
     // calls, so a bounded pool replaces the per-function-body scope and its three list objects.
-    private readonly Stack<EnvironmentScope> scopePool = [];
+    private readonly Stack<EnvironmentScope> scopePool = new(16);
 
     private EnvironmentScope RentScope() => scopePool.TryPop(out var pooled) ? pooled : new();
 

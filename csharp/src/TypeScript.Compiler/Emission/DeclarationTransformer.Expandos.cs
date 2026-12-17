@@ -45,7 +45,13 @@ internal sealed partial class DeclarationTransformer
             deferred.Add(node);
             return;
         }
-        if (declaration is FunctionDeclarationNode { Body: null } && !host.Declarations.OfType<FunctionDeclarationNode>().Any(function => function.Body is not null)) return;
+        if (declaration is FunctionDeclarationNode { Body: null })
+        {
+            bool hasImplementedBody = false;
+            foreach (var hostDeclaration in host.Declarations)
+                if (hostDeclaration is FunctionDeclarationNode { Body: not null }) { hasImplementedBody = true; break; }
+            if (!hasImplementedBody) return;
+        }
         var name = F.NewIdentifier(leftmost.Text);
         await ExpandoHostAsync(name, declaration);
         if (!expandoMembers.TryGetValue(root, out var members)) expandoMembers.Add(root, members = []);
@@ -57,7 +63,9 @@ internal sealed partial class DeclarationTransformer
         try
         {
             SetDiagnosticContext(node);
-            bool hasExport = members.Any(member => member is ExportDeclarationNode);
+            bool hasExport = false;
+            for (int i = 0; i < members.Count; i++)
+                if (members[i] is ExportDeclarationNode) { hasExport = true; break; }
             if (node.Right is IdentifierNode)
             {
                 if (!hasExport) ExportExistingMembers();
@@ -102,12 +110,31 @@ internal sealed partial class DeclarationTransformer
             needsDeclare = true;
             var modifiers = Modifiers(root);
             needsDeclare = saved.Declare;
-            bool defaultExport = modifiers?.Any(modifier => modifier.Kind == K.DefaultKeyword) == true
-                && modifiers.Any(modifier => modifier.Kind == K.ExportKeyword);
+            bool defaultExport = false;
+            if (modifiers is not null)
+            {
+                bool hasDefault = false, hasExportMarker = false;
+                for (int i = 0; i < modifiers.Count; i++)
+                {
+                    if (modifiers[i].Kind == K.DefaultKeyword) hasDefault = true;
+                    else if (modifiers[i].Kind == K.ExportKeyword) hasExportMarker = true;
+                }
+                defaultExport = hasDefault && hasExportMarker;
+            }
             if (defaultExport)
-                modifiers = new([F.NewToken(K.DeclareKeyword), .. modifiers!.Where(modifier => modifier.Kind is not (K.DefaultKeyword or K.ExportKeyword or K.DeclareKeyword))]);
+            {
+                int kept = 0;
+                for (int i = 0; i < modifiers!.Count; i++)
+                    if (modifiers[i].Kind is not (K.DefaultKeyword or K.ExportKeyword or K.DeclareKeyword)) kept++;
+                var filtered = new SyntaxNode[kept + 1];
+                filtered[0] = F.NewToken(K.DeclareKeyword);
+                int index = 1;
+                for (int i = 0; i < modifiers.Count; i++)
+                    if (modifiers[i].Kind is not (K.DefaultKeyword or K.ExportKeyword or K.DeclareKeyword)) filtered[index++] = modifiers[i];
+                modifiers = new(filtered);
+            }
             SetDiagnosticContext(declaration);
-            List<SyntaxNode> replacements = [];
+            SyntaxNode replacement;
             if (declaration is FunctionDeclarationNode function)
             {
                 var updated = Context.Clone(function);
@@ -116,15 +143,15 @@ internal sealed partial class DeclarationTransformer
                 updated.Parameters = await ParametersAsync(function, function.Parameters);
                 updated.Type = await EnsureTypeAsync(function);
                 updated.FullSignature = null; updated.Body = null;
-                replacements.Add(updated);
+                replacement = updated;
             }
             else if (declaration is VariableDeclarationNode { Initializer: FunctionExpressionNode or ArrowFunctionNode } variable)
             {
                 var functionNode = variable.Initializer!;
                 var signature = (IFunctionSignature)functionNode;
-                replacements.Add(F.NewFunctionDeclaration(modifiers, functionNode is FunctionExpressionNode expression ? expression.AsteriskToken : null,
+                replacement = F.NewFunctionDeclaration(modifiers, functionNode is FunctionExpressionNode expression ? expression.AsteriskToken : null,
                     F.NewIdentifier(name.Text), await TypeParametersAsync(functionNode, signature.TypeParameters), await ParametersAsync(functionNode, signature.Parameters),
-                    await EnsureTypeAsync(functionNode), null, null));
+                    await EnsureTypeAsync(functionNode), null, null);
             }
             else { expandoHosts[root] = await TopLevelAsync(declaration); return; }
             await ReportExpandoErrorsAsync(declaration);
@@ -132,9 +159,10 @@ internal sealed partial class DeclarationTransformer
             {
                 if (declaration.Parent is SourceFileNode) hasModuleIndicator = true;
                 hasScopeMarker = true;
-                replacements.Add(F.NewExportAssignment(null, false, null, name));
+                expandoHosts[root] = F.NewSyntaxList([replacement, F.NewExportAssignment(null, false, null, name)]);
             }
-            expandoHosts[root] = F.NewSyntaxList(replacements.ToArray());
+            else
+                expandoHosts[root] = F.NewSyntaxList([replacement]);
             if (lateStatements.ContainsKey(root)) lateStatements[root] = await FullExpandoAsync(root);
         }
         finally { RestoreContext(saved); }
@@ -146,12 +174,33 @@ internal sealed partial class DeclarationTransformer
             foreach (var assignment in deferred) await ExpandoAssignmentAsync(assignment);
         var host = expandoHosts.GetValueOrDefault(root);
         if (host is null || !expandoMembers.TryGetValue(root, out var members)) return host;
-        var named = Parts(host).FirstOrDefault(node => SemanticSyntax.Name(node) is not null);
+        SyntaxNode? named = null;
+        if (host is SyntaxListNode hostList)
+        {
+            var children = hostList.Children;
+            for (int i = 0; i < children.Length; i++)
+                if (SemanticSyntax.Name(children[i]) is not null) { named = children[i]; break; }
+        }
+        else if (SemanticSyntax.Name(host) is not null) named = host;
         if (named is null) return host;
         var name = Context.Clone(SemanticSyntax.Name(named)!);
-        var modifiers = named.ModifierList is { } mods ? new NodeList(mods.Select(Context.Clone).ToArray()) : null;
+        NodeList? modifiers = null;
+        if (named.ModifierList is { } mods)
+        {
+            var copies = new SyntaxNode[mods.Count];
+            for (int i = 0; i < copies.Length; i++) copies[i] = Context.Clone(mods[i]);
+            modifiers = new(copies);
+        }
         var space = F.NewModuleDeclaration(modifiers, K.NamespaceKeyword, name, null, F.NewModuleBlock(new(members.ToArray())));
-        return F.NewSyntaxList([.. Parts(host), space]);
+        if (host is SyntaxListNode partsList)
+        {
+            var children = partsList.Children;
+            var combined = new SyntaxNode[children.Length + 1];
+            Array.Copy(children, combined, children.Length);
+            combined[^1] = space;
+            return F.NewSyntaxList(combined);
+        }
+        return F.NewSyntaxList([host, space]);
     }
 
     private async ValueTask ReportExpandoErrorsAsync(SyntaxNode node)

@@ -176,7 +176,7 @@ public sealed partial class CompilerProgram
                             RemoveComments = options.RemoveComments == true, NewLine = NewLine,
                             NoEmitHelpers = options.NoEmitHelpers == true, TargetYear = options.EmitTargetYear,
                             InlineSources = options.InlineSources == true
-                        }, context, tree.Statements?.Count + PendingCapacityMargin ?? 0);
+                        }, context, 3 * (tree.Statements?.Count ?? 0) + PendingCapacityMargin);
                         if (emitOptions.PipelineDeclarationTransform && emitOptions.Only == EmitOnly.All && paths.Declaration.Length != 0)
                             // Off the calling thread: PrintAsync prints synchronously before its first
                             // await, so without Task.Run the JavaScript print would finish before the
@@ -231,7 +231,7 @@ public sealed partial class CompilerProgram
                                 MapSourcePosition = mapping is null ? null : (file, position) => file.FileName != source.FileName
                                     ? new(file.FileName, file.Source, position) : mapping.Map.TryMapExactPosition(position, out int original)
                                         ? new(originalName, mapping.Original, original) : null
-                            }, pass.Context);
+                            }, pass.Context, 3 * (tree.Statements?.Count ?? 0) + PendingCapacityMargin);
                             using (CompilationCapture.Measure("print"u8))
                                 await PrintAsync(tree, printer, paths.Declaration, paths.DeclarationMap, !signature && options.DeclarationMap == true, false);
                         }

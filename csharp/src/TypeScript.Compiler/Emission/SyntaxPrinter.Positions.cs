@@ -10,7 +10,7 @@ public sealed partial class SyntaxPrinter
         Utf8String newLine = default, int indentSize = 4, EmitContext? context = null, CancellationToken cancellation = default,
         PrinterOptions? options = null)
     {
-        if (newLine.IsEmpty) newLine = "\n"u8;
+        if (newLine.IsEmpty) newLine = Utf8Literals.NewLine;
         var positions = new PrintPositions();
         var printer = new SyntaxPrinter(options ?? new()
         {

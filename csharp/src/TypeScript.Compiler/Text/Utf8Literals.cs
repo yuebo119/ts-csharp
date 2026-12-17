@@ -13,6 +13,13 @@ internal static class Utf8Literals
     internal static readonly Utf8String NewLine = "\n"u8;
     internal static readonly Utf8String AssertPrefix = "{ assert: "u8;
     internal static readonly Utf8String WithPrefix = "{ with: "u8;
+    internal static readonly Utf8String AssertSpace = "assert "u8;
+    internal static readonly Utf8String WithSpace = "with "u8;
+    internal static readonly Utf8String NewDot = "new."u8;
+    internal static readonly Utf8String ImportDot = "import."u8;
+    internal static readonly Utf8String DeferPrefix = "defer "u8;
+    internal static readonly Utf8String ExtendsClause = " extends "u8;
+    internal static readonly Utf8String ImplementsClause = " implements "u8;
     internal static readonly Utf8String ZeroCommaPrefix = "(0, "u8;
     internal static readonly Utf8String AMD = "AMD"u8;
     internal static readonly Utf8String ATypeCannotBeUsedAs = "A type cannot be used as a value."u8;

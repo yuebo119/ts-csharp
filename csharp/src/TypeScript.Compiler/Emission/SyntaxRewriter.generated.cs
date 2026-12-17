@@ -2,182 +2,363 @@
 #nullable enable
 // ast.json SHA256 9ab3dfc6a2ff155ec1e315c6fee3deba8fe77c74256761ed38f475296a569574
 using TypeScript.Compiler.Ast;
+using TypeScript.Compiler.Syntax;
+using K = TypeScript.Compiler.Syntax.SyntaxKind;
 
 namespace TypeScript.Compiler.Emission;
 
 public abstract partial class SyntaxRewriter
 {
-    protected ValueTask<SyntaxNode?> VisitEachChildAsync(SyntaxNode node) => node switch
+    protected ValueTask<SyntaxNode?> VisitEachChildAsync(SyntaxNode node)
     {
-        QualifiedNameNode value => VisitChildrenAsync(value),
-        ComputedPropertyNameNode value => VisitChildrenAsync(value),
-        DecoratorNode value => VisitChildrenAsync(value),
-        IfStatementNode value => VisitChildrenAsync(value),
-        DoStatementNode value => VisitChildrenAsync(value),
-        WhileStatementNode value => VisitChildrenAsync(value),
-        ForStatementNode value => VisitChildrenAsync(value),
-        ForInOrOfStatementNode value => VisitChildrenAsync(value),
-        BreakStatementNode value => VisitChildrenAsync(value),
-        ContinueStatementNode value => VisitChildrenAsync(value),
-        ReturnStatementNode value => VisitChildrenAsync(value),
-        WithStatementNode value => VisitChildrenAsync(value),
-        SwitchStatementNode value => VisitChildrenAsync(value),
-        CaseBlockNode value => VisitChildrenAsync(value),
-        CaseOrDefaultClauseNode value => VisitChildrenAsync(value),
-        ThrowStatementNode value => VisitChildrenAsync(value),
-        TryStatementNode value => VisitChildrenAsync(value),
-        CatchClauseNode value => VisitChildrenAsync(value),
-        LabeledStatementNode value => VisitChildrenAsync(value),
-        ExpressionStatementNode value => VisitChildrenAsync(value),
-        BlockNode value => VisitChildrenAsync(value),
-        VariableStatementNode value => VisitChildrenAsync(value),
-        VariableDeclarationNode value => VisitChildrenAsync(value),
-        VariableDeclarationListNode value => VisitChildrenAsync(value),
-        BindingPatternNode value => VisitChildrenAsync(value),
-        ParameterDeclarationNode value => VisitChildrenAsync(value),
-        BindingElementNode value => VisitChildrenAsync(value),
-        MissingDeclarationNode value => VisitChildrenAsync(value),
-        FunctionDeclarationNode value => VisitChildrenAsync(value),
-        ClassDeclarationNode value => VisitChildrenAsync(value),
-        ClassExpressionNode value => VisitChildrenAsync(value),
-        HeritageClauseNode value => VisitChildrenAsync(value),
-        InterfaceDeclarationNode value => VisitChildrenAsync(value),
-        TypeAliasDeclarationNode value => VisitChildrenAsync(value),
-        EnumMemberNode value => VisitChildrenAsync(value),
-        EnumDeclarationNode value => VisitChildrenAsync(value),
-        ModuleBlockNode value => VisitChildrenAsync(value),
-        ImportDeclarationNode value => VisitChildrenAsync(value),
-        ExternalModuleReferenceNode value => VisitChildrenAsync(value),
-        NamespaceImportNode value => VisitChildrenAsync(value),
-        NamedImportsNode value => VisitChildrenAsync(value),
-        ExportAssignmentNode value => VisitChildrenAsync(value),
-        NamespaceExportDeclarationNode value => VisitChildrenAsync(value),
-        NamespaceExportNode value => VisitChildrenAsync(value),
-        NamedExportsNode value => VisitChildrenAsync(value),
-        ExportSpecifierNode value => VisitChildrenAsync(value),
-        CallSignatureDeclarationNode value => VisitChildrenAsync(value),
-        ConstructSignatureDeclarationNode value => VisitChildrenAsync(value),
-        ConstructorDeclarationNode value => VisitChildrenAsync(value),
-        GetAccessorDeclarationNode value => VisitChildrenAsync(value),
-        SetAccessorDeclarationNode value => VisitChildrenAsync(value),
-        IndexSignatureDeclarationNode value => VisitChildrenAsync(value),
-        MethodSignatureDeclarationNode value => VisitChildrenAsync(value),
-        MethodDeclarationNode value => VisitChildrenAsync(value),
-        PropertySignatureDeclarationNode value => VisitChildrenAsync(value),
-        PropertyDeclarationNode value => VisitChildrenAsync(value),
-        ClassStaticBlockDeclarationNode value => VisitChildrenAsync(value),
-        BinaryExpressionNode value => VisitChildrenAsync(value),
-        PrefixUnaryExpressionNode value => VisitChildrenAsync(value),
-        PostfixUnaryExpressionNode value => VisitChildrenAsync(value),
-        YieldExpressionNode value => VisitChildrenAsync(value),
-        ArrowFunctionNode value => VisitChildrenAsync(value),
-        FunctionExpressionNode value => VisitChildrenAsync(value),
-        AsExpressionNode value => VisitChildrenAsync(value),
-        SatisfiesExpressionNode value => VisitChildrenAsync(value),
-        ConditionalExpressionNode value => VisitChildrenAsync(value),
-        PropertyAccessExpressionNode value => VisitChildrenAsync(value),
-        ElementAccessExpressionNode value => VisitChildrenAsync(value),
-        CallExpressionNode value => VisitChildrenAsync(value),
-        NewExpressionNode value => VisitChildrenAsync(value),
-        MetaPropertyNode value => VisitChildrenAsync(value),
-        NonNullExpressionNode value => VisitChildrenAsync(value),
-        SpreadElementNode value => VisitChildrenAsync(value),
-        TemplateExpressionNode value => VisitChildrenAsync(value),
-        TemplateSpanNode value => VisitChildrenAsync(value),
-        TaggedTemplateExpressionNode value => VisitChildrenAsync(value),
-        ParenthesizedExpressionNode value => VisitChildrenAsync(value),
-        ArrayLiteralExpressionNode value => VisitChildrenAsync(value),
-        ObjectLiteralExpressionNode value => VisitChildrenAsync(value),
-        SpreadAssignmentNode value => VisitChildrenAsync(value),
-        PropertyAssignmentNode value => VisitChildrenAsync(value),
-        ShorthandPropertyAssignmentNode value => VisitChildrenAsync(value),
-        DeleteExpressionNode value => VisitChildrenAsync(value),
-        TypeOfExpressionNode value => VisitChildrenAsync(value),
-        VoidExpressionNode value => VisitChildrenAsync(value),
-        AwaitExpressionNode value => VisitChildrenAsync(value),
-        TypeAssertionNode value => VisitChildrenAsync(value),
-        UnionTypeNode value => VisitChildrenAsync(value),
-        IntersectionTypeNode value => VisitChildrenAsync(value),
-        ConditionalTypeNode value => VisitChildrenAsync(value),
-        TypeOperatorNode value => VisitChildrenAsync(value),
-        InferTypeNode value => VisitChildrenAsync(value),
-        ArrayTypeNode value => VisitChildrenAsync(value),
-        IndexedAccessTypeNode value => VisitChildrenAsync(value),
-        TypeReferenceNode value => VisitChildrenAsync(value),
-        ExpressionWithTypeArgumentsNode value => VisitChildrenAsync(value),
-        LiteralTypeNode value => VisitChildrenAsync(value),
-        TypePredicateNode value => VisitChildrenAsync(value),
-        ImportAttributeNode value => VisitChildrenAsync(value),
-        ImportAttributesNode value => VisitChildrenAsync(value),
-        TypeQueryNode value => VisitChildrenAsync(value),
-        MappedTypeNode value => VisitChildrenAsync(value),
-        TypeLiteralNode value => VisitChildrenAsync(value),
-        TupleTypeNode value => VisitChildrenAsync(value),
-        NamedTupleMemberNode value => VisitChildrenAsync(value),
-        OptionalTypeNode value => VisitChildrenAsync(value),
-        RestTypeNode value => VisitChildrenAsync(value),
-        ParenthesizedTypeNode value => VisitChildrenAsync(value),
-        FunctionTypeNode value => VisitChildrenAsync(value),
-        ConstructorTypeNode value => VisitChildrenAsync(value),
-        TemplateLiteralTypeNode value => VisitChildrenAsync(value),
-        TemplateLiteralTypeSpanNode value => VisitChildrenAsync(value),
-        SyntheticExpressionNode value => VisitChildrenAsync(value),
-        PartiallyEmittedExpressionNode value => VisitChildrenAsync(value),
-        JsxElementNode value => VisitChildrenAsync(value),
-        JsxAttributesNode value => VisitChildrenAsync(value),
-        JsxNamespacedNameNode value => VisitChildrenAsync(value),
-        JsxOpeningElementNode value => VisitChildrenAsync(value),
-        JsxSelfClosingElementNode value => VisitChildrenAsync(value),
-        JsxFragmentNode value => VisitChildrenAsync(value),
-        JsxAttributeNode value => VisitChildrenAsync(value),
-        JsxSpreadAttributeNode value => VisitChildrenAsync(value),
-        JsxClosingElementNode value => VisitChildrenAsync(value),
-        JsxExpressionNode value => VisitChildrenAsync(value),
-        SyntaxListNode value => VisitChildrenAsync(value),
-        JSDocNode value => VisitChildrenAsync(value),
-        JSDocTypeExpressionNode value => VisitChildrenAsync(value),
-        JSDocNonNullableTypeNode value => VisitChildrenAsync(value),
-        JSDocNullableTypeNode value => VisitChildrenAsync(value),
-        JSDocVariadicTypeNode value => VisitChildrenAsync(value),
-        JSDocOptionalTypeNode value => VisitChildrenAsync(value),
-        JSDocTypeTagNode value => VisitChildrenAsync(value),
-        JSDocUnknownTagNode value => VisitChildrenAsync(value),
-        JSDocTemplateTagNode value => VisitChildrenAsync(value),
-        JSDocReturnTagNode value => VisitChildrenAsync(value),
-        JSDocPublicTagNode value => VisitChildrenAsync(value),
-        JSDocPrivateTagNode value => VisitChildrenAsync(value),
-        JSDocProtectedTagNode value => VisitChildrenAsync(value),
-        JSDocReadonlyTagNode value => VisitChildrenAsync(value),
-        JSDocOverrideTagNode value => VisitChildrenAsync(value),
-        JSDocDeprecatedTagNode value => VisitChildrenAsync(value),
-        JSDocSeeTagNode value => VisitChildrenAsync(value),
-        JSDocImplementsTagNode value => VisitChildrenAsync(value),
-        JSDocAugmentsTagNode value => VisitChildrenAsync(value),
-        JSDocSatisfiesTagNode value => VisitChildrenAsync(value),
-        JSDocThrowsTagNode value => VisitChildrenAsync(value),
-        JSDocThisTagNode value => VisitChildrenAsync(value),
-        JSDocImportTagNode value => VisitChildrenAsync(value),
-        JSDocCallbackTagNode value => VisitChildrenAsync(value),
-        JSDocOverloadTagNode value => VisitChildrenAsync(value),
-        JSDocTypedefTagNode value => VisitChildrenAsync(value),
-        JSDocSignatureNode value => VisitChildrenAsync(value),
-        JSDocNameReferenceNode value => VisitChildrenAsync(value),
-        SourceFileNode value => VisitChildrenAsync(value),
-        ModuleDeclarationNode value => VisitChildrenAsync(value),
-        ImportEqualsDeclarationNode value => VisitChildrenAsync(value),
-        ExportDeclarationNode value => VisitChildrenAsync(value),
-        ImportTypeNode value => VisitChildrenAsync(value),
-        ImportClauseNode value => VisitChildrenAsync(value),
-        ImportSpecifierNode value => VisitChildrenAsync(value),
-        JSDocLinkNode value => VisitChildrenAsync(value),
-        JSDocLinkPlainNode value => VisitChildrenAsync(value),
-        JSDocLinkCodeNode value => VisitChildrenAsync(value),
-        TypeParameterDeclarationNode value => VisitChildrenAsync(value),
-        SyntheticReferenceExpressionNode value => VisitChildrenAsync(value),
-        JSDocTypeLiteralNode value => VisitChildrenAsync(value),
-        JSDocParameterOrPropertyTagNode value => VisitChildrenAsync(value),
-        _ => ValueTask.FromResult<SyntaxNode?>(node)
-    };
+        // SyntaxKind jump table instead of a type-pattern chain: the previous switch tested node
+        // classes sequentially per visited node (CastHelpers.IsInstanceOfClass in the managed trace).
+        switch (node.Kind)
+        {
+            case K.QualifiedName:
+                return VisitChildrenAsync((QualifiedNameNode)node);
+            case K.ComputedPropertyName:
+                return VisitChildrenAsync((ComputedPropertyNameNode)node);
+            case K.Decorator:
+                return VisitChildrenAsync((DecoratorNode)node);
+            case K.IfStatement:
+                return VisitChildrenAsync((IfStatementNode)node);
+            case K.DoStatement:
+                return VisitChildrenAsync((DoStatementNode)node);
+            case K.WhileStatement:
+                return VisitChildrenAsync((WhileStatementNode)node);
+            case K.ForStatement:
+                return VisitChildrenAsync((ForStatementNode)node);
+            case K.ForInStatement:
+            case K.ForOfStatement:
+                return VisitChildrenAsync((ForInOrOfStatementNode)node);
+            case K.BreakStatement:
+                return VisitChildrenAsync((BreakStatementNode)node);
+            case K.ContinueStatement:
+                return VisitChildrenAsync((ContinueStatementNode)node);
+            case K.ReturnStatement:
+                return VisitChildrenAsync((ReturnStatementNode)node);
+            case K.WithStatement:
+                return VisitChildrenAsync((WithStatementNode)node);
+            case K.SwitchStatement:
+                return VisitChildrenAsync((SwitchStatementNode)node);
+            case K.CaseBlock:
+                return VisitChildrenAsync((CaseBlockNode)node);
+            case K.CaseClause:
+            case K.DefaultClause:
+                return VisitChildrenAsync((CaseOrDefaultClauseNode)node);
+            case K.ThrowStatement:
+                return VisitChildrenAsync((ThrowStatementNode)node);
+            case K.TryStatement:
+                return VisitChildrenAsync((TryStatementNode)node);
+            case K.CatchClause:
+                return VisitChildrenAsync((CatchClauseNode)node);
+            case K.LabeledStatement:
+                return VisitChildrenAsync((LabeledStatementNode)node);
+            case K.ExpressionStatement:
+                return VisitChildrenAsync((ExpressionStatementNode)node);
+            case K.Block:
+                return VisitChildrenAsync((BlockNode)node);
+            case K.VariableStatement:
+                return VisitChildrenAsync((VariableStatementNode)node);
+            case K.VariableDeclaration:
+                return VisitChildrenAsync((VariableDeclarationNode)node);
+            case K.VariableDeclarationList:
+                return VisitChildrenAsync((VariableDeclarationListNode)node);
+            case K.ObjectBindingPattern:
+            case K.ArrayBindingPattern:
+                return VisitChildrenAsync((BindingPatternNode)node);
+            case K.Parameter:
+                return VisitChildrenAsync((ParameterDeclarationNode)node);
+            case K.BindingElement:
+                return VisitChildrenAsync((BindingElementNode)node);
+            case K.MissingDeclaration:
+                return VisitChildrenAsync((MissingDeclarationNode)node);
+            case K.FunctionDeclaration:
+                return VisitChildrenAsync((FunctionDeclarationNode)node);
+            case K.ClassDeclaration:
+                return VisitChildrenAsync((ClassDeclarationNode)node);
+            case K.ClassExpression:
+                return VisitChildrenAsync((ClassExpressionNode)node);
+            case K.HeritageClause:
+                return VisitChildrenAsync((HeritageClauseNode)node);
+            case K.InterfaceDeclaration:
+                return VisitChildrenAsync((InterfaceDeclarationNode)node);
+            case K.TypeAliasDeclaration:
+            case K.JSTypeAliasDeclaration:
+                return VisitChildrenAsync((TypeAliasDeclarationNode)node);
+            case K.EnumMember:
+                return VisitChildrenAsync((EnumMemberNode)node);
+            case K.EnumDeclaration:
+                return VisitChildrenAsync((EnumDeclarationNode)node);
+            case K.ModuleBlock:
+                return VisitChildrenAsync((ModuleBlockNode)node);
+            case K.ImportDeclaration:
+            case K.JSImportDeclaration:
+                return VisitChildrenAsync((ImportDeclarationNode)node);
+            case K.ExternalModuleReference:
+                return VisitChildrenAsync((ExternalModuleReferenceNode)node);
+            case K.NamespaceImport:
+                return VisitChildrenAsync((NamespaceImportNode)node);
+            case K.NamedImports:
+                return VisitChildrenAsync((NamedImportsNode)node);
+            case K.ExportAssignment:
+                return VisitChildrenAsync((ExportAssignmentNode)node);
+            case K.NamespaceExportDeclaration:
+                return VisitChildrenAsync((NamespaceExportDeclarationNode)node);
+            case K.NamespaceExport:
+                return VisitChildrenAsync((NamespaceExportNode)node);
+            case K.NamedExports:
+                return VisitChildrenAsync((NamedExportsNode)node);
+            case K.ExportSpecifier:
+                return VisitChildrenAsync((ExportSpecifierNode)node);
+            case K.CallSignature:
+                return VisitChildrenAsync((CallSignatureDeclarationNode)node);
+            case K.ConstructSignature:
+                return VisitChildrenAsync((ConstructSignatureDeclarationNode)node);
+            case K.Constructor:
+                return VisitChildrenAsync((ConstructorDeclarationNode)node);
+            case K.GetAccessor:
+                return VisitChildrenAsync((GetAccessorDeclarationNode)node);
+            case K.SetAccessor:
+                return VisitChildrenAsync((SetAccessorDeclarationNode)node);
+            case K.IndexSignature:
+                return VisitChildrenAsync((IndexSignatureDeclarationNode)node);
+            case K.MethodSignature:
+                return VisitChildrenAsync((MethodSignatureDeclarationNode)node);
+            case K.MethodDeclaration:
+                return VisitChildrenAsync((MethodDeclarationNode)node);
+            case K.PropertySignature:
+                return VisitChildrenAsync((PropertySignatureDeclarationNode)node);
+            case K.PropertyDeclaration:
+                return VisitChildrenAsync((PropertyDeclarationNode)node);
+            case K.ClassStaticBlockDeclaration:
+                return VisitChildrenAsync((ClassStaticBlockDeclarationNode)node);
+            case K.BinaryExpression:
+                return VisitChildrenAsync((BinaryExpressionNode)node);
+            case K.PrefixUnaryExpression:
+                return VisitChildrenAsync((PrefixUnaryExpressionNode)node);
+            case K.PostfixUnaryExpression:
+                return VisitChildrenAsync((PostfixUnaryExpressionNode)node);
+            case K.YieldExpression:
+                return VisitChildrenAsync((YieldExpressionNode)node);
+            case K.ArrowFunction:
+                return VisitChildrenAsync((ArrowFunctionNode)node);
+            case K.FunctionExpression:
+                return VisitChildrenAsync((FunctionExpressionNode)node);
+            case K.AsExpression:
+                return VisitChildrenAsync((AsExpressionNode)node);
+            case K.SatisfiesExpression:
+                return VisitChildrenAsync((SatisfiesExpressionNode)node);
+            case K.ConditionalExpression:
+                return VisitChildrenAsync((ConditionalExpressionNode)node);
+            case K.PropertyAccessExpression:
+                return VisitChildrenAsync((PropertyAccessExpressionNode)node);
+            case K.ElementAccessExpression:
+                return VisitChildrenAsync((ElementAccessExpressionNode)node);
+            case K.CallExpression:
+                return VisitChildrenAsync((CallExpressionNode)node);
+            case K.NewExpression:
+                return VisitChildrenAsync((NewExpressionNode)node);
+            case K.MetaProperty:
+                return VisitChildrenAsync((MetaPropertyNode)node);
+            case K.NonNullExpression:
+                return VisitChildrenAsync((NonNullExpressionNode)node);
+            case K.SpreadElement:
+                return VisitChildrenAsync((SpreadElementNode)node);
+            case K.TemplateExpression:
+                return VisitChildrenAsync((TemplateExpressionNode)node);
+            case K.TemplateSpan:
+                return VisitChildrenAsync((TemplateSpanNode)node);
+            case K.TaggedTemplateExpression:
+                return VisitChildrenAsync((TaggedTemplateExpressionNode)node);
+            case K.ParenthesizedExpression:
+                return VisitChildrenAsync((ParenthesizedExpressionNode)node);
+            case K.ArrayLiteralExpression:
+                return VisitChildrenAsync((ArrayLiteralExpressionNode)node);
+            case K.ObjectLiteralExpression:
+                return VisitChildrenAsync((ObjectLiteralExpressionNode)node);
+            case K.SpreadAssignment:
+                return VisitChildrenAsync((SpreadAssignmentNode)node);
+            case K.PropertyAssignment:
+                return VisitChildrenAsync((PropertyAssignmentNode)node);
+            case K.ShorthandPropertyAssignment:
+                return VisitChildrenAsync((ShorthandPropertyAssignmentNode)node);
+            case K.DeleteExpression:
+                return VisitChildrenAsync((DeleteExpressionNode)node);
+            case K.TypeOfExpression:
+                return VisitChildrenAsync((TypeOfExpressionNode)node);
+            case K.VoidExpression:
+                return VisitChildrenAsync((VoidExpressionNode)node);
+            case K.AwaitExpression:
+                return VisitChildrenAsync((AwaitExpressionNode)node);
+            case K.TypeAssertionExpression:
+                return VisitChildrenAsync((TypeAssertionNode)node);
+            case K.UnionType:
+                return VisitChildrenAsync((UnionTypeNode)node);
+            case K.IntersectionType:
+                return VisitChildrenAsync((IntersectionTypeNode)node);
+            case K.ConditionalType:
+                return VisitChildrenAsync((ConditionalTypeNode)node);
+            case K.TypeOperator:
+                return VisitChildrenAsync((TypeOperatorNode)node);
+            case K.InferType:
+                return VisitChildrenAsync((InferTypeNode)node);
+            case K.ArrayType:
+                return VisitChildrenAsync((ArrayTypeNode)node);
+            case K.IndexedAccessType:
+                return VisitChildrenAsync((IndexedAccessTypeNode)node);
+            case K.TypeReference:
+                return VisitChildrenAsync((TypeReferenceNode)node);
+            case K.ExpressionWithTypeArguments:
+                return VisitChildrenAsync((ExpressionWithTypeArgumentsNode)node);
+            case K.LiteralType:
+                return VisitChildrenAsync((LiteralTypeNode)node);
+            case K.TypePredicate:
+                return VisitChildrenAsync((TypePredicateNode)node);
+            case K.ImportAttribute:
+                return VisitChildrenAsync((ImportAttributeNode)node);
+            case K.ImportAttributes:
+                return VisitChildrenAsync((ImportAttributesNode)node);
+            case K.TypeQuery:
+                return VisitChildrenAsync((TypeQueryNode)node);
+            case K.MappedType:
+                return VisitChildrenAsync((MappedTypeNode)node);
+            case K.TypeLiteral:
+                return VisitChildrenAsync((TypeLiteralNode)node);
+            case K.TupleType:
+                return VisitChildrenAsync((TupleTypeNode)node);
+            case K.NamedTupleMember:
+                return VisitChildrenAsync((NamedTupleMemberNode)node);
+            case K.OptionalType:
+                return VisitChildrenAsync((OptionalTypeNode)node);
+            case K.RestType:
+                return VisitChildrenAsync((RestTypeNode)node);
+            case K.ParenthesizedType:
+                return VisitChildrenAsync((ParenthesizedTypeNode)node);
+            case K.FunctionType:
+                return VisitChildrenAsync((FunctionTypeNode)node);
+            case K.ConstructorType:
+                return VisitChildrenAsync((ConstructorTypeNode)node);
+            case K.TemplateLiteralType:
+                return VisitChildrenAsync((TemplateLiteralTypeNode)node);
+            case K.TemplateLiteralTypeSpan:
+                return VisitChildrenAsync((TemplateLiteralTypeSpanNode)node);
+            case K.SyntheticExpression:
+                return VisitChildrenAsync((SyntheticExpressionNode)node);
+            case K.PartiallyEmittedExpression:
+                return VisitChildrenAsync((PartiallyEmittedExpressionNode)node);
+            case K.JsxElement:
+                return VisitChildrenAsync((JsxElementNode)node);
+            case K.JsxAttributes:
+                return VisitChildrenAsync((JsxAttributesNode)node);
+            case K.JsxNamespacedName:
+                return VisitChildrenAsync((JsxNamespacedNameNode)node);
+            case K.JsxOpeningElement:
+                return VisitChildrenAsync((JsxOpeningElementNode)node);
+            case K.JsxSelfClosingElement:
+                return VisitChildrenAsync((JsxSelfClosingElementNode)node);
+            case K.JsxFragment:
+                return VisitChildrenAsync((JsxFragmentNode)node);
+            case K.JsxAttribute:
+                return VisitChildrenAsync((JsxAttributeNode)node);
+            case K.JsxSpreadAttribute:
+                return VisitChildrenAsync((JsxSpreadAttributeNode)node);
+            case K.JsxClosingElement:
+                return VisitChildrenAsync((JsxClosingElementNode)node);
+            case K.JsxExpression:
+                return VisitChildrenAsync((JsxExpressionNode)node);
+            case K.SyntaxList:
+                return VisitChildrenAsync((SyntaxListNode)node);
+            case K.JSDoc:
+                return VisitChildrenAsync((JSDocNode)node);
+            case K.JSDocTypeExpression:
+                return VisitChildrenAsync((JSDocTypeExpressionNode)node);
+            case K.JSDocNonNullableType:
+                return VisitChildrenAsync((JSDocNonNullableTypeNode)node);
+            case K.JSDocNullableType:
+                return VisitChildrenAsync((JSDocNullableTypeNode)node);
+            case K.JSDocVariadicType:
+                return VisitChildrenAsync((JSDocVariadicTypeNode)node);
+            case K.JSDocOptionalType:
+                return VisitChildrenAsync((JSDocOptionalTypeNode)node);
+            case K.JSDocTypeTag:
+                return VisitChildrenAsync((JSDocTypeTagNode)node);
+            case K.JSDocUnknownTag:
+                return VisitChildrenAsync((JSDocUnknownTagNode)node);
+            case K.JSDocTemplateTag:
+                return VisitChildrenAsync((JSDocTemplateTagNode)node);
+            case K.JSDocReturnTag:
+                return VisitChildrenAsync((JSDocReturnTagNode)node);
+            case K.JSDocPublicTag:
+                return VisitChildrenAsync((JSDocPublicTagNode)node);
+            case K.JSDocPrivateTag:
+                return VisitChildrenAsync((JSDocPrivateTagNode)node);
+            case K.JSDocProtectedTag:
+                return VisitChildrenAsync((JSDocProtectedTagNode)node);
+            case K.JSDocReadonlyTag:
+                return VisitChildrenAsync((JSDocReadonlyTagNode)node);
+            case K.JSDocOverrideTag:
+                return VisitChildrenAsync((JSDocOverrideTagNode)node);
+            case K.JSDocDeprecatedTag:
+                return VisitChildrenAsync((JSDocDeprecatedTagNode)node);
+            case K.JSDocSeeTag:
+                return VisitChildrenAsync((JSDocSeeTagNode)node);
+            case K.JSDocImplementsTag:
+                return VisitChildrenAsync((JSDocImplementsTagNode)node);
+            case K.JSDocAugmentsTag:
+                return VisitChildrenAsync((JSDocAugmentsTagNode)node);
+            case K.JSDocSatisfiesTag:
+                return VisitChildrenAsync((JSDocSatisfiesTagNode)node);
+            case K.JSDocThrowsTag:
+                return VisitChildrenAsync((JSDocThrowsTagNode)node);
+            case K.JSDocThisTag:
+                return VisitChildrenAsync((JSDocThisTagNode)node);
+            case K.JSDocImportTag:
+                return VisitChildrenAsync((JSDocImportTagNode)node);
+            case K.JSDocCallbackTag:
+                return VisitChildrenAsync((JSDocCallbackTagNode)node);
+            case K.JSDocOverloadTag:
+                return VisitChildrenAsync((JSDocOverloadTagNode)node);
+            case K.JSDocTypedefTag:
+                return VisitChildrenAsync((JSDocTypedefTagNode)node);
+            case K.JSDocSignature:
+                return VisitChildrenAsync((JSDocSignatureNode)node);
+            case K.JSDocNameReference:
+                return VisitChildrenAsync((JSDocNameReferenceNode)node);
+            case K.SourceFile:
+                return VisitChildrenAsync((SourceFileNode)node);
+            case K.ModuleDeclaration:
+                return VisitChildrenAsync((ModuleDeclarationNode)node);
+            case K.ImportEqualsDeclaration:
+                return VisitChildrenAsync((ImportEqualsDeclarationNode)node);
+            case K.ExportDeclaration:
+                return VisitChildrenAsync((ExportDeclarationNode)node);
+            case K.ImportType:
+                return VisitChildrenAsync((ImportTypeNode)node);
+            case K.ImportClause:
+                return VisitChildrenAsync((ImportClauseNode)node);
+            case K.ImportSpecifier:
+                return VisitChildrenAsync((ImportSpecifierNode)node);
+            case K.JSDocLink:
+                return VisitChildrenAsync((JSDocLinkNode)node);
+            case K.JSDocLinkPlain:
+                return VisitChildrenAsync((JSDocLinkPlainNode)node);
+            case K.JSDocLinkCode:
+                return VisitChildrenAsync((JSDocLinkCodeNode)node);
+            case K.TypeParameter:
+                return VisitChildrenAsync((TypeParameterDeclarationNode)node);
+            case K.SyntheticReferenceExpression:
+                return VisitChildrenAsync((SyntheticReferenceExpressionNode)node);
+            case K.JSDocTypeLiteral:
+                return VisitChildrenAsync((JSDocTypeLiteralNode)node);
+            case K.JSDocParameterTag:
+            case K.JSDocPropertyTag:
+                return VisitChildrenAsync((JSDocParameterOrPropertyTagNode)node);
+            default:
+                return ValueTask.FromResult<SyntaxNode?>(node);
+        }
+    }
 
     private async ValueTask<SyntaxNode?> VisitChildrenAsync(QualifiedNameNode node)
     {

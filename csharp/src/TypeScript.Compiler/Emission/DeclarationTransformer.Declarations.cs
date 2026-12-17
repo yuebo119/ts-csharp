@@ -1,3 +1,4 @@
+using System.Buffers;
 using TypeScript.Compiler.Ast;
 using TypeScript.Compiler.Binding;
 using TypeScript.Compiler.Checking;
@@ -40,12 +41,35 @@ internal sealed partial class DeclarationTransformer
     private async ValueTask<SyntaxNode?> VariablesAsync(VariableStatementNode node)
     {
         if (node.DeclarationList is not VariableDeclarationListNode list) return null;
-        List<SyntaxNode> imports = [], ordinary = [];
-        foreach (var declaration in list.Declarations ?? new([]))
-            (checker.Symbols.Binding(source)?.CommonJSModuleIndicator is not null && RequireVariable(declaration) ? imports : ordinary).Add(declaration);
-        var visitedImports = await VisitListAsync(new(imports.ToArray()));
-        var declarations = await VisitListAsync(new(ordinary.ToArray()));
-        if (declarations is null || declarations.Count == 0) return visitedImports is { Count: > 0 } ? F.NewSyntaxList(visitedImports.ToArray()) : null;
+        var sourceDeclarations = list.Declarations;
+        NodeList? visitedImports = null;
+        NodeList? declarations;
+        if (checker.Symbols.Binding(source)?.CommonJSModuleIndicator is not null && sourceDeclarations is not null)
+        {
+            int importCount = 0, ordinaryCount = 0;
+            for (int i = 0; i < sourceDeclarations.Count; i++)
+                if (RequireVariable(sourceDeclarations[i])) importCount++;
+                else ordinaryCount++;
+            if (importCount != 0)
+            {
+                var imports = new SyntaxNode[importCount];
+                var ordinary = ordinaryCount == 0 ? null : new SyntaxNode[ordinaryCount];
+                int importIndex = 0, ordinaryIndex = 0;
+                for (int i = 0; i < sourceDeclarations.Count; i++)
+                {
+                    var declaration = sourceDeclarations[i];
+                    if (RequireVariable(declaration)) imports[importIndex++] = declaration;
+                    else ordinary![ordinaryIndex++] = declaration;
+                }
+                visitedImports = await VisitListAsync(new(imports));
+                declarations = await VisitListAsync(ordinary is null ? new NodeList([]) : new(ordinary));
+            }
+            else
+                declarations = await VisitListAsync(sourceDeclarations);
+        }
+        else
+            declarations = await VisitListAsync(sourceDeclarations);
+        if (declarations is null || declarations.Count == 0) return visitedImports is { Count: > 0 } ? F.NewSyntaxList(visitedImports.AsSpan().ToArray()) : null;
         var updatedList = Context.Clone(list);
         updatedList.Declarations = declarations;
         if ((list.Flags & NodeFlags.Using) != 0) updatedList.Flags = NodeFlags.Const;
@@ -58,13 +82,65 @@ internal sealed partial class DeclarationTransformer
     private async ValueTask<SyntaxNode?> VariableAsync(VariableDeclarationNode node)
     {
         if (checker.Symbols.Binding(source)?.CommonJSModuleIndicator is not null && RequireVariable(node)) return RequireImport(node);
-        if (node.Name is BindingPatternNode pattern && pattern.DescendantsAndSelf().Any(child => child is BindingElementNode { Initializer: not null }))
+        if (node.Name is BindingPatternNode pattern)
         {
-            List<SyntaxNode> results = [];
-            foreach (var child in pattern.DescendantsAndSelf().OfType<BindingElementNode>())
-                if (child.Name is not (null or BindingPatternNode) && await BindingVisibleAsync(child))
-                    results.Add(F.NewVariableDeclaration(child.Name, null, await EnsureTypeAsync(child), null));
-            return results.Count == 0 ? null : F.NewSyntaxList(results.ToArray());
+            var stack = ArrayPool<SyntaxNode>.Shared.Rent(16);
+            bool hasInitializer = false;
+            int candidateCount = 0;
+            try
+            {
+                int top = 0;
+                stack[top++] = pattern;
+                while (top > 0)
+                {
+                    var child = stack[--top];
+                    if (child is BindingElementNode element)
+                    {
+                        if (element.Initializer is not null) hasInitializer = true;
+                        if (element.Name is not (null or BindingPatternNode)) candidateCount++;
+                    }
+                    for (int i = child.ChildCount - 1; i >= 0; i--)
+                    {
+                        if (top == stack.Length)
+                        {
+                            var larger = ArrayPool<SyntaxNode>.Shared.Rent(stack.Length * 2);
+                            Array.Copy(stack, larger, top);
+                            ArrayPool<SyntaxNode>.Shared.Return(stack, clearArray: true);
+                            stack = larger;
+                        }
+                        stack[top++] = child.GetChild(i);
+                    }
+                }
+                if (hasInitializer)
+                {
+                    if (candidateCount == 0) return null;
+                    var results = new SyntaxNode[candidateCount];
+                    int count = 0;
+                    top = 0;
+                    stack[top++] = pattern;
+                    while (top > 0)
+                    {
+                        var child = stack[--top];
+                        if (child is BindingElementNode element && element.Name is not (null or BindingPatternNode) && await BindingVisibleAsync(element))
+                            results[count++] = F.NewVariableDeclaration(element.Name, null, await EnsureTypeAsync(element), null);
+                        for (int i = child.ChildCount - 1; i >= 0; i--)
+                        {
+                            if (top == stack.Length)
+                            {
+                                var larger = ArrayPool<SyntaxNode>.Shared.Rent(stack.Length * 2);
+                                Array.Copy(stack, larger, top);
+                                ArrayPool<SyntaxNode>.Shared.Return(stack, clearArray: true);
+                                stack = larger;
+                            }
+                            stack[top++] = child.GetChild(i);
+                        }
+                    }
+                    if (count == 0) return null;
+                    if (count != results.Length) Array.Resize(ref results, count);
+                    return F.NewSyntaxList(results);
+                }
+            }
+            finally { ArrayPool<SyntaxNode>.Shared.Return(stack, clearArray: true); }
         }
         suppressDiagnostics = true;
         var result = Context.Clone(node);
@@ -77,20 +153,25 @@ internal sealed partial class DeclarationTransformer
 
     private async ValueTask<SyntaxNode> EnumAsync(EnumDeclarationNode node)
     {
-        List<SyntaxNode> members = [];
-        foreach (var member in (node.Members ?? new([])).Cast<EnumMemberNode>())
-        {
-            if (StripInternal(member)) continue;
-            var value = await checker.GetEnumMemberValueForEmitAsync(member, Cancellation);
-            if (options.IsolatedDeclarations == true && member.Initializer is not null && value.HasExternalReferences && member.Name is not ComputedPropertyNameNode)
-                Report(member, Messages.Enum_member_initializers_must_be_computable_without_references_to_external_symbols_with_isolatedDeclarations);
-            var updated = Context.Clone(member);
-            updated.Initializer = Context.ConstantExpression(value.Value);
-            members.Add(updated);
-        }
+        var sourceMembers = node.Members;
+        var members = new SyntaxNode[sourceMembers?.Count ?? 0];
+        int memberCount = 0;
+        if (sourceMembers is not null)
+            for (int i = 0; i < sourceMembers.Count; i++)
+            {
+                if (sourceMembers[i] is not EnumMemberNode member) continue;
+                if (StripInternal(member)) continue;
+                var value = await checker.GetEnumMemberValueForEmitAsync(member, Cancellation);
+                if (options.IsolatedDeclarations == true && member.Initializer is not null && value.HasExternalReferences && member.Name is not ComputedPropertyNameNode)
+                    Report(member, Messages.Enum_member_initializers_must_be_computable_without_references_to_external_symbols_with_isolatedDeclarations);
+                var updated = Context.Clone(member);
+                updated.Initializer = Context.ConstantExpression(value.Value);
+                members[memberCount++] = updated;
+            }
+        if (memberCount != members.Length) Array.Resize(ref members, memberCount);
         var result = Context.Clone(node);
         result.Modifiers = Modifiers(node);
-        result.Members = new(members.ToArray());
+        result.Members = new(members);
         return result;
     }
 
@@ -109,10 +190,23 @@ internal sealed partial class DeclarationTransformer
                 needsScopeMarker = hasScopeMarker = false;
                 var statements = await ReplaceLateAsync(await VisitListAsync(block.Statements));
                 if ((node.Flags & NodeFlags.Ambient) != 0) needsScopeMarker = false;
-                if ((node.Flags & NodeFlags.Reparsed) == 0 && node.Keyword != K.GlobalKeyword && !hasScopeMarker
-                    && !(statements?.Any(statement => statement is ExportDeclarationNode or ExportAssignmentNode) ?? false))
-                    statements = needsScopeMarker ? new([.. statements ?? new([]), ModuleUtilities.EmptyExport(F)])
-                        : new((statements ?? new([])).Select(StripExport).ToArray(), statements?.Pos ?? -1, statements?.End ?? -1);
+                bool hasExport = false;
+                if (statements is not null)
+                    for (int i = 0; i < statements.Count; i++)
+                        if (statements[i] is ExportDeclarationNode or ExportAssignmentNode) { hasExport = true; break; }
+                if ((node.Flags & NodeFlags.Reparsed) == 0 && node.Keyword != K.GlobalKeyword && !hasScopeMarker && !hasExport)
+                {
+                    if (needsScopeMarker)
+                        statements = new([.. statements ?? new([]), ModuleUtilities.EmptyExport(F)]);
+                    else
+                    {
+                        var sourceStatements = statements ?? new NodeList([]);
+                        var stripped = new SyntaxNode[sourceStatements.Count];
+                        for (int i = 0; i < stripped.Length; i++)
+                            stripped[i] = StripExport(sourceStatements[i]);
+                        statements = new(stripped, statements?.Pos ?? -1, statements?.End ?? -1);
+                    }
+                }
                 var updatedBlock = Context.Clone(block);
                 updatedBlock.Statements = statements;
                 result.Body = updatedBlock;
@@ -139,35 +233,69 @@ internal sealed partial class DeclarationTransformer
 
     private async ValueTask<NodeList> ClassMembersAsync(SyntaxNode node, NodeList? members)
     {
-        List<SyntaxNode> properties = [];
+        ConstructorDeclarationNode? constructor = null;
+        if (members is not null)
+            for (int i = 0; i < members.Count; i++)
+                if (members[i] is ConstructorDeclarationNode candidate && candidate.Body is not null)
+                {
+                    constructor = candidate;
+                    break;
+                }
+        int propertyCount = 0;
+        if (constructor?.Parameters is { } countParameters)
+            for (int i = 0; i < countParameters.Count; i++)
+            {
+                var parameter = (ParameterDeclarationNode)countParameters[i];
+                if ((CombinedFlags(parameter) & ModifierFlags.ParameterPropertyModifier) == 0 || StripInternal(parameter)) continue;
+                if (parameter.Name is IdentifierNode) propertyCount++;
+                else if (parameter.Name is BindingPatternNode pattern)
+                    foreach (var child in pattern.DescendantsAndSelf())
+                        if (child is BindingElementNode { Name: IdentifierNode }) propertyCount++;
+            }
+        var properties = new SyntaxNode[propertyCount];
+        int propertyIndex = 0;
         var saved = tracker.DiagnosticSelector;
         try
         {
-            var constructor = members?.OfType<ConstructorDeclarationNode>().FirstOrDefault(candidate => candidate.Body is not null);
-            foreach (var parameter in constructor?.Parameters ?? new([]))
-            {
-                if ((CombinedFlags(parameter) & ModifierFlags.ParameterPropertyModifier) == 0 || StripInternal(parameter)) continue;
-                var p = (ParameterDeclarationNode)parameter;
-                tracker.DiagnosticSelector = result => DeclarationDiagnostics.ForNode(p, result);
-                if (p.Name is IdentifierNode)
-                    properties.Add(Located(F.NewPropertyDeclaration(Modifiers(p), p.Name, p.QuestionToken, await EnsureTypeAsync(p), await InitializerAsync(p)), p));
-                else if (p.Name is BindingPatternNode pattern)
-                    foreach (var element in pattern.DescendantsAndSelf().OfType<BindingElementNode>())
-                        if (element.Name is IdentifierNode)
-                            properties.Add(F.NewPropertyDeclaration(Modifiers(p), element.Name, p.QuestionToken, await EnsureTypeAsync(element), await InitializerAsync(element)));
-            }
+            if (constructor?.Parameters is { } constructorParameters)
+                for (int i = 0; i < constructorParameters.Count; i++)
+                {
+                    var parameter = constructorParameters[i];
+                    if ((CombinedFlags(parameter) & ModifierFlags.ParameterPropertyModifier) == 0 || StripInternal(parameter)) continue;
+                    var p = (ParameterDeclarationNode)parameter;
+                    tracker.DiagnosticSelector = result => DeclarationDiagnostics.ForNode(p, result);
+                    if (p.Name is IdentifierNode)
+                        properties[propertyIndex++] = Located(F.NewPropertyDeclaration(Modifiers(p), p.Name, p.QuestionToken, await EnsureTypeAsync(p), await InitializerAsync(p)), p);
+                    else if (p.Name is BindingPatternNode pattern)
+                        foreach (var child in pattern.DescendantsAndSelf())
+                            if (child is BindingElementNode element && element.Name is IdentifierNode)
+                                properties[propertyIndex++] = F.NewPropertyDeclaration(Modifiers(p), element.Name, p.QuestionToken, await EnsureTypeAsync(element), await InitializerAsync(element));
+                }
         }
         finally { tracker.DiagnosticSelector = saved; }
-        List<SyntaxNode> result = [];
-        if (members?.Any(member => SemanticSyntax.Name(member) is PrivateIdentifierNode) == true)
-            result.Add(F.NewPropertyDeclaration(null, F.NewPrivateIdentifier("#private"u8), null, null, null));
+        bool hasPrivateName = false;
+        if (members is not null)
+            for (int i = 0; i < members.Count; i++)
+                if (SemanticSyntax.Name(members[i]) is PrivateIdentifierNode) { hasPrivateName = true; break; }
         var indexes = await checker.CreateLateBoundIndexesForEmitAsync(node, enclosing, Context, BuilderFlags, tracker, InternalFlags, Cancellation);
         await FlushInferenceAsync();
-        if (indexes is not null) result.AddRange(indexes);
-        result.AddRange(properties);
-        if ((node.Flags & NodeFlags.JavaScriptFile) != 0) result.AddRange(await ThisPropertiesAsync(node, members));
-        if (await VisitListAsync(members) is { } visited) result.AddRange(visited);
-        return new(result.ToArray());
+        IReadOnlyList<SyntaxNode>? extra = (node.Flags & NodeFlags.JavaScriptFile) != 0
+            ? await ThisPropertiesAsync(node, members) : null;
+        var visited = await VisitListAsync(members);
+        int resultCount = (hasPrivateName ? 1 : 0) + (indexes?.Count ?? 0) + properties.Length + (extra?.Count ?? 0) + (visited?.Count ?? 0);
+        if (resultCount == 0) return new NodeList([]);
+        var result = new SyntaxNode[resultCount];
+        int index = 0;
+        if (hasPrivateName)
+            result[index++] = F.NewPropertyDeclaration(null, F.NewPrivateIdentifier("#private"u8), null, null, null);
+        if (indexes is not null)
+            for (int i = 0; i < indexes.Count; i++) result[index++] = indexes[i];
+        for (int i = 0; i < properties.Length; i++) result[index++] = properties[i];
+        if (extra is not null)
+            for (int i = 0; i < extra.Count; i++) result[index++] = extra[i];
+        if (visited is not null)
+            for (int i = 0; i < visited.Count; i++) result[index++] = visited[i];
+        return new(result);
     }
 
     private async ValueTask<SyntaxNode> ClassAsync(ClassDeclarationNode node)
@@ -180,8 +308,15 @@ internal sealed partial class DeclarationTransformer
             result.Modifiers = Modifiers(node);
             result.TypeParameters = await TypeParametersAsync(node, node.TypeParameters);
             result.Members = await ClassMembersAsync(node, node.Members);
-            var extends = node.HeritageClauses?.OfType<HeritageClauseNode>().FirstOrDefault(clause => clause.Token == K.ExtendsKeyword);
-            if (extends?.Types?.FirstOrDefault() is ExpressionWithTypeArgumentsNode { Expression: { } expression } baseType
+            HeritageClauseNode? extendsClause = null;
+            if (node.HeritageClauses is { } heritageClauses)
+                for (int i = 0; i < heritageClauses.Count; i++)
+                    if (heritageClauses[i] is HeritageClauseNode clause && clause.Token == K.ExtendsKeyword)
+                    {
+                        extendsClause = clause;
+                        break;
+                    }
+            if ((extendsClause?.Types is { Count: > 0 } extendsTypes ? extendsTypes[0] : null) is ExpressionWithTypeArgumentsNode { Expression: { } expression } baseType
                 && !ConstantEvaluator.EntityName(expression) && expression.Kind != K.NullKeyword)
             {
                 tracker.ReportInferenceFallback(expression);
@@ -194,7 +329,7 @@ internal sealed partial class DeclarationTransformer
                 var updatedBase = Context.Clone(baseType);
                 updatedBase.Expression = name;
                 updatedBase.TypeArguments = await VisitListAsync(baseType.TypeArguments);
-                var updatedExtends = Context.Clone(extends!);
+                var updatedExtends = Context.Clone(extendsClause!);
                 updatedExtends.Types = new([updatedBase]);
                 result.HeritageClauses = new([updatedExtends, .. await VisitListAsync(node.HeritageClauses) ?? new([])]);
                 return F.NewSyntaxList([statement, result]);
@@ -241,9 +376,23 @@ internal sealed partial class DeclarationTransformer
             if (clause.NamedBindings is NamespaceImportNode space && await checker.IsDeclarationVisibleAsync(space, Cancellation)) bindings = space;
             else if (clause.NamedBindings is NamedImportsNode imports)
             {
-                List<SyntaxNode> elements = [];
-                foreach (var element in imports.Elements ?? new([])) if (await checker.IsDeclarationVisibleAsync(element, Cancellation)) elements.Add(element);
-                if (elements.Count > 0) { var updated = Context.Clone(imports); updated.Elements = new(elements.ToArray()); bindings = updated; }
+                if (imports.Elements is { Count: > 0 } importElements)
+                {
+                    var elements = new SyntaxNode[importElements.Count];
+                    int elementCount = 0;
+                    for (int i = 0; i < importElements.Count; i++)
+                    {
+                        var element = importElements[i];
+                        if (await checker.IsDeclarationVisibleAsync(element, Cancellation)) elements[elementCount++] = element;
+                    }
+                    if (elementCount > 0)
+                    {
+                        if (elementCount != elements.Length) Array.Resize(ref elements, elementCount);
+                        var updated = Context.Clone(imports);
+                        updated.Elements = new(elements);
+                        bindings = updated;
+                    }
+                }
             }
             if (name is not null || bindings is not null)
             {

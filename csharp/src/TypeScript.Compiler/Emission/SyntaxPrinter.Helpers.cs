@@ -81,6 +81,18 @@ public sealed partial class SyntaxPrinter
         return offset;
     }
 
+    private static int AddPrologues(PartBlock parts, NodeList? statements)
+    {
+        int offset = 0;
+        if (statements is not null)
+            while (offset < statements.Count && statements[offset] is ExpressionStatementNode { Expression: StringLiteralNode })
+            {
+                parts.AddSimple(Part.NewLineFlag);
+                parts.AddNode(statements[offset++]);
+            }
+        return offset;
+    }
+
     private void WriteDirectives(SourceFileNode file)
     {
         WriteReferences("path"u8, file.ReferencedFiles);

@@ -954,7 +954,7 @@ public sealed partial class SyntaxPrinter
         Push(N(qualified.Left), T(Utf8Literals.Dot), N(qualified.Right));
 
     private void Emit(MetaPropertyNode meta) =>
-        Push(T(Utf8String.Concat(TokenFacts.Text(meta.KeywordToken), "."u8)), N(meta.Name));
+        Push(T(meta.KeywordToken == K.NewKeyword ? Utf8Literals.NewDot : Utf8Literals.ImportDot), N(meta.Name));
 
     private void Emit(PropertyAccessExpressionNode property)
     {
@@ -1057,9 +1057,19 @@ public sealed partial class SyntaxPrinter
             Push(List(array.Elements, Utf8Literals.OpenBracket, Utf8Literals.CommaSpace, Utf8Literals.CloseBracket, true));
             return;
         }
-        bool preserveLines = array.Pos >= 0 && array.Elements is { Count: > 1 } originalElements
-            && originalElements.Skip(1).Where((node, index) => context.MostOriginal(node).Parent is ArrayLiteralExpressionNode parent
-                && parent == context.MostOriginal(originalElements[index]).Parent && NewLineBetween(originalElements[index], node)).Any();
+        bool preserveLines = false;
+        if (array.Pos >= 0 && array.Elements is { Count: > 1 } originalElements)
+            for (int i = 1; i < originalElements.Count; i++)
+            {
+                var previous = originalElements[i - 1];
+                var current = originalElements[i];
+                if (context.MostOriginal(current).Parent is ArrayLiteralExpressionNode parent
+                    && parent == context.MostOriginal(previous).Parent && NewLineBetween(previous, current))
+                {
+                    preserveLines = true;
+                    break;
+                }
+            }
         // The array list format carries LFPreserveLines (but not LFMultiLine), so the closing
         // bracket follows the source even when the printer option is off: an array whose `]` sits
         // on its own line takes the multi-line path, while `array.MultiLine` alone forces the break
@@ -1070,7 +1080,10 @@ public sealed partial class SyntaxPrinter
             Push(List(array.Elements, Utf8Literals.OpenBracket, Utf8Literals.CommaSpace, HasTrailingComma(array.Elements) ? Utf8Literals.CommaCloseBracket : Utf8Literals.CloseBracket, true, indent: true));
             return;
         }
-        var parts = new List<Part> { T(Utf8Literals.OpenBracket), ListPosition(array.Elements), new(IndentationChange: 1, NewLine: array.MultiLine) };
+        var parts = RentPartBlock(4 * (array.Elements?.Count ?? 0) + 8);
+        parts.AddText(Utf8Literals.OpenBracket);
+        parts.Add(ListPosition(array.Elements));
+        parts.AddIndent(1, array.MultiLine);
         if (array.Elements is { } elements)
             for (int i = 0; i < elements.Count; i++)
             {
@@ -1080,13 +1093,13 @@ public sealed partial class SyntaxPrinter
                     var next = elements[i];
                     bool sameLine = previous.Pos >= 0 && previous.End >= 0 && next.Pos >= 0 && next.End >= 0
                         && context.MostOriginal(previous).Parent is { } parent && parent == context.MostOriginal(next).Parent && !NewLineBetween(previous, next);
-                    parts.Add(T(sameLine ? Utf8Literals.CommaSpace : Utf8Literals.Comma));
+                    parts.AddText(sameLine ? Utf8Literals.CommaSpace : Utf8Literals.Comma);
                     // The next element's comment position sits on its leading trivia, which starts with
                     // the comment, so the query must run before the line break to keep it on the same
                     // line as the delimiter (the reference printer emits "comma, comment, newline").
                     if (!fastCode && (context.GetFlags(next) & EmitFlags.NoLeadingComments) == 0 && context.GetCommentRange(next).Pos >= 0)
-                        parts.Add(new(CommentPosition: context.GetCommentRange(next).Pos, TrailingComment: true));
-                    if (!sameLine) parts.Add(new(NewLine: true));
+                        parts.AddComment(context.GetCommentRange(next).Pos, trailing: true);
+                    if (!sameLine) parts.AddSimple(Part.NewLineFlag);
                 }
                 // The reference suppresses intervening comments for a first element that starts on a
                 // line of its own: that element's leading-trivia position sits at the opening
@@ -1094,10 +1107,10 @@ public sealed partial class SyntaxPrinter
                 // (measured: `const f = [  // after bracket` printed it before the first element).
                 else if (!fastCode && (context.GetFlags(elements[i]) & EmitFlags.NoLeadingComments) == 0
                     && elements[i].Pos >= 0 && array.Pos >= 0 && LineOf(array.Pos) == LineOf(SkipTrivia(elements[i].Pos)))
-                    parts.Add(new(CommentPosition: context.GetCommentRange(elements[i]).Pos, TrailingComment: true));
-                parts.Add(N(elements[i]));
+                    parts.AddComment(context.GetCommentRange(elements[i]).Pos, trailing: true);
+                parts.AddNode(elements[i]);
             }
-        if (HasTrailingComma(array.Elements)) parts.Add(T(Utf8Literals.Comma));
+        if (HasTrailingComma(array.Elements)) parts.AddText(Utf8Literals.Comma);
         if (array.Elements is { Count: > 0 } arrayElements)
         {
             // The reference writes the trailing comma as a token whose context is the last element,
@@ -1111,21 +1124,20 @@ public sealed partial class SyntaxPrinter
             if (!fastCode)
             {
                 if (trailingComma && arrayElements[^1].End >= 0)
-                    parts.Add(new(CommentPosition: arrayElements.End, TrailingComment: true));
+                    parts.AddComment(arrayElements.End, trailing: true);
                 if (trailingComma)
-                    parts.Add(new(CommentPosition: arrayElements.End));
+                    parts.AddComment(arrayElements.End);
                 else if (arrayElements[^1].End >= 0)
-                    parts.Add(new(CommentPosition: arrayElements[^1].End));
+                    parts.AddComment(arrayElements[^1].End);
             }
         }
         // The closing bracket follows the source unless the array itself starts on a new line: the
         // reference sets LFPreferNewLine from the array's MultiLine flag (a line break right after
         // `[`) and otherwise decides from the source lines, so `five, five]);` stays on one line
         // while `[\n 1,\n 2];` breaks before the bracket. The object path keeps a constant break.
-        parts.Add(new(IndentationChange: -1,
-            NewLine: array.MultiLine || ClosingLines(array, array.Elements?.LastOrDefault(), array.Elements?.End ?? -1) > 0));
+        parts.AddIndent(-1, newLine: array.MultiLine || ClosingLines(array, array.Elements?.LastOrDefault(), array.Elements?.End ?? -1) > 0);
         parts.Add(ListPosition(array.Elements, true));
-        parts.Add(T(Utf8Literals.CloseBracket));
+        parts.AddText(Utf8Literals.CloseBracket);
         Push(new Part(Parts: parts));
     }
 
@@ -1329,7 +1341,7 @@ public sealed partial class SyntaxPrinter
         Push(T(Utf8Literals.StaticPrefix), Scoped(N(block.Body)));
 
     private void Emit(HeritageClauseNode heritage) =>
-        Push(T(Utf8String.Concat(" "u8, TokenFacts.Text(heritage.Token), " "u8)), List(heritage.Types, Utf8String.Empty, Utf8Literals.CommaSpace, Utf8String.Empty));
+        Push(T(heritage.Token == K.ExtendsKeyword ? Utf8Literals.ExtendsClause : Utf8Literals.ImplementsClause), List(heritage.Types, Utf8String.Empty, Utf8Literals.CommaSpace, Utf8String.Empty));
 
     private void Emit(BlockNode block) =>
         PushBlockBody(block);
@@ -1543,7 +1555,7 @@ public sealed partial class SyntaxPrinter
             import.Attributes is null ? default : S(T(Utf8Literals.Space), N(import.Attributes)), Semicolon());
 
     private void Emit(ImportClauseNode clause) =>
-        Push(clause.PhaseModifier == K.Unknown ? default : T(Utf8String.Concat(TokenFacts.Text(clause.PhaseModifier), " "u8)), N(clause.Name),
+        Push(clause.PhaseModifier == K.Unknown ? default : T(clause.PhaseModifier == K.TypeKeyword ? Utf8Literals.TypePrefix : Utf8Literals.DeferPrefix), N(clause.Name),
             clause.Name is not null && clause.NamedBindings is not null ? T(Utf8Literals.CommaSpace) : default, N(clause.NamedBindings));
 
     private void Emit(NamespaceImportNode import) =>
@@ -1590,25 +1602,29 @@ public sealed partial class SyntaxPrinter
             return nodes is { Count: > 0, HasTrailingComma: true }
                 ? List(nodes, Utf8Literals.OpenBraceSpace, Utf8Literals.CommaSpace, Utf8Literals.CommaSpaceCloseBrace) : Braces(nodes, Utf8Literals.CommaSpace);
         bool multiLine = (context.GetFlags(parent) & EmitFlags.MultiLine) != 0;
-        var parts = new List<Part> { T(Utf8Literals.OpenBrace), ListPosition(nodes) };
-        if (multiLine) parts.Add(new(IndentationChange: 1));
+        var parts = RentPartBlock(4 * nodes.Count + 8);
+        parts.AddText(Utf8Literals.OpenBrace);
+        parts.Add(ListPosition(nodes));
+        if (multiLine) parts.AddIndent(1);
         for (int i = 0; i < nodes.Count; i++)
         {
-            if (i > 0) parts.Add(T(Utf8Literals.Comma));
+            if (i > 0) parts.AddText(Utf8Literals.Comma);
             bool newLine = i == 0 ? multiLine || LeadingLines(parent, nodes[i]) > 0 : SeparatingLines(nodes[i - 1], nodes[i], multiLine) > 0;
             bool indent = newLine && i > 0 && !multiLine;
-            if (indent) parts.Add(new(IndentationChange: 1));
-            parts.Add(newLine ? new(NewLine: true) : T(Utf8Literals.Space));
-            if (!fastCode) parts.Add(new(CommentPosition: (context.GetFlags(nodes[i]) & EmitFlags.NoLeadingComments) == 0 ? context.GetCommentRange(nodes[i]).Pos : -1, ListComment: true));
-            parts.Add(N(nodes[i]));
-            if (indent) parts.Add(new(IndentationChange: -1));
+            if (indent) parts.AddIndent(1);
+            if (newLine) parts.AddSimple(Part.NewLineFlag);
+            else parts.AddText(Utf8Literals.Space);
+            if (!fastCode) parts.AddComment((context.GetFlags(nodes[i]) & EmitFlags.NoLeadingComments) == 0 ? context.GetCommentRange(nodes[i]).Pos : -1, list: true);
+            parts.AddNode(nodes[i]);
+            if (indent) parts.AddIndent(-1);
         }
-        if (nodes.HasTrailingComma) parts.Add(T(Utf8Literals.Comma));
-        if (!fastCode) parts.Add(new(CommentPosition: nodes.HasTrailingComma && nodes.End > 0 ? nodes.End : nodes[^1].End));
+        if (nodes.HasTrailingComma) parts.AddText(Utf8Literals.Comma);
+        if (!fastCode) parts.AddComment(nodes.HasTrailingComma && nodes.End > 0 ? nodes.End : nodes[^1].End);
         parts.Add(ListPosition(nodes, true));
-        if (multiLine) parts.Add(new(IndentationChange: -1));
-        parts.Add(multiLine || ClosingLines(parent, nodes[^1], nodes.End) > 0 ? new(NewLine: true) : T(Utf8Literals.Space));
-        parts.Add(T(Utf8Literals.CloseBrace));
+        if (multiLine) parts.AddIndent(-1);
+        if (multiLine || ClosingLines(parent, nodes[^1], nodes.End) > 0) parts.AddSimple(Part.NewLineFlag);
+        else parts.AddText(Utf8Literals.Space);
+        parts.AddText(Utf8Literals.CloseBrace);
         return new(Parts: parts);
     }
 
@@ -1629,7 +1645,7 @@ public sealed partial class SyntaxPrinter
         if (ParentState()?.Node is ImportTypeNode)
             Push(T(attributes.Token == K.AssertKeyword ? Utf8Literals.AssertPrefix : Utf8Literals.WithPrefix), Braces(attributes.Attributes, Utf8Literals.CommaSpace), T(Utf8Literals.SpaceCloseBrace));
         else
-            Push(T(Utf8String.Concat(TokenFacts.Text(attributes.Token), " "u8)), Braces(attributes.Attributes, Utf8Literals.CommaSpace));
+            Push(T(attributes.Token == K.AssertKeyword ? Utf8Literals.AssertSpace : Utf8Literals.WithSpace), Braces(attributes.Attributes, Utf8Literals.CommaSpace));
     }
 
     private void Emit(ImportAttributeNode attribute) =>
@@ -1846,16 +1862,17 @@ public sealed partial class SyntaxPrinter
 
     private void EmitModule(ModuleDeclarationNode module)
     {
-        var parts = new List<Part> { Modifiers(module) };
+        var parts = RentPartBlock(8);
+        parts.Add(Modifiers(module));
         if (module.Keyword != K.GlobalKeyword)
-            parts.Add(T(module.Keyword == K.NamespaceKeyword ? Utf8Literals.Namespace : Utf8Literals.ModulePrefix));
-        parts.Add(N(module.Name));
+            parts.AddText(module.Keyword == K.NamespaceKeyword ? Utf8Literals.Namespace : Utf8Literals.ModulePrefix);
+        parts.AddNode(module.Name);
         var body = module.Body;
         while (body is ModuleDeclarationNode nested)
         {
             cancellation.ThrowIfCancellationRequested();
-            parts.Add(T(Utf8Literals.Dot));
-            parts.Add(N(nested.Name));
+            parts.AddText(Utf8Literals.Dot);
+            parts.AddNode(nested.Name);
             body = nested.Body;
         }
         if (module.Attributes is not null)

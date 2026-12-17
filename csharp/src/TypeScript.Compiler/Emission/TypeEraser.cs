@@ -58,29 +58,41 @@ public sealed class TypeEraser(EmitContext context, CompilerOptions options, Can
                     return Elide(node);
                 break;
             case ExpressionWithTypeArgumentsNode expression:
+                if (expression.TypeArguments is null) return await VisitEachChildAsync(expression);
                 return await RewriteAsync(expression, n => n.TypeArguments = null);
             case PropertyDeclarationNode property:
                 if ((SemanticSyntax.HasModifier(property, K.DeclareKeyword) || SemanticSyntax.HasModifier(property, K.AbstractKeyword))
                     && !(options.ExperimentalDecorators == true && property.Modifiers?.Any(n => n is DecoratorNode) == true))
                     return null;
+                if (property.PostfixToken is null && property.Type is null) return await VisitEachChildAsync(property);
                 return await RewriteAsync(property, n => { n.PostfixToken = null; n.Type = null; });
             case ConstructorDeclarationNode constructor:
                 if (Missing(constructor.Body))
                     return null;
+                if (constructor.Modifiers is null && constructor.TypeParameters is null && constructor.Type is null && constructor.FullSignature is null)
+                    return await VisitEachChildAsync(constructor);
                 return await RewriteAsync(constructor, n => { n.Modifiers = null; n.TypeParameters = null; n.Type = null; n.FullSignature = null; });
             case MethodDeclarationNode method:
                 if (Missing(method.Body))
                     return null;
+                if (method.PostfixToken is null && method.TypeParameters is null && method.Type is null && method.FullSignature is null)
+                    return await VisitEachChildAsync(method);
                 return await RewriteAsync(method, n => { n.PostfixToken = null; n.TypeParameters = null; n.Type = null; n.FullSignature = null; });
             case GetAccessorDeclarationNode accessor:
                 if (Missing(accessor.Body) && SemanticSyntax.HasModifier(accessor, K.AbstractKeyword))
                     return null;
+                if (accessor.TypeParameters is null && accessor.Type is null && accessor.FullSignature is null && accessor.Body is not null)
+                    return await VisitEachChildAsync(accessor);
                 return await RewriteAsync(accessor, n => { n.TypeParameters = null; n.Type = null; n.FullSignature = null; n.Body ??= EmptyBlock(); });
             case SetAccessorDeclarationNode accessor:
                 if (Missing(accessor.Body) && SemanticSyntax.HasModifier(accessor, K.AbstractKeyword))
                     return null;
+                if (accessor.TypeParameters is null && accessor.Type is null && accessor.FullSignature is null && accessor.Body is not null)
+                    return await VisitEachChildAsync(accessor);
                 return await RewriteAsync(accessor, n => { n.TypeParameters = null; n.Type = null; n.FullSignature = null; n.Body ??= EmptyBlock(); });
             case VariableDeclarationNode variable:
+                if (variable.ExclamationToken is null && variable.Type is null)
+                    return await VisitEachChildAsync(variable);
                 var updated = (VariableDeclarationNode)(await RewriteAsync(variable, n => { n.ExclamationToken = null; n.Type = null; }))!;
                 if (variable.Type is { } type && updated.Name is { } name)
                     Context.SetTypeNode(name, type);
@@ -90,38 +102,61 @@ public sealed class TypeEraser(EmitContext context, CompilerOptions options, Can
             case HeritageClauseNode { Token: K.ImplementsKeyword }:
                 return null;
             case ClassDeclarationNode declaration:
+                if (declaration.TypeParameters is null) return await VisitEachChildAsync(declaration);
                 return await RewriteAsync(declaration, n => n.TypeParameters = null);
             case ClassExpressionNode expression:
+                if (expression.TypeParameters is null) return await VisitEachChildAsync(expression);
                 return await RewriteAsync(expression, n => n.TypeParameters = null);
             case FunctionDeclarationNode function:
                 if (Missing(function.Body))
                     return Elide(function);
+                if (!HasSignatureTypes(function)) return await VisitEachChildAsync(function);
                 return await RewriteAsync(function, RemoveSignatureTypes);
             case FunctionExpressionNode function:
+                if (!HasSignatureTypes(function)) return await VisitEachChildAsync(function);
                 return await RewriteAsync(function, RemoveSignatureTypes);
             case ArrowFunctionNode function:
+                if (!HasSignatureTypes(function)) return await VisitEachChildAsync(function);
                 return await RewriteAsync(function, RemoveSignatureTypes);
             case ParameterDeclarationNode parameter:
                 if (parameter.Name is IdentifierNode { Text: var text } && text == "this"u8)
                     return null;
-                var modifiers = new List<SyntaxNode>();
                 if (parameter.Modifiers is { } originalModifiers)
                 {
+                    List<SyntaxNode>? modifiers = null;
+                    int kept = 0;
                     if (parent is ConstructorDeclarationNode)
-                        modifiers.AddRange(originalModifiers.Where(n => n.Kind is K.PublicKeyword or K.PrivateKeyword or K.ProtectedKeyword or K.ReadonlyKeyword or K.OverrideKeyword));
-                    foreach (var decorator in originalModifiers.OfType<DecoratorNode>())
-                        if (await VisitAsync(decorator) is { } visited)
-                            modifiers.Add(visited);
+                        for (int i = 0; i < originalModifiers.Count; i++)
+                        {
+                            var modifier = originalModifiers[i];
+                            if (modifier.Kind is K.PublicKeyword or K.PrivateKeyword or K.ProtectedKeyword or K.ReadonlyKeyword or K.OverrideKeyword)
+                            {
+                                (modifiers ??= []).Add(modifier);
+                                kept++;
+                            }
+                        }
+                    for (int i = 0; i < originalModifiers.Count; i++)
+                        if (originalModifiers[i] is DecoratorNode decorator && await VisitAsync(decorator) is { } visited)
+                        {
+                            (modifiers ??= []).Add(visited);
+                            kept++;
+                        }
+                    var result = (ParameterDeclarationNode)(await RewriteAsync(parameter, n => { n.Modifiers = null; n.QuestionToken = null; n.Type = null; }))!;
+                    if (kept != 0)
+                        result.Modifiers = new(modifiers!.ToArray());
+                    return result;
                 }
-                var result = (ParameterDeclarationNode)(await RewriteAsync(parameter, n => { n.Modifiers = null; n.QuestionToken = null; n.Type = null; }))!;
-                if (modifiers.Count != 0)
-                    result.Modifiers = new(modifiers.ToArray());
-                return result;
+                if (parameter.QuestionToken is null && parameter.Type is null)
+                    return await VisitEachChildAsync(parameter);
+                return await RewriteAsync(parameter, n => { n.QuestionToken = null; n.Type = null; });
             case CallExpressionNode call:
+                if (call.TypeArguments is null) return await VisitEachChildAsync(call);
                 return await RewriteAsync(call, n => n.TypeArguments = null);
             case NewExpressionNode expression:
+                if (expression.TypeArguments is null) return await VisitEachChildAsync(expression);
                 return await RewriteAsync(expression, n => n.TypeArguments = null);
             case TaggedTemplateExpressionNode template:
+                if (template.TypeArguments is null) return await VisitEachChildAsync(template);
                 return await RewriteAsync(template, n => n.TypeArguments = null);
             case NonNullExpressionNode expression:
                 return await PartialAsync(expression, expression.Expression);
@@ -139,8 +174,10 @@ public sealed class TypeEraser(EmitContext context, CompilerOptions options, Can
                     return await PartialAsync(parentheses, parentheses.Expression);
                 break;
             case JsxSelfClosingElementNode element:
+                if (element.TypeArguments is null) return await VisitEachChildAsync(element);
                 return await RewriteAsync(element, n => n.TypeArguments = null);
             case JsxOpeningElementNode element:
+                if (element.TypeArguments is null) return await VisitEachChildAsync(element);
                 return await RewriteAsync(element, n => n.TypeArguments = null);
             case ImportEqualsDeclarationNode { IsTypeOnly: true }:
             case ImportSpecifierNode { IsTypeOnly: true }:
@@ -153,6 +190,8 @@ public sealed class TypeEraser(EmitContext context, CompilerOptions options, Can
                 var visitedClause = await VisitAsync(import.ImportClause);
                 if (visitedClause is null)
                     return null;
+                if (ReferenceEquals(visitedClause, import.ImportClause))
+                    return import;
                 var importResult = Context.Clone(import);
                 importResult.ImportClause = (ImportClauseNode)visitedClause;
                 return importResult;
@@ -162,6 +201,8 @@ public sealed class TypeEraser(EmitContext context, CompilerOptions options, Can
                 var bindings = await VisitAsync(clause.NamedBindings);
                 if (clause.Name is null && bindings is null)
                     return null;
+                if (ReferenceEquals(bindings, clause.NamedBindings))
+                    return clause;
                 var clauseResult = Context.Clone(clause);
                 clauseResult.NamedBindings = bindings;
                 return clauseResult;
@@ -171,6 +212,8 @@ public sealed class TypeEraser(EmitContext context, CompilerOptions options, Can
                 var importElements = await VisitListAsync(imports.Elements);
                 if (options.VerbatimModuleSyntax != true && importElements is not { Count: > 0 })
                     return null;
+                if (ReferenceEquals(importElements, imports.Elements))
+                    return imports;
                 var importsResult = Context.Clone(imports);
                 importsResult.Elements = importElements;
                 return importsResult;
@@ -190,6 +233,8 @@ public sealed class TypeEraser(EmitContext context, CompilerOptions options, Can
                 var exportElements = await VisitListAsync(exports.Elements);
                 if (options.VerbatimModuleSyntax != true && exportElements is not { Count: > 0 })
                     return null;
+                if (ReferenceEquals(exportElements, exports.Elements))
+                    return exports;
                 var exportsResult = Context.Clone(exports);
                 exportsResult.Elements = exportElements;
                 return exportsResult;
@@ -224,6 +269,10 @@ public sealed class TypeEraser(EmitContext context, CompilerOptions options, Can
         rewrite(result);
         return await VisitEachChildAsync(result);
     }
+
+    private static bool HasSignatureTypes(SyntaxNode node) =>
+        node is IFunctionSignature signature && (signature.TypeParameters is not null || signature.Type is not null)
+        || node is IFullSignatureNode full && full.FullSignature is not null;
 
     private BlockNode EmptyBlock() => Context.Factory.NewBlock(new([]), false);
     private static bool Missing(SyntaxNode? node) => node is null || node.Pos >= 0 && node.Pos == node.End;

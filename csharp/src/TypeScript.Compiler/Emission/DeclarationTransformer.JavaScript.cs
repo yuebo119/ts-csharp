@@ -1,3 +1,4 @@
+using System.Buffers;
 using TypeScript.Compiler.Ast;
 using TypeScript.Compiler.Binding;
 using TypeScript.Compiler.Checking;
@@ -138,8 +139,18 @@ internal sealed partial class DeclarationTransformer
         hasModuleIndicator = true;
         if (node.Name is IdentifierNode name) return F.NewImportEqualsDeclaration(null, false, name, F.NewExternalModuleReference(specifier));
         if (node.Name is not BindingPatternNode { Kind: K.ObjectBindingPattern } pattern) return null;
-        var specifiers = (pattern.Elements ?? new([])).OfType<BindingElementNode>().Where(binding => binding.Name is IdentifierNode)
-            .Select(binding => (SyntaxNode)F.NewImportSpecifier(false, binding.PropertyName, (IdentifierNode)binding.Name!)).ToArray();
+        int specifierCount = 0;
+        if (pattern.Elements is { } countElements)
+            for (int i = 0; i < countElements.Count; i++)
+                if (countElements[i] is BindingElementNode { Name: IdentifierNode }) specifierCount++;
+        var specifiers = new SyntaxNode[specifierCount];
+        if (specifierCount != 0)
+        {
+            int index = 0;
+            for (int i = 0; i < pattern.Elements!.Count; i++)
+                if (pattern.Elements[i] is BindingElementNode binding && binding.Name is IdentifierNode)
+                    specifiers[index++] = F.NewImportSpecifier(false, binding.PropertyName, (IdentifierNode)binding.Name);
+        }
         return F.NewImportDeclaration(K.ImportDeclaration, null, F.NewImportClause(K.Unknown, null, F.NewNamedImports(new(specifiers))), specifier, null);
     }
 
@@ -147,15 +158,35 @@ internal sealed partial class DeclarationTransformer
     {
         var result = await CommonJsExportWorkerAsync(node, name);
         if (result is null || cjsAssignmentName is null) return result;
+        SyntaxNode[] stripped;
+        if (result is SyntaxListNode list)
+        {
+            var children = list.Children;
+            stripped = new SyntaxNode[children.Length];
+            for (int i = 0; i < children.Length; i++) stripped[i] = StripDeclare(children[i]);
+        }
+        else stripped = [StripDeclare(result)];
         return F.NewModuleDeclaration(needsDeclare ? new([F.NewToken(K.DeclareKeyword)]) : null, K.NamespaceKeyword, cjsAssignmentName, null,
-            F.NewModuleBlock(new(Parts(result).Select(StripDeclare).ToArray())));
+            F.NewModuleBlock(new(stripped)));
     }
 
     private SyntaxNode StripDeclare(SyntaxNode node)
     {
-        if (node is not IModifiedNode { Modifiers: { } modifiers } || !modifiers.Any(modifier => modifier.Kind == K.DeclareKeyword)) return node;
+        if (node is not IModifiedNode { Modifiers: { } modifiers }) return node;
+        bool hasDeclare = false;
+        for (int i = 0; i < modifiers.Count; i++)
+            if (modifiers[i].Kind == K.DeclareKeyword) { hasDeclare = true; break; }
+        if (!hasDeclare) return node;
         var result = Context.Clone(node);
-        ((IModifiedNode)result).Modifiers = new(modifiers.Where(modifier => modifier.Kind != K.DeclareKeyword).ToArray());
+        int count = 0;
+        for (int i = 0; i < modifiers.Count; i++)
+            if (modifiers[i].Kind != K.DeclareKeyword) count++;
+        if (count == modifiers.Count) return result;
+        var kept = new SyntaxNode[count];
+        int index = 0;
+        for (int i = 0; i < modifiers.Count; i++)
+            if (modifiers[i].Kind != K.DeclareKeyword) kept[index++] = modifiers[i];
+        ((IModifiedNode)result).Modifiers = new(kept);
         return result;
     }
 
@@ -239,39 +270,79 @@ internal sealed partial class DeclarationTransformer
     private async ValueTask<IReadOnlyList<SyntaxNode>> ThisPropertiesAsync(SyntaxNode type, NodeList? members)
     {
         var seen = new HashSet<(Utf8String Name, SyntaxNode? Node, bool Static, bool Private)>();
-        foreach (var member in members ?? new([]))
-            if (SemanticSyntax.Name(member) is { } name) seen.Add(PropertyKey(name, member, SemanticSyntax.HasModifier(member, K.StaticKeyword)));
-        List<SyntaxNode> properties = [];
-        foreach (var member in members ?? new([]))
-            foreach (var node in member.DescendantsAndSelf())
+        if (members is not null)
+            for (int i = 0; i < members.Count; i++)
             {
-                Cancellation.ThrowIfCancellationRequested();
-                if (node is not BinaryExpressionNode { OperatorToken.Kind: K.EqualsToken, Left: { } left } || AccessBase(left)?.Kind != K.ThisKeyword) continue;
-                var container = node.Parent;
-                while (container is not null && container is not ClassStaticBlockDeclarationNode && (!SemanticSyntax.FunctionDeclarationLike(container) || container is ArrowFunctionNode)) container = container.Parent;
-                if (container?.Parent != type || AccessName(left) is not { } name) continue;
-                bool isStatic = container is ClassStaticBlockDeclarationNode || SemanticSyntax.HasModifier(container, K.StaticKeyword);
-                if (await checker.GetReferencedMemberForEmitAsync(node, Cancellation) is null || !seen.Add(PropertyKey(name, node, isStatic))) continue;
-                var heritage = type is ClassDeclarationNode declaration ? declaration.HeritageClauses : ((ClassExpressionNode)type).HeritageClauses;
-                if (heritage is { Count: > 0 } && !heritage.OfType<HeritageClauseNode>().Any(clause => clause.Token == K.ExtendsKeyword
-                    && clause.Types is { Count: 1 } && clause.Types[0] is ExpressionWithTypeArgumentsNode { Expression.Kind: K.NullKeyword }))
-                {
-                    tracker.ReportInferenceFallback(type);
-                    if (await checker.IsThisPropertyAssignmentRedundantForEmitAsync(node, Cancellation)) continue;
-                }
-                if (left is ElementAccessExpressionNode && !LiteralName(name) && name is not PrefixUnaryExpressionNode { Operator: K.PlusToken or K.MinusToken, Operand: NumericLiteralNode })
-                {
-                    if (name is IdentifierNode || !Primitive(name) && name.Kind is not (>= K.FirstKeyword and <= K.LastKeyword)) continue;
-                    await CheckNameAsync(node, name);
-                    name = F.NewComputedPropertyName(name);
-                }
-                if (PropertyText(name) == "constructor"u8) continue;
-                if (name is PrefixUnaryExpressionNode) name = F.NewComputedPropertyName(name);
-                if (name is IdentifierNode identifier && !TokenFacts.IsIdentifierText(identifier.Text)) name = F.NewStringLiteral(identifier.Text, TokenFlags.None);
-                var property = F.NewPropertyDeclaration(isStatic ? new([F.NewToken(K.StaticKeyword)]) : null, name, null, await EnsureTypeAsync(node), null);
-                if (node.Parent is ExpressionStatementNode statement) Located(property, statement);
-                properties.Add(property);
+                var member = members[i];
+                if (SemanticSyntax.Name(member) is { } name) seen.Add(PropertyKey(name, member, SemanticSyntax.HasModifier(member, K.StaticKeyword)));
             }
+        SyntaxNode[]? properties = null;
+        int propertyCount = 0;
+        var stack = ArrayPool<SyntaxNode>.Shared.Rent(16);
+        try
+        {
+            if (members is not null)
+                for (int m = 0; m < members.Count; m++)
+                {
+                    int top = 0;
+                    stack[top++] = members[m];
+                    while (top > 0)
+                    {
+                        var node = stack[--top];
+                        for (int i = node.ChildCount - 1; i >= 0; i--)
+                        {
+                            if (top == stack.Length)
+                            {
+                                var larger = ArrayPool<SyntaxNode>.Shared.Rent(stack.Length * 2);
+                                Array.Copy(stack, larger, top);
+                                ArrayPool<SyntaxNode>.Shared.Return(stack, clearArray: true);
+                                stack = larger;
+                            }
+                            stack[top++] = node.GetChild(i);
+                        }
+                        Cancellation.ThrowIfCancellationRequested();
+                        if (node is not BinaryExpressionNode { OperatorToken.Kind: K.EqualsToken, Left: { } left } || AccessBase(left)?.Kind != K.ThisKeyword) continue;
+                        var container = node.Parent;
+                        while (container is not null && container is not ClassStaticBlockDeclarationNode && (!SemanticSyntax.FunctionDeclarationLike(container) || container is ArrowFunctionNode)) container = container.Parent;
+                        if (container?.Parent != type || AccessName(left) is not { } name) continue;
+                        bool isStatic = container is ClassStaticBlockDeclarationNode || SemanticSyntax.HasModifier(container, K.StaticKeyword);
+                        if (await checker.GetReferencedMemberForEmitAsync(node, Cancellation) is null || !seen.Add(PropertyKey(name, node, isStatic))) continue;
+                        var heritage = type is ClassDeclarationNode declaration ? declaration.HeritageClauses : ((ClassExpressionNode)type).HeritageClauses;
+                        bool hasNullExtends = false;
+                        if (heritage is not null)
+                            for (int i = 0; i < heritage.Count; i++)
+                                if (heritage[i] is HeritageClauseNode clause && clause.Token == K.ExtendsKeyword
+                                    && clause.Types is { Count: 1 } clauseTypes
+                                    && clauseTypes[0] is ExpressionWithTypeArgumentsNode { Expression.Kind: K.NullKeyword })
+                                {
+                                    hasNullExtends = true;
+                                    break;
+                                }
+                        if (heritage is { Count: > 0 } && !hasNullExtends)
+                        {
+                            tracker.ReportInferenceFallback(type);
+                            if (await checker.IsThisPropertyAssignmentRedundantForEmitAsync(node, Cancellation)) continue;
+                        }
+                        if (left is ElementAccessExpressionNode && !LiteralName(name) && name is not PrefixUnaryExpressionNode { Operator: K.PlusToken or K.MinusToken, Operand: NumericLiteralNode })
+                        {
+                            if (name is IdentifierNode || !Primitive(name) && name.Kind is not (>= K.FirstKeyword and <= K.LastKeyword)) continue;
+                            await CheckNameAsync(node, name);
+                            name = F.NewComputedPropertyName(name);
+                        }
+                        if (PropertyText(name) == "constructor"u8) continue;
+                        if (name is PrefixUnaryExpressionNode) name = F.NewComputedPropertyName(name);
+                        if (name is IdentifierNode identifier && !TokenFacts.IsIdentifierText(identifier.Text)) name = F.NewStringLiteral(identifier.Text, TokenFlags.None);
+                        var property = F.NewPropertyDeclaration(isStatic ? new([F.NewToken(K.StaticKeyword)]) : null, name, null, await EnsureTypeAsync(node), null);
+                        if (node.Parent is ExpressionStatementNode statement) Located(property, statement);
+                        if (properties is null) properties = new SyntaxNode[4];
+                        else if (propertyCount == properties.Length) Array.Resize(ref properties, properties.Length * 2);
+                        properties[propertyCount++] = property;
+                    }
+                }
+        }
+        finally { ArrayPool<SyntaxNode>.Shared.Return(stack, clearArray: true); }
+        if (propertyCount == 0) return [];
+        if (propertyCount != properties!.Length) Array.Resize(ref properties, propertyCount);
         return properties;
     }
 

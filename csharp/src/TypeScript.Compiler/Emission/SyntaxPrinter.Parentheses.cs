@@ -15,8 +15,8 @@ public sealed partial class SyntaxPrinter
 
     private static SyntaxNode SkipPartial(SyntaxNode node)
     {
-        while (node is PartiallyEmittedExpressionNode { Expression: { } expression })
-            node = expression;
+        while (node.Kind == K.PartiallyEmittedExpression)
+            node = ((PartiallyEmittedExpressionNode)node).Expression!;
         return node;
     }
 
@@ -24,19 +24,19 @@ public sealed partial class SyntaxPrinter
     {
         while (true)
         {
-            var left = node switch
+            var left = node.Kind switch
             {
-                PostfixUnaryExpressionNode n => n.Operand,
-                BinaryExpressionNode n => n.Left,
-                ConditionalExpressionNode n => n.Condition,
-                TaggedTemplateExpressionNode n => n.Tag,
-                CallExpressionNode n => n.Expression,
-                AsExpressionNode n => n.Expression,
-                SatisfiesExpressionNode n => n.Expression,
-                PropertyAccessExpressionNode n => n.Expression,
-                ElementAccessExpressionNode n => n.Expression,
-                NonNullExpressionNode n => n.Expression,
-                PartiallyEmittedExpressionNode n => n.Expression,
+                K.PostfixUnaryExpression => ((PostfixUnaryExpressionNode)node).Operand,
+                K.BinaryExpression => ((BinaryExpressionNode)node).Left,
+                K.ConditionalExpression => ((ConditionalExpressionNode)node).Condition,
+                K.TaggedTemplateExpression => ((TaggedTemplateExpressionNode)node).Tag,
+                K.CallExpression => ((CallExpressionNode)node).Expression,
+                K.AsExpression => ((AsExpressionNode)node).Expression,
+                K.SatisfiesExpression => ((SatisfiesExpressionNode)node).Expression,
+                K.PropertyAccessExpression => ((PropertyAccessExpressionNode)node).Expression,
+                K.ElementAccessExpression => ((ElementAccessExpressionNode)node).Expression,
+                K.NonNullExpression => ((NonNullExpressionNode)node).Expression,
+                K.PartiallyEmittedExpression => ((PartiallyEmittedExpressionNode)node).Expression,
                 _ => null
             };
             if (left is null)
@@ -67,22 +67,22 @@ public sealed partial class SyntaxPrinter
     private static Precedence ExpressionPrecedence(SyntaxNode node)
     {
         node = SkipPartial(node);
-        return node switch
+        return node.Kind switch
         {
-            SpreadElementNode => Precedence.Spread,
-            YieldExpressionNode => Precedence.Yield,
-            ArrowFunctionNode => Precedence.Assignment,
-            ConditionalExpressionNode => Precedence.Conditional,
-            BinaryExpressionNode binary => BinaryPrecedence(binary.OperatorToken!.Kind),
-            TypeAssertionNode or NonNullExpressionNode or PrefixUnaryExpressionNode or TypeOfExpressionNode
-                or VoidExpressionNode or DeleteExpressionNode or AwaitExpressionNode => Precedence.Unary,
-            PostfixUnaryExpressionNode => Precedence.Update,
-            PropertyAccessExpressionNode or ElementAccessExpressionNode or CallExpressionNode =>
+            K.SpreadElement => Precedence.Spread,
+            K.YieldExpression => Precedence.Yield,
+            K.ArrowFunction => Precedence.Assignment,
+            K.ConditionalExpression => Precedence.Conditional,
+            K.BinaryExpression => BinaryPrecedence(((BinaryExpressionNode)node).OperatorToken!.Kind),
+            K.TypeAssertionExpression or K.NonNullExpression or K.PrefixUnaryExpression or K.TypeOfExpression
+                or K.VoidExpression or K.DeleteExpression or K.AwaitExpression => Precedence.Unary,
+            K.PostfixUnaryExpression => Precedence.Update,
+            K.PropertyAccessExpression or K.ElementAccessExpression or K.CallExpression =>
                 (node.Flags & NodeFlags.OptionalChain) != 0 ? Precedence.OptionalChain : Precedence.Member,
-            NewExpressionNode { Arguments: null } => Precedence.LeftHandSide,
-            NewExpressionNode or TaggedTemplateExpressionNode or MetaPropertyNode or ExpressionWithTypeArgumentsNode => Precedence.Member,
-            AsExpressionNode or SatisfiesExpressionNode => Precedence.Relational,
-            ParenthesizedExpressionNode => Precedence.Parentheses,
+            K.NewExpression => ((NewExpressionNode)node).Arguments is null ? Precedence.LeftHandSide : Precedence.Member,
+            K.TaggedTemplateExpression or K.MetaProperty or K.ExpressionWithTypeArguments => Precedence.Member,
+            K.AsExpression or K.SatisfiesExpression => Precedence.Relational,
+            K.ParenthesizedExpression => Precedence.Parentheses,
             _ => Precedence.Primary
         };
     }
@@ -91,35 +91,70 @@ public sealed partial class SyntaxPrinter
     {
         var expression = SkipPartial(child);
         Precedence minimum = Precedence.Comma;
-        switch (parent)
+        switch (parent.Kind)
         {
-            case PropertyAccessExpressionNode n when n.Expression == child:
-                minimum = (n.Flags & NodeFlags.OptionalChain) != 0 ? Precedence.OptionalChain : Precedence.Member;
+            case K.PropertyAccessExpression:
+                if (((PropertyAccessExpressionNode)parent).Expression != child)
+                    return TypeNeedsParentheses(parent, child);
+                minimum = (parent.Flags & NodeFlags.OptionalChain) != 0 ? Precedence.OptionalChain : Precedence.Member;
                 break;
-            case ElementAccessExpressionNode n when n.Expression == child:
-                minimum = (n.Flags & NodeFlags.OptionalChain) != 0 ? Precedence.OptionalChain : Precedence.Member;
+            case K.ElementAccessExpression:
+                if (((ElementAccessExpressionNode)parent).Expression != child)
+                    return TypeNeedsParentheses(parent, child);
+                minimum = (parent.Flags & NodeFlags.OptionalChain) != 0 ? Precedence.OptionalChain : Precedence.Member;
                 break;
-            case CallExpressionNode n when n.Expression == child:
-                if (expression is NewExpressionNode { Arguments: null })
-                    return true;
-                if (expression is FunctionExpressionNode or ArrowFunctionNode && ParentState()?.Node is ExpressionStatementNode)
-                    return true;
-                minimum = (n.Flags & NodeFlags.OptionalChain) != 0 ? Precedence.OptionalChain : Precedence.Member;
+            case K.CallExpression:
+            {
+                var n = (CallExpressionNode)parent;
+                if (n.Expression == child)
+                {
+                    if (expression.Kind == K.NewExpression && ((NewExpressionNode)expression).Arguments is null)
+                        return true;
+                    if (expression.Kind is K.FunctionExpression or K.ArrowFunction && ParentState()?.Node.Kind == K.ExpressionStatement)
+                        return true;
+                    minimum = (n.Flags & NodeFlags.OptionalChain) != 0 ? Precedence.OptionalChain : Precedence.Member;
+                    break;
+                }
+                if (n.Arguments is { } arguments && arguments.IndexOf(child) >= 0)
+                {
+                    minimum = Precedence.Spread;
+                    break;
+                }
+                return TypeNeedsParentheses(parent, child);
+            }
+            case K.NewExpression:
+            {
+                var n = (NewExpressionNode)parent;
+                if (n.Expression == child)
+                {
+                    if (expression.Kind == K.CallExpression)
+                        return true;
+                    minimum = Precedence.Member;
+                    break;
+                }
+                if (n.Arguments is { } arguments && arguments.IndexOf(child) >= 0)
+                {
+                    minimum = Precedence.Spread;
+                    break;
+                }
+                return TypeNeedsParentheses(parent, child);
+            }
+            case K.TaggedTemplateExpression:
+                if (((TaggedTemplateExpressionNode)parent).Tag != child)
+                    return TypeNeedsParentheses(parent, child);
+                minimum = (parent.Flags & NodeFlags.OptionalChain) != 0 ? Precedence.OptionalChain : Precedence.Member;
                 break;
-            case NewExpressionNode n when n.Expression == child:
-                if (expression is CallExpressionNode)
-                    return true;
-                minimum = Precedence.Member;
-                break;
-            case TaggedTemplateExpressionNode n when n.Tag == child:
-                minimum = (n.Flags & NodeFlags.OptionalChain) != 0 ? Precedence.OptionalChain : Precedence.Member;
-                break;
-            case BinaryExpressionNode n when n.Left == child || n.Right == child:
+            case K.BinaryExpression:
+            {
+                var n = (BinaryExpressionNode)parent;
+                if (n.Left != child && n.Right != child)
+                    return TypeNeedsParentheses(parent, child);
                 var op = n.OperatorToken!.Kind;
                 bool right = n.Right == child;
                 minimum = BinaryPrecedence(op);
-                if (expression is BinaryExpressionNode inner && (op == K.QuestionQuestionToken && inner.OperatorToken?.Kind is K.BarBarToken or K.AmpersandAmpersandToken
-                    || op is K.BarBarToken or K.AmpersandAmpersandToken && inner.OperatorToken?.Kind == K.QuestionQuestionToken))
+                if (expression.Kind == K.BinaryExpression
+                    && (op == K.QuestionQuestionToken && ((BinaryExpressionNode)expression).OperatorToken?.Kind is K.BarBarToken or K.AmpersandAmpersandToken
+                        || op is K.BarBarToken or K.AmpersandAmpersandToken && ((BinaryExpressionNode)expression).OperatorToken?.Kind == K.QuestionQuestionToken))
                     return true;
                 if (minimum == Precedence.Assignment)
                     minimum = right ? Precedence.Yield : Precedence.Conditional;
@@ -128,116 +163,161 @@ public sealed partial class SyntaxPrinter
                 else if (right && minimum != Precedence.Comma)
                     minimum++;
                 break;
-            case ConditionalExpressionNode n:
+            }
+            case K.ConditionalExpression:
+            {
+                var n = (ConditionalExpressionNode)parent;
                 if (n.Condition == child)
                     minimum = Precedence.LogicalOr;
                 else if (n.WhenTrue == child || n.WhenFalse == child)
                     minimum = Precedence.Yield;
                 break;
-            case PrefixUnaryExpressionNode or DeleteExpressionNode or VoidExpressionNode or TypeOfExpressionNode or AwaitExpressionNode:
+            }
+            case K.PrefixUnaryExpression:
+            case K.DeleteExpression:
+            case K.VoidExpression:
+            case K.TypeOfExpression:
+            case K.AwaitExpression:
                 minimum = Precedence.Unary;
                 break;
-            case PostfixUnaryExpressionNode:
+            case K.PostfixUnaryExpression:
                 minimum = Precedence.LeftHandSide;
                 break;
-            case TypeAssertionNode n when n.Expression == child:
+            case K.TypeAssertionExpression:
+                if (((TypeAssertionNode)parent).Expression != child)
+                    return TypeNeedsParentheses(parent, child);
                 minimum = Precedence.Update;
                 break;
-            case NonNullExpressionNode:
-            case ExpressionWithTypeArgumentsNode n when n.Expression == child:
+            case K.NonNullExpression:
                 minimum = Precedence.Member;
                 break;
-            case AsExpressionNode n when n.Expression == child:
-            case SatisfiesExpressionNode satisfies when satisfies.Expression == child:
+            case K.ExpressionWithTypeArguments:
+                if (((ExpressionWithTypeArgumentsNode)parent).Expression != child)
+                    return TypeNeedsParentheses(parent, child);
+                minimum = Precedence.Member;
+                break;
+            case K.AsExpression:
+                if (((AsExpressionNode)parent).Expression != child)
+                    return TypeNeedsParentheses(parent, child);
                 minimum = Precedence.Relational;
                 break;
-            case ComputedPropertyNameNode or SpreadElementNode or SpreadAssignmentNode or JsxExpressionNode:
+            case K.SatisfiesExpression:
+                if (((SatisfiesExpressionNode)parent).Expression != child)
+                    return TypeNeedsParentheses(parent, child);
+                minimum = Precedence.Relational;
+                break;
+            case K.ComputedPropertyName:
+            case K.SpreadElement:
+            case K.SpreadAssignment:
+            case K.JsxExpression:
                 minimum = Precedence.Yield;
                 break;
-            case DecoratorNode:
+            case K.Decorator:
                 minimum = Precedence.Member;
                 break;
-            case YieldExpressionNode n when n.Expression == child:
+            case K.YieldExpression:
+                if (((YieldExpressionNode)parent).Expression != child)
+                    return TypeNeedsParentheses(parent, child);
                 minimum = Precedence.Yield;
                 break;
-            case ArrowFunctionNode n when n.Body == child && child is not BlockNode:
-                if (Leftmost(expression) is ObjectLiteralExpressionNode)
+            case K.ArrowFunction:
+            {
+                var n = (ArrowFunctionNode)parent;
+                if (n.Body != child || child.Kind == K.Block)
+                    return TypeNeedsParentheses(parent, child);
+                if (Leftmost(expression).Kind == K.ObjectLiteralExpression)
                     return true;
                 minimum = Precedence.Yield;
                 break;
-            case ExpressionStatementNode when sourceFile?.ScriptKind != ScriptKind.JSON:
-                if (expression is CallExpressionNode call && SkipPartial(call.Expression!) is FunctionExpressionNode or ArrowFunctionNode)
+            }
+            case K.ExpressionStatement:
+                if (sourceFile?.ScriptKind == ScriptKind.JSON)
+                    return TypeNeedsParentheses(parent, child);
+                if (expression.Kind == K.CallExpression
+                    && SkipPartial(((CallExpressionNode)expression).Expression!).Kind is K.FunctionExpression or K.ArrowFunction)
                     break;
-                return Leftmost(expression) is FunctionExpressionNode or ObjectLiteralExpressionNode;
-            case ExportAssignmentNode n when n.Expression == child:
-                if (!n.IsExportEquals && Leftmost(expression) is ClassExpressionNode or FunctionExpressionNode)
+                return Leftmost(expression).Kind is K.FunctionExpression or K.ObjectLiteralExpression;
+            case K.ExportAssignment:
+            {
+                var n = (ExportAssignmentNode)parent;
+                if (n.Expression != child)
+                    return TypeNeedsParentheses(parent, child);
+                if (!n.IsExportEquals && Leftmost(expression).Kind is K.ClassExpression or K.FunctionExpression)
                     return true;
                 minimum = Precedence.Assignment;
                 break;
-            case CallExpressionNode n when n.Arguments?.Contains(child) == true:
-            case NewExpressionNode creation when creation.Arguments?.Contains(child) == true:
-            case ArrayLiteralExpressionNode:
+            }
+            case K.ArrayLiteralExpression:
                 minimum = Precedence.Spread;
                 break;
-            case ForStatementNode n when n.Initializer == child:
+            case K.ForStatement:
+                if (((ForStatementNode)parent).Initializer != child)
+                    return TypeNeedsParentheses(parent, child);
                 minimum = Precedence.Comma;
                 break;
-            case IInitializedNode n when n.Initializer == child:
-            case ShorthandPropertyAssignmentNode shorthand when shorthand.ObjectAssignmentInitializer == child:
+            case K.ShorthandPropertyAssignment:
+                if (((ShorthandPropertyAssignmentNode)parent).ObjectAssignmentInitializer != child)
+                    return TypeNeedsParentheses(parent, child);
                 minimum = Precedence.Yield;
                 break;
             default:
+                if (parent is IInitializedNode initialized && initialized.Initializer == child)
+                {
+                    minimum = Precedence.Yield;
+                    break;
+                }
                 return TypeNeedsParentheses(parent, child);
         }
         return ExpressionPrecedence(expression) < minimum;
     }
 
-    private static int TypePrecedence(SyntaxNode node) => node switch
+    private static int TypePrecedence(SyntaxNode node) => node.Kind switch
     {
-        ConditionalTypeNode => 0,
-        JSDocOptionalTypeNode or JSDocVariadicTypeNode => 1,
-        FunctionTypeNode or ConstructorTypeNode => 2,
-        UnionTypeNode => 3,
-        IntersectionTypeNode => 4,
-        InferTypeNode { TypeParameter.Constraint: not null } => 2,
-        TypeOperatorNode or InferTypeNode or TypeQueryNode => 5,
-        IndexedAccessTypeNode or ArrayTypeNode or OptionalTypeNode => 6,
+        K.ConditionalType => 0,
+        K.JSDocOptionalType or K.JSDocVariadicType => 1,
+        K.FunctionType or K.ConstructorType => 2,
+        K.UnionType => 3,
+        K.IntersectionType => 4,
+        K.InferType when ((InferTypeNode)node).TypeParameter?.Constraint is not null => 2,
+        K.TypeOperator or K.InferType or K.TypeQuery => 5,
+        K.IndexedAccessType or K.ArrayType or K.OptionalType => 6,
         _ => 7
     };
 
     private bool TypeNeedsParentheses(SyntaxNode parent, SyntaxNode child)
     {
-        int minimum = parent switch
+        int minimum = parent.Kind switch
         {
-            ArrayTypeNode or OptionalTypeNode => 6,
-            IndexedAccessTypeNode n when n.ObjectType == child => 6,
-            UnionTypeNode or IntersectionTypeNode => 5,
-            TypeOperatorNode n when n.Type == child => n.Operator == K.ReadonlyKeyword ? 6 : 5,
-            ConditionalTypeNode n when n.CheckType == child => 3,
-            ConditionalTypeNode n when n.ExtendsType == child => 2,
-            TypeParameterDeclarationNode n when n.Constraint == child && ParentState()?.Node is InferTypeNode => 2,
+            K.ArrayType or K.OptionalType => 6,
+            K.IndexedAccessType when ((IndexedAccessTypeNode)parent).ObjectType == child => 6,
+            K.UnionType or K.IntersectionType => 5,
+            K.TypeOperator when ((TypeOperatorNode)parent).Type == child => ((TypeOperatorNode)parent).Operator == K.ReadonlyKeyword ? 6 : 5,
+            K.ConditionalType when ((ConditionalTypeNode)parent).CheckType == child => 3,
+            K.ConditionalType when ((ConditionalTypeNode)parent).ExtendsType == child => 2,
+            K.TypeParameter when ((TypeParameterDeclarationNode)parent).Constraint == child && ParentState()?.Node.Kind == K.InferType => 2,
             _ => 0
         };
-        if (minimum == 6 && parent is ArrayTypeNode or OptionalTypeNode or IndexedAccessTypeNode && child is TypeQueryNode
+        if (minimum == 6 && parent.Kind is K.ArrayType or K.OptionalType or K.IndexedAccessType && child.Kind == K.TypeQuery
             && (context.MostOriginal(parent).Flags & NodeFlags.Synthesized) == 0)
             minimum = 5;
         if (InExtendsForChild(parent, child))
         {
             minimum = Math.Max(minimum, 2);
-            if (parent is FunctionTypeNode or ConstructorTypeNode && child is InferTypeNode { TypeParameter.Constraint: not null })
+            if (parent.Kind is K.FunctionType or K.ConstructorType && child.Kind == K.InferType
+                && ((InferTypeNode)child).TypeParameter?.Constraint is not null)
                 minimum = 7;
         }
         return TypePrecedence(child) < minimum;
     }
 
-    private bool InExtendsForChild(SyntaxNode parent, SyntaxNode child) => parent switch
+    private bool InExtendsForChild(SyntaxNode parent, SyntaxNode child) => parent.Kind switch
     {
-        ConditionalTypeNode n => n.ExtendsType == child,
-        TypeParameterDeclarationNode n when n.Constraint == child && ParentState()?.Node is InferTypeNode => true,
-        FunctionTypeNode n when n.Type == child => states.Peek().InExtends,
-        ConstructorTypeNode n when n.Type == child => states.Peek().InExtends,
-        UnionTypeNode or IntersectionTypeNode or TypeOperatorNode or ArrayTypeNode or OptionalTypeNode => states.Peek().InExtends,
-        IndexedAccessTypeNode n when n.ObjectType == child => states.Peek().InExtends,
+        K.ConditionalType => ((ConditionalTypeNode)parent).ExtendsType == child,
+        K.TypeParameter => ((TypeParameterDeclarationNode)parent).Constraint == child && ParentState()?.Node.Kind == K.InferType,
+        K.FunctionType => ((FunctionTypeNode)parent).Type == child && states.Peek().InExtends,
+        K.ConstructorType => ((ConstructorTypeNode)parent).Type == child && states.Peek().InExtends,
+        K.UnionType or K.IntersectionType or K.TypeOperator or K.ArrayType or K.OptionalType => states.Peek().InExtends,
+        K.IndexedAccessType => ((IndexedAccessTypeNode)parent).ObjectType == child && states.Peek().InExtends,
         _ => false
     };
 }

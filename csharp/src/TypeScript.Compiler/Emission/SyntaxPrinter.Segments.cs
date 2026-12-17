@@ -108,18 +108,19 @@ public sealed partial class SyntaxPrinter
 
     private void PrintFileHeader(SourceFileNode tree, EmitTextWriter output, CancellationToken cancellation)
     {
-        var parts = new List<Part> { new(NewLine: true) };
+        var parts = RentPartBlock(8);
+        parts.AddSimple(Part.NewLineFlag);
         if ((tree.Flags & NodeFlags.Synthesized) == 0 && tree.ScriptKind != ScriptKind.JSON
             && tree.Source.Text.Span.StartsWith("#!"u8))
         {
             int end = tree.Source.Text.Span.IndexOfAny((byte)'\r', (byte)'\n');
             parts.Add(new(Text: tree.Source.Text.Span[..(end < 0 ? tree.Source.Length : end)]));
-            parts.Add(new(NewLine: true));
+            parts.AddSimple(Part.NewLineFlag);
         }
-        parts.Add(new(NameScopeChange: 1));
+        parts.AddSimple(Part.NameScopePushFlag);
         parts.Add(Generate(tree.Statements));
         AddPrologues(parts, tree.Statements);
-        parts.Add(new(NewLine: true));
+        parts.AddSimple(Part.NewLineFlag);
         if (DetachedCommentStart(tree)) parts.Add(new(DetachedPosition: tree.Statements?.Pos ?? 0));
         if (tree.ScriptKind != ScriptKind.JSON)
         {
@@ -134,26 +135,23 @@ public sealed partial class SyntaxPrinter
         CancellationToken cancellation)
     {
         var statements = tree.Statements!;
-        int prologue = PrologueOffset(tree);
-        var parts = new List<Part>(count + 2);
+        var parts = RentPartBlock(3 * count + 2);
         for (int i = start; i < start + count && i < statements.Count; i++)
         {
-            parts.Add(new(NewLine: true));
-            parts.Add(N(statements[i]));
-            parts.Add(new(NewLine: true));
+            parts.AddSimple(Part.NewLineFlag);
+            parts.AddNode(statements[i]);
+            parts.AddSimple(Part.NewLineFlag);
         }
         RunParts(tree, parts, output, cancellation);
     }
 
     private void PrintFileFooter(SourceFileNode tree, EmitTextWriter output, CancellationToken cancellation)
     {
-        var parts = new List<Part>
-        {
-            ListPosition(tree.Statements, true),
-            new(NewLine: true),
-            new(NameScopeChange: -1)
-        };
-        if (DetachedCommentStart(tree)) parts.Insert(1, new(CommentPosition: tree.Statements?.End ?? tree.End));
+        var parts = RentPartBlock(5);
+        parts.Add(ListPosition(tree.Statements, true));
+        if (DetachedCommentStart(tree)) parts.Add(new(CommentPosition: tree.Statements?.End ?? tree.End));
+        parts.AddSimple(Part.NewLineFlag);
+        parts.AddSimple(Part.NameScopePopFlag);
         RunParts(tree, parts, output, cancellation);
     }
 
@@ -162,7 +160,7 @@ public sealed partial class SyntaxPrinter
     /// (comment ranges, container positions) is pushed first so a range printed on its own sees the
     /// same enclosing state the serial print would have.
     /// </summary>
-    private void RunParts(SourceFileNode tree, List<Part> parts, EmitTextWriter output, CancellationToken cancellation)
+    private void RunParts(SourceFileNode tree, PartBlock parts, EmitTextWriter output, CancellationToken cancellation)
     {
         BeginWrite(tree, tree, output, null, cancellation);
         try

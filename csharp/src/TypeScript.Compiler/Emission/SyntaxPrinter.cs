@@ -13,7 +13,7 @@ namespace TypeScript.Compiler.Emission;
 public sealed record PrinterOptions
 {
     public bool RemoveComments { get; init; }
-    public Utf8String NewLine { get; init; } = "\n"u8;
+    public Utf8String NewLine { get; init; } = Utf8Literals.NewLine;
     public bool OmitTrailingSemicolon { get; init; }
     public bool NoEmitHelpers { get; init; }
     public int TargetYear { get; init; } = 2015;
@@ -147,19 +147,16 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
     /// </summary>
     private sealed class PartStack
     {
-        internal object?[] targets;
-        internal Utf8String[] texts;
-        internal int[] data;
-        internal uint[] flags;
+        private readonly int initialCapacity;
+        internal object?[] targets = [];
+        internal Utf8String[] texts = [];
+        internal int[] data = [];
+        internal uint[] flags = [];
         internal int count;
 
         internal PartStack(int capacity)
         {
-            int size = capacity > 0 ? capacity : 64;
-            targets = new object?[size];
-            texts = new Utf8String[size];
-            data = new int[size];
-            flags = new uint[size];
+            initialCapacity = capacity > 0 ? capacity : 64;
         }
 
         internal void Clear()
@@ -178,7 +175,8 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
             int index = count;
             if (index == targets.Length)
             {
-                int size = targets.Length * 2;
+                int size = targets.Length == 0 ? initialCapacity : targets.Length * 2;
+                if (size < 4) size = 4;
                 Array.Resize(ref targets, size);
                 Array.Resize(ref texts, size);
                 Array.Resize(ref data, size);
@@ -1066,7 +1064,13 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
         parts.AddText(before);
         var listPos = ListPosition(nodes as NodeList);
         parts.Add(in listPos);
-        indent |= separator == Utf8Literals.CommaSpace && nodes?.Any(node => (context.GetFlags(node) & EmitFlags.StartOnNewLine) != 0) == true;
+        if (separator == Utf8Literals.CommaSpace && nodes is not null)
+            for (int i = 0; i < nodes.Count; i++)
+                if ((context.GetFlags(nodes[i]) & EmitFlags.StartOnNewLine) != 0)
+                {
+                    indent = true;
+                    break;
+                }
         if (indent)
             parts.AddIndent(1);
         // The empty-list comment belongs to lists that carry their own brackets, mirroring the
@@ -1132,7 +1136,7 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
             return default;
         if (options.PreserveSourceNewlines)
         {
-            var preserved = new List<Part>();
+            var preserved = RentPartBlock(3 * modified.Modifiers.Count + 4);
             for (int start = 0; start < modified.Modifiers.Count;)
             {
                 bool decorators = modified.Modifiers[start] is DecoratorNode;
@@ -1144,16 +1148,19 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
                     for (int i = start; i < end; i++)
                     {
                         preserved.Add(ListBoundary(node, i == start ? null : modified.Modifiers[i - 1], modified.Modifiers[i], decorators && (i != start || node is not ParameterDeclarationNode), !decorators && i != start));
-                        preserved.Add(N(modified.Modifiers[i]));
+                        preserved.AddNode(modified.Modifiers[i]);
                     }
                     int listEnd = start == 0 && end == modified.Modifiers.Count || end == modified.Modifiers.Count - 1 ? modified.Modifiers.End : -1;
-                    preserved.Add(ClosingLines(node, modified.Modifiers[end - 1], listEnd, decorators) > 0 ? new(NewLine: true) : T(Utf8Literals.Space));
+                    if (ClosingLines(node, modified.Modifiers[end - 1], listEnd, decorators) > 0)
+                        preserved.AddSimple(Part.NewLineFlag);
+                    else
+                        preserved.AddText(Utf8Literals.Space);
                 }
                 start = end;
             }
             return S(ListPosition(modified.Modifiers), new(Parts: preserved), ListPosition(modified.Modifiers, true));
         }
-        var parts = new List<Part>(3 * modified.Modifiers.Count + 1);
+        var parts = RentPartBlock(3 * modified.Modifiers.Count + 1);
         foreach (var modifier in modified.Modifiers)
         {
             if (modifier is DecoratorNode)
@@ -1161,14 +1168,14 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
                 if (node is not (ClassDeclarationNode or ClassExpressionNode or PropertyDeclarationNode or MethodDeclarationNode
                     or GetAccessorDeclarationNode or SetAccessorDeclarationNode or ParameterDeclarationNode))
                     continue;
-                parts.Add(new(NewLine: true));
-                parts.Add(N(modifier));
-                parts.Add(new(NewLine: true));
+                parts.AddSimple(Part.NewLineFlag);
+                parts.AddNode(modifier);
+                parts.AddSimple(Part.NewLineFlag);
             }
             else
             {
-                parts.Add(N(modifier));
-                parts.Add(T(Utf8Literals.Space));
+                parts.AddNode(modifier);
+                parts.AddText(Utf8Literals.Space);
             }
         }
         return new(Parts: parts);

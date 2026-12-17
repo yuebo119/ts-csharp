@@ -51,14 +51,14 @@ public sealed partial class SyntaxPrinter
     private Part ListBoundary(SyntaxNode parent, SyntaxNode? previous, SyntaxNode next, bool multiLine, bool space = false)
     {
         int count = previous is null ? LeadingLines(parent, next, multiLine) : SeparatingLines(previous, next, multiLine: multiLine);
-        return count > 0 ? new(NewLine: true) : space ? T(" "u8) : default;
+        return count > 0 ? new(NewLine: true) : space ? T(Utf8Literals.Space) : default;
     }
     private Part LineOrSpace(SyntaxNode parent, SyntaxNode previous, SyntaxNode next)
     {
-        if ((context.GetFlags(parent) & EmitFlags.SingleLine) != 0) return T(" "u8);
+        if ((context.GetFlags(parent) & EmitFlags.SingleLine) != 0) return T(Utf8Literals.Space);
         if (!options.PreserveSourceNewlines) return new(NewLine: true);
         int lines = sourceFile is not null && Positioned(parent) && Positioned(previous) && Positioned(next)
             ? EffectiveLines(comments => LineOf(TriviaEnd(next.Pos, comments)) - LineOf(previous.End)) : 0;
-        return lines > 0 ? new(NewLine: true) : T(" "u8);
+        return lines > 0 ? new(NewLine: true) : T(Utf8Literals.Space);
     }
 }

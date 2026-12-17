@@ -69,8 +69,18 @@ internal sealed partial class DeclarationTransformer : SyntaxRewriter
             await CollectAssignmentsAsync(file);
             var statements = await ReplaceLateAsync(await VisitListAsync(file.Statements));
             if (cjsAssignment is not null || cjsExports.Count != 0)
-                statements = new([.. cjsAssignment is null ? [] : Parts(cjsAssignment), .. cjsExports.SelectMany(Parts), .. statements ?? new([])],
-                    statements?.Pos ?? -1, statements?.End ?? -1);
+            {
+                int total = cjsAssignment is null ? 0 : PartCount(cjsAssignment);
+                for (int i = 0; i < cjsExports.Count; i++) total += PartCount(cjsExports[i]);
+                total += statements?.Count ?? 0;
+                var combined = new SyntaxNode[total];
+                int index = 0;
+                if (cjsAssignment is not null) index = CopyParts(cjsAssignment, combined, index);
+                for (int i = 0; i < cjsExports.Count; i++) index = CopyParts(cjsExports[i], combined, index);
+                if (statements is not null)
+                    for (int i = 0; i < statements.Count; i++) combined[index++] = statements[i];
+                statements = new(combined, statements?.Pos ?? -1, statements?.End ?? -1);
+            }
             if ((file.Flags & NodeFlags.JavaScriptFile) != 0 && checker.Symbols.Binding(file)?.Symbol?.Exports.GetValueOrDefault("export="u8) is { Declarations.Length: > 1 } exportEquals)
                 foreach (var declaration in exportEquals.Declarations)
                     Report(declaration, Messages.Multiple_module_exports_assignments_cannot_be_serialized_for_declaration_emit);
@@ -81,8 +91,8 @@ internal sealed partial class DeclarationTransformer : SyntaxRewriter
             result.Statements = statements;
             result.IsDeclarationFile = true;
             result.ReferencedFiles = References(file);
-            result.TypeReferenceDirectives = file.TypeReferenceDirectives.Where(reference => reference.Preserve).Select(reference => reference with { Pos = -1, End = -1 }).ToArray();
-            result.LibReferenceDirectives = file.LibReferenceDirectives.Where(reference => reference.Preserve).Select(reference => reference with { Pos = -1, End = -1 }).ToArray();
+            result.TypeReferenceDirectives = CopyReferenceDirectives(file.TypeReferenceDirectives);
+            result.LibReferenceDirectives = CopyReferenceDirectives(file.LibReferenceDirectives);
             await FlushInferenceAsync();
             return result;
         }
@@ -117,23 +127,65 @@ internal sealed partial class DeclarationTransformer : SyntaxRewriter
             finally { needsDeclare = saved; }
         }
         if (statements is null) return null;
-        List<SyntaxNode> results = [];
-        foreach (var statement in statements)
+        int outputCount = 0;
+        for (int i = 0; i < statements.Count; i++)
         {
-            if (!LateStatement(statement)) { results.Add(statement); continue; }
+            var statement = statements[i];
+            if (!LateStatement(statement)) { outputCount++; continue; }
             var original = Context.MostOriginal(statement);
-            if (!lateStatements.Remove(original, out var replacement)) { results.Add(statement); continue; }
+            if (!lateStatements.TryGetValue(original, out var replacement)) { outputCount++; continue; }
             if (replacement is null) continue;
-            foreach (var part in Parts(replacement))
+            outputCount += PartCount(replacement);
+        }
+        if (outputCount == 0)
+            return new NodeList([], statements.Pos, statements.End);
+        var results = new SyntaxNode[outputCount];
+        int output = 0;
+        for (int i = 0; i < statements.Count; i++)
+        {
+            var statement = statements[i];
+            if (!LateStatement(statement)) { results[output++] = statement; continue; }
+            var original = Context.MostOriginal(statement);
+            if (!lateStatements.Remove(original, out var replacement)) { results[output++] = statement; continue; }
+            if (replacement is null) continue;
+            if (replacement is SyntaxListNode list)
             {
+                var children = list.Children;
+                for (int j = 0; j < children.Length; j++)
+                {
+                    var part = children[j];
+                    needsScopeMarker |= part is not (ImportDeclarationNode or ImportEqualsDeclarationNode or ExportDeclarationNode or ExportAssignmentNode)
+                        && !SemanticSyntax.HasModifier(part, K.ExportKeyword) && part is not ModuleDeclarationNode { Name: StringLiteralNode }
+                        && part is not ModuleDeclarationNode { Keyword: K.GlobalKeyword };
+                    hasModuleIndicator |= statement.Parent is SourceFileNode && ModuleUtilities.IsIndicator(part);
+                    results[output++] = part;
+                }
+            }
+            else
+            {
+                var part = replacement;
                 needsScopeMarker |= part is not (ImportDeclarationNode or ImportEqualsDeclarationNode or ExportDeclarationNode or ExportAssignmentNode)
                     && !SemanticSyntax.HasModifier(part, K.ExportKeyword) && part is not ModuleDeclarationNode { Name: StringLiteralNode }
                     && part is not ModuleDeclarationNode { Keyword: K.GlobalKeyword };
                 hasModuleIndicator |= statement.Parent is SourceFileNode && ModuleUtilities.IsIndicator(part);
-                results.Add(part);
+                results[output++] = part;
             }
         }
-        return new(results.ToArray(), statements.Pos, statements.End);
+        return new(results, statements.Pos, statements.End);
+    }
+
+    private static int PartCount(SyntaxNode node) => node is SyntaxListNode list ? list.Children.Length : 1;
+
+    private static int CopyParts(SyntaxNode node, SyntaxNode[] destination, int index)
+    {
+        if (node is SyntaxListNode list)
+        {
+            var children = list.Children;
+            Array.Copy(children, 0, destination, index, children.Length);
+            return index + children.Length;
+        }
+        destination[index] = node;
+        return index + 1;
     }
 
     private async ValueTask<SyntaxNode?> TopLevelAsync(SyntaxNode node)
@@ -245,7 +297,6 @@ internal sealed partial class DeclarationTransformer : SyntaxRewriter
             inserted += diagnostics.Count;
         }
     }
-    private static IEnumerable<SyntaxNode> Parts(SyntaxNode node) => node is SyntaxListNode list ? list.Children : [node];
     private static bool LateStatement(SyntaxNode node) => node is FunctionDeclarationNode or ModuleDeclarationNode or ImportEqualsDeclarationNode
         or InterfaceDeclarationNode or ClassDeclarationNode or TypeAliasDeclarationNode or EnumDeclarationNode or VariableStatementNode or ImportDeclarationNode;
     private static bool Enclosing(SyntaxNode node) => node is SourceFileNode or TypeAliasDeclarationNode or ModuleDeclarationNode or ClassDeclarationNode
@@ -292,6 +343,27 @@ internal sealed partial class DeclarationTransformer : SyntaxRewriter
             comments = leading.Count != 0 ? [leading[^1]] : trailing.Count != 0 ? [trailing[^1]] : [];
         }
         else comments = SyntaxPrinter.CommentRanges(source.Source.Text, original.Pos, trailing: false);
-        return comments.Any(comment => source.Source.Text.Span[comment.Pos..comment.End].IndexOf("@internal"u8) >= 0);
+        for (int i = 0; i < comments.Count; i++)
+        {
+            var comment = comments[i];
+            if (source.Source.Text.Span[comment.Pos..comment.End].IndexOf("@internal"u8) >= 0) return true;
+        }
+        return false;
+    }
+
+    private static FileReference[] CopyReferenceDirectives(IReadOnlyList<FileReference> references)
+    {
+        int count = 0;
+        for (int i = 0; i < references.Count; i++)
+            if (references[i].Preserve) count++;
+        if (count == 0) return [];
+        var result = new FileReference[count];
+        int index = 0;
+        for (int i = 0; i < references.Count; i++)
+        {
+            var reference = references[i];
+            if (reference.Preserve) result[index++] = reference with { Pos = -1, End = -1 };
+        }
+        return result;
     }
 }

@@ -55,9 +55,10 @@ internal sealed partial class DeclarationTransformer
     private async ValueTask<NodeList> ParametersAsync(SyntaxNode node, NodeList? parameters)
     {
         if (parameters is null || parameters.Count == 0 || await PrivateAsync(node)) return new([]);
-        List<SyntaxNode> result = [];
-        foreach (var parameter in parameters) result.Add(await ParameterAsync((ParameterDeclarationNode)parameter));
-        return new(result.ToArray());
+        var result = new SyntaxNode[parameters.Count];
+        for (int i = 0; i < result.Length; i++)
+            result[i] = await ParameterAsync((ParameterDeclarationNode)parameters[i]);
+        return new(result);
     }
 
     private async ValueTask<ParameterDeclarationNode> ParameterAsync(ParameterDeclarationNode node)
@@ -154,17 +155,32 @@ internal sealed partial class DeclarationTransformer
                 updatedMapped.Members = null;
                 return updatedMapped;
             case HeritageClauseNode heritage:
-                List<SyntaxNode> retained = [];
-                foreach (var type in heritage.Types ?? new([]))
+            {
+                if (heritage.Types is not { } sourceTypes) return null;
+                int retainedCount = 0;
+                for (int i = 0; i < sourceTypes.Count; i++)
                 {
+                    var type = sourceTypes[i];
                     var heritageName = type is ExpressionWithTypeArgumentsNode element ? element.Expression : type is TypeReferenceNode referenceType ? referenceType.TypeName : type;
                     if (heritageName is not null && (heritageName.Pos != heritageName.End || heritageName.Pos < 0)
-                        && (heritageName is QualifiedNameNode || ConstantEvaluator.EntityName(heritageName) || heritage.Token == K.ExtendsKeyword && heritageName.Kind == K.NullKeyword)) retained.Add(type);
+                        && (heritageName is QualifiedNameNode || ConstantEvaluator.EntityName(heritageName) || heritage.Token == K.ExtendsKeyword && heritageName.Kind == K.NullKeyword))
+                        retainedCount++;
                 }
-                if (retained.Count == 0) return null;
+                if (retainedCount == 0) return null;
+                var retained = new SyntaxNode[retainedCount];
+                int retainedIndex = 0;
+                for (int i = 0; i < sourceTypes.Count; i++)
+                {
+                    var type = sourceTypes[i];
+                    var heritageName = type is ExpressionWithTypeArgumentsNode element ? element.Expression : type is TypeReferenceNode referenceType ? referenceType.TypeName : type;
+                    if (heritageName is not null && (heritageName.Pos != heritageName.End || heritageName.Pos < 0)
+                        && (heritageName is QualifiedNameNode || ConstantEvaluator.EntityName(heritageName) || heritage.Token == K.ExtendsKeyword && heritageName.Kind == K.NullKeyword))
+                        retained[retainedIndex++] = type;
+                }
                 var updatedHeritage = Context.Clone(heritage);
-                updatedHeritage.Types = await VisitListAsync(new(retained.ToArray(), heritage.Types?.Pos ?? -1, heritage.Types?.End ?? -1));
+                updatedHeritage.Types = await VisitListAsync(new(retained, sourceTypes.Pos, sourceTypes.End));
                 return updatedHeritage;
+            }
             case TypeReferenceNode reference:
                 if (reference.TypeName is not null) await CheckEntityAsync(reference.TypeName);
                 return await VisitEachChildAsync(node);
@@ -264,17 +280,19 @@ internal sealed partial class DeclarationTransformer
 
     private async ValueTask<NodeList> AccessorParametersAsync(SyntaxNode node, bool isPrivate)
     {
-        List<SyntaxNode> parameters = [];
         var originals = ((IFunctionSignature)node).Parameters;
-        if (!isPrivate && originals is { Count: > 0 } && SemanticSyntax.Name(originals[0]) is IdentifierNode { Text: var name } && name == "this"u8)
-            parameters.Add(await ParameterAsync((ParameterDeclarationNode)originals[0]));
-        if (node is SetAccessorDeclarationNode)
+        bool hasThis = !isPrivate && originals is { Count: > 0 } && SemanticSyntax.Name(originals[0]) is IdentifierNode { Text: var name } && name == "this"u8;
+        bool isSetAccessor = node is SetAccessorDeclarationNode;
+        var parameters = new SyntaxNode[(hasThis ? 1 : 0) + (isSetAccessor ? 1 : 0)];
+        int index = 0;
+        if (hasThis) parameters[index++] = await ParameterAsync((ParameterDeclarationNode)originals![0]);
+        if (isSetAccessor)
         {
             SyntaxNode? value = null;
-            if (!isPrivate && originals is not null && originals.Count > parameters.Count) value = await ParameterAsync((ParameterDeclarationNode)originals[parameters.Count]);
-            parameters.Add(value ?? F.NewParameterDeclaration(null, null, F.NewIdentifier("value"u8), null, isPrivate ? null : F.NewKeywordTypeNode(K.AnyKeyword), null));
+            if (!isPrivate && originals is not null && originals.Count > index) value = await ParameterAsync((ParameterDeclarationNode)originals[index]);
+            parameters[index++] = value ?? F.NewParameterDeclaration(null, null, F.NewIdentifier("value"u8), null, isPrivate ? null : F.NewKeywordTypeNode(K.AnyKeyword), null);
         }
-        return new(parameters.ToArray());
+        return new(parameters);
     }
 
     private T Located<T>(T node, SyntaxNode original) where T : SyntaxNode
@@ -318,17 +336,41 @@ internal sealed partial class DeclarationTransformer
         if (node.Parent is SourceFileNode file && (file.ExternalModuleIndicator is not null || checker.Symbols.Binding(file)?.CommonJSModuleIndicator is not null)
             && (node.Kind == K.JSTypeAliasDeclaration || node is ModuleDeclarationNode && (node.Flags & NodeFlags.Reparsed) != 0)) flags |= ModifierFlags.Export;
         if ((flags & ModifierFlags.Default) != 0) flags = (flags | ModifierFlags.Export) & ~ModifierFlags.Ambient;
-        if (flags == current && !(node.ModifierList?.Any(modifier => (modifier.Flags & NodeFlags.Reparsed) != 0) ?? false))
-            return node.ModifierList is { } modifiers ? new(modifiers.Where(modifier => modifier.Kind != K.Decorator).ToArray()) : null;
+        if (flags == current && !HasReparsedModifier(node.ModifierList))
+            return WithoutDecorators(node.ModifierList);
         return FromModifierFlags(flags);
+    }
+    private static bool HasReparsedModifier(NodeList? modifiers)
+    {
+        if (modifiers is null) return false;
+        for (int i = 0; i < modifiers.Count; i++)
+            if ((modifiers[i].Flags & NodeFlags.Reparsed) != 0) return true;
+        return false;
+    }
+    private static NodeList? WithoutDecorators(NodeList? modifiers)
+    {
+        if (modifiers is null) return null;
+        int count = 0;
+        for (int i = 0; i < modifiers.Count; i++)
+            if (modifiers[i].Kind != K.Decorator) count++;
+        if (count == 0) return new([]);
+        var result = new SyntaxNode[count];
+        int index = 0;
+        for (int i = 0; i < modifiers.Count; i++)
+            if (modifiers[i].Kind != K.Decorator) result[index++] = modifiers[i];
+        return new(result);
     }
     private NodeList? FromModifierFlags(ModifierFlags flags)
     {
         if (flags == 0) return null;
-        List<SyntaxNode>? nodes = null;
+        int count = 0;
+        foreach (var (flag, _) in ModifierOrder)
+            if ((flags & flag) != 0) count++;
+        if (count == 0) return null;
+        var nodes = new SyntaxNode[count];
+        int index = 0;
         foreach (var (flag, kind) in ModifierOrder)
-            if ((flags & flag) != 0)
-                (nodes ??= new(4)).Add(F.NewToken(kind));
-        return nodes is null ? null : new(nodes.ToArray());
+            if ((flags & flag) != 0) nodes[index++] = F.NewToken(kind);
+        return new(nodes);
     }
 }
