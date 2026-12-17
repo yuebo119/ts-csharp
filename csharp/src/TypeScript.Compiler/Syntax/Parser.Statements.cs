@@ -571,7 +571,7 @@ public sealed partial class Parser
             Next();
         Next();
         int listStart = Pos;
-        var declarations = new List<SyntaxNode>();
+        var declarations = RentNodeBuilder();
         bool emptyOf = Token == K.OfKeyword && Peek(static parser =>
         {
             parser.Next();
@@ -628,8 +628,9 @@ public sealed partial class Parser
 
         NodeFlags saved = context;
         context &= ~NodeFlags.DisallowInContext;
-        var result = Finish(factory.NewVariableDeclarationList(new(declarations.ToArray(), listStart, Pos), flags), start);
+        var result = Finish(factory.NewVariableDeclarationList(new(declarations.Detach(out int declarationCount), listStart, Pos, count: declarationCount), flags), start);
         context = saved;
+        ReturnNodeBuilder(declarations);
         return result;
     }
 

@@ -62,11 +62,19 @@ public sealed partial class Parser
         SyntaxNode first = await UnionConstituentCore(intersection, leading).ConfigureAwait(false);
         if (!leading && Token != separator)
             return first;
-        var types = new List<SyntaxNode> { first };
-        while (Take(separator))
-            types.Add(await UnionConstituentCore(intersection, true).ConfigureAwait(false));
-        NodeList list = new(types.ToArray(), start, Pos);
-        return intersection ? Finish(factory.NewIntersectionTypeNode(list), start) : Finish(factory.NewUnionTypeNode(list), start);
+        var types = RentNodeBuilder();
+        try
+        {
+            types.Add(first);
+            while (Take(separator))
+                types.Add(await UnionConstituentCore(intersection, true).ConfigureAwait(false));
+            NodeList list = new(types.Detach(out int count), start, Pos, count: count);
+            return intersection ? Finish(factory.NewIntersectionTypeNode(list), start) : Finish(factory.NewUnionTypeNode(list), start);
+        }
+        finally
+        {
+            ReturnNodeBuilder(types);
+        }
     }
 
     private async ValueTask<SyntaxNode> UnionConstituentCore(bool intersection, bool reportFunction)
