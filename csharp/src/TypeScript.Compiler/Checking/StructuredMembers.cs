@@ -350,40 +350,10 @@ internal sealed class StructuredMembers(TypeContext context, CheckerSymbols symb
         }
     }
 
-    // SetCoreAsync builds its declared/inherited split into two lists per member table. Alias
-    // resolution can re-enter member lookup while one pair is live (the NamedAsync test resolves
-    // aliases), so pairs rent from a LIFO stack instead of living as one shared scratch pair; a
-    // nested call rents a different pair and returns it first. Clear on rent, not on return, so an
-    // abandoned (exception-unwound) pair self-heals. The pool holds one reference per pair: a
-    // value-tuple stack entry copied two references through the write barrier on every rent/pop.
-    private sealed class MemberLists
-    {
-        internal List<Symbol> Declared = null!;
-        internal List<Symbol> Inherited = null!;
-    }
-
-    private Stack<MemberLists>? availableLists;
-
-    private MemberLists RentLists(int capacity)
-    {
-        if (availableLists is { Count: > 0 } pool && pool.TryPop(out var pair))
-        {
-            pair.Declared.Clear();
-            pair.Inherited.Clear();
-            return pair;
-        }
-        return new()
-        {
-            Declared = new List<Symbol>(capacity),
-            Inherited = new List<Symbol>(capacity)
-        };
-    }
-
-    private void ReturnLists(MemberLists pair)
-    {
-        (availableLists ??= []).Push(pair);
-    }
-
+    // SetCoreAsync fills one array from both ends: declared members forward, inherited members
+    // backward. No temporary member lists or final CopyTo remain, and the common case (every
+    // member kept) needs no compaction at all. Alias resolution can re-enter member lookup while
+    // this fill is live; the state is entirely local, so re-entry only needs its own array.
     private async ValueTask SetCoreAsync(StructuredType type, IReadOnlyDictionary<Utf8String, Symbol>? members, IReadOnlyList<Signature> calls,
         IReadOnlyList<Signature> constructors, IReadOnlyList<IndexInfo> indexes, CancellationToken cancellation = default)
     {
@@ -393,56 +363,55 @@ internal sealed class StructuredMembers(TypeContext context, CheckerSymbols symb
         // ResolveAsync restores this provisional state if resolution fails.
         type.Members = members;
         type.ObjectFlags |= O.MembersResolved;
-        var lists = RentLists(members?.Count ?? 0);
-        var declared = lists.Declared;
-        var inherited = lists.Inherited;
-        try
+        int capacity = members?.Count ?? 0;
+        var properties = capacity == 0 ? [] : new Symbol[capacity];
+        int declaredCount = 0, inheritedCount = 0;
+        // Enumerating through IReadOnlyDictionary boxes the small-table iterator into a ReadSmall
+        // state machine (and copies a 24-byte KeyValuePair per MoveNext); the concrete SymbolTable's
+        // pattern-based struct enumerator avoids both.
+        if (members is SymbolTable table)
         {
-            // Enumerating through IReadOnlyDictionary boxes the small-table iterator into a ReadSmall
-            // state machine (and copies a 24-byte KeyValuePair per MoveNext); the concrete SymbolTable's
-            // pattern-based struct enumerator avoids both.
-            if (members is SymbolTable table)
+            foreach (var (name, symbol) in table)
             {
-                foreach (var (name, symbol) in table)
-                {
-                    if (!await NamedAsync(name, symbol, cancellation).ConfigureAwait(false))
-                        continue;
-                    if (type.Symbol is { } owner && (owner.Flags & (S.Class | S.Interface)) != 0 && symbol.ValueDeclaration is { } value
-                        && DeclaredIn(owner, value))
-                        declared.Add(symbol);
-                    else
-                        inherited.Add(symbol);
-                }
+                if (!await NamedAsync(name, symbol, cancellation).ConfigureAwait(false))
+                    continue;
+                if (type.Symbol is { } owner && (owner.Flags & (S.Class | S.Interface)) != 0 && symbol.ValueDeclaration is { } value
+                    && DeclaredIn(owner, value))
+                    properties[declaredCount++] = symbol;
+                else
+                    properties[capacity - 1 - inheritedCount++] = symbol;
             }
-            else if (members is not null)
-                foreach (var (name, symbol) in members)
-                {
-                    if (!await NamedAsync(name, symbol, cancellation).ConfigureAwait(false))
-                        continue;
-                    if (type.Symbol is { } owner && (owner.Flags & (S.Class | S.Interface)) != 0 && symbol.ValueDeclaration is { } value
-                        && DeclaredIn(owner, value))
-                        declared.Add(symbol);
-                    else
-                        inherited.Add(symbol);
-                }
-            // TypeOrder implements IComparer<Symbol>: sorting through the interface avoids the delegate
-            // (and the Comparer wrapper the delegate overload builds) that List.Sort(method group) would
-            // allocate on every member table.
-            order.SortSymbols(declared);
-            order.SortSymbols(inherited);
-            cancellation.ThrowIfCancellationRequested();
-            var properties = new Symbol[declared.Count + inherited.Count];
-            declared.CopyTo(properties, 0);
-            inherited.CopyTo(properties, declared.Count);
-            type.Properties = properties;
-            type.CallSignatures = calls;
-            type.ConstructSignatures = constructors;
-            type.IndexInfos = indexes;
         }
-        finally
+        else if (members is not null)
+            foreach (var (name, symbol) in members)
+            {
+                if (!await NamedAsync(name, symbol, cancellation).ConfigureAwait(false))
+                    continue;
+                if (type.Symbol is { } owner && (owner.Flags & (S.Class | S.Interface)) != 0 && symbol.ValueDeclaration is { } value
+                    && DeclaredIn(owner, value))
+                    properties[declaredCount++] = symbol;
+                else
+                    properties[capacity - 1 - inheritedCount++] = symbol;
+            }
+        int total = declaredCount + inheritedCount;
+        if (total != capacity)
         {
-            ReturnLists(lists);
+            // Members skipped by NamedAsync leave a gap between the two segments; compact only the
+            // inherited side and shrink to the exact logical size.
+            if (inheritedCount != 0)
+                Array.Copy(properties, capacity - inheritedCount, properties, declaredCount, inheritedCount);
+            if (total != 0)
+                Array.Resize(ref properties, total);
+            else
+                properties = [];
         }
+        order.SortSymbols(properties.AsSpan(0, declaredCount));
+        order.SortSymbols(properties.AsSpan(declaredCount, inheritedCount));
+        cancellation.ThrowIfCancellationRequested();
+        type.Properties = properties;
+        type.CallSignatures = calls;
+        type.ConstructSignatures = constructors;
+        type.IndexInfos = indexes;
     }
 
     // Positional containment test for one member against its owner's declarations. Written as a loop
