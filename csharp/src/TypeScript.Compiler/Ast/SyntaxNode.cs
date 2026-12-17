@@ -162,30 +162,46 @@ public abstract class SyntaxNode(SyntaxKind kind)
     }
 }
 
-public sealed class NodeList(SyntaxNode[] nodes, int pos = -1, int end = -1, bool isMissing = false, bool? trailingComma = null) : IReadOnlyList<SyntaxNode>
+public sealed class NodeList : IReadOnlyList<SyntaxNode>
 {
-    private readonly SyntaxNode[] nodes = nodes;
-    public int Pos { get; private set; } = pos;
-    public int End { get; private set; } = end;
+    private readonly SyntaxNode[] nodes;
+    private readonly int count;
+    private readonly bool? trailingComma;
+    public int Pos { get; private set; }
+    public int End { get; private set; }
     internal void SetRange(int start, int end) { Pos = start; End = end; }
-    public bool IsMissing { get; } = isMissing;
-    public bool HasTrailingComma => trailingComma ?? (Count != 0 && this[Count - 1].End < End);
-    public int Count => nodes.Length;
+    public bool IsMissing { get; }
+    public bool HasTrailingComma => trailingComma ?? (count != 0 && this[count - 1].End < End);
+    public int Count => count;
     public SyntaxNode this[int index] => nodes[index];
 
-    public int IndexOf(SyntaxNode node) => Array.IndexOf(nodes, node);
+    public NodeList(SyntaxNode[] nodes, int pos = -1, int end = -1, bool isMissing = false, bool? trailingComma = null, int count = -1)
+    {
+        this.nodes = nodes;
+        this.count = count < 0 ? nodes.Length : count;
+        this.trailingComma = trailingComma;
+        Pos = pos;
+        End = end;
+        IsMissing = isMissing;
+    }
 
-    public ReadOnlySpan<SyntaxNode> AsSpan() => nodes;
+    public int IndexOf(SyntaxNode node) => Array.IndexOf(nodes, node, 0, count);
 
-    public ImmutableArray<SyntaxNode>.Enumerator GetEnumerator() => ImmutableCollectionsMarshal.AsImmutableArray(nodes).GetEnumerator();
+    public ReadOnlySpan<SyntaxNode> AsSpan() => nodes.AsSpan(0, count);
 
-    IEnumerator<SyntaxNode> IEnumerable<SyntaxNode>.GetEnumerator() => ((IEnumerable<SyntaxNode>)nodes).GetEnumerator();
+    public ReadOnlySpan<SyntaxNode>.Enumerator GetEnumerator() => ((ReadOnlySpan<SyntaxNode>)nodes.AsSpan(0, count)).GetEnumerator();
 
-    IEnumerator IEnumerable.GetEnumerator() => nodes.GetEnumerator();
+    IEnumerator<SyntaxNode> IEnumerable<SyntaxNode>.GetEnumerator() => new ArraySegment<SyntaxNode>(nodes, 0, count).GetEnumerator();
 
-    internal NodeList Map(IReadOnlyDictionary<SyntaxNode, SyntaxNode> copies) =>
-        new(Array.ConvertAll(nodes, n => copies[n]), Pos, End, IsMissing, HasTrailingComma);
+    IEnumerator IEnumerable.GetEnumerator() => ((IEnumerable<SyntaxNode>)this).GetEnumerator();
 
+    internal NodeList Map(IReadOnlyDictionary<SyntaxNode, SyntaxNode> copies)
+    {
+        var mapped = new SyntaxNode[count];
+        for (int i = 0; i < count; i++)
+            mapped[i] = copies[nodes[i]];
+        return new(mapped, Pos, End, IsMissing, HasTrailingComma, count);
+    }
 }
 
 public sealed partial class NodeFactory

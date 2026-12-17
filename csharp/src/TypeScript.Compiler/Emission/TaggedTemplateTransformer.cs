@@ -78,7 +78,10 @@ internal sealed class TaggedTemplateTransformer(EmitContext context, Cancellatio
         {
             var expression = (TemplateExpressionNode)node;
             yield return expression.Head!;
-            foreach (TemplateSpanNode span in expression.TemplateSpans ?? new([])) yield return span.Literal!;
+            var spans = expression.TemplateSpans;
+            if (spans is not null)
+                for (int i = 0; i < spans.Count; i++)
+                    yield return ((TemplateSpanNode)spans[i]).Literal!;
         }
     }
 

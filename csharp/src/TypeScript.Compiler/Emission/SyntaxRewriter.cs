@@ -55,22 +55,39 @@ public abstract partial class SyntaxRewriter(EmitContext context, CancellationTo
     {
         if (nodes is null)
             return null;
-        List<SyntaxNode>? result = null;
+        // Array builder with an explicit count returned through NodeList: the previous List-based
+        // shape copied every rewritten list again in ToArray (measured at ~5% of emit CPU).
+        SyntaxNode[]? result = null;
+        int count = 0;
         for (int i = 0; i < nodes.Count; i++)
         {
             var visited = await VisitRawAsync(nodes[i]).ConfigureAwait(false);
-            if (result is null && visited != nodes[i])
+            if (result is null)
             {
-                result = new(nodes.Count);
+                if (visited == nodes[i])
+                    continue;
+                result = new SyntaxNode[Math.Max(nodes.Count, 4)];
                 for (int j = 0; j < i; j++)
-                    result.Add(nodes[j]);
+                    result[j] = nodes[j];
+                count = i;
             }
-            if (visited is SyntaxListNode list && result is not null)
-                result.AddRange(list.Children);
+            if (visited is SyntaxListNode list)
+            {
+                var children = list.Children;
+                int need = count + children.Length;
+                if (need > result.Length)
+                    Array.Resize(ref result, Math.Max(need, result.Length * 2));
+                children.CopyTo(result, count);
+                count = need;
+            }
             else if (visited is not null)
-                result?.Add(visited);
+            {
+                if (count == result.Length)
+                    Array.Resize(ref result, result.Length * 2);
+                result[count++] = visited;
+            }
         }
-        return result is null ? nodes : new(result.ToArray(), nodes.Pos, nodes.End, nodes.IsMissing, nodes.HasTrailingComma);
+        return result is null ? nodes : new NodeList(result, nodes.Pos, nodes.End, nodes.IsMissing, nodes.HasTrailingComma, count);
     }
 
     protected async ValueTask<SyntaxNode[]> VisitArrayAsync(SyntaxNode[] nodes)

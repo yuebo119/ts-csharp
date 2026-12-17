@@ -8,6 +8,7 @@ namespace TypeScript.Compiler.Syntax;
 public sealed partial class Parser
 {
     private readonly Stack<List<SyntaxNode>> nodeLists = [];
+    private readonly Stack<NodeBuilder> nodeBuilderPool = [];
 
     private List<SyntaxNode> RentNodeList() => nodeLists.TryPop(out var list) ? list : [];
 
@@ -15,6 +16,49 @@ public sealed partial class Parser
     {
         list.Clear();
         nodeLists.Push(list);
+    }
+
+    private NodeBuilder RentNodeBuilder() => nodeBuilderPool.TryPop(out var builder) ? builder : new NodeBuilder();
+
+    private void ReturnNodeBuilder(NodeBuilder builder)
+    {
+        builder.Clear();
+        nodeBuilderPool.Push(builder);
+    }
+
+    // Growable array builder that hands its backing array to NodeList with an explicit count:
+    // a List's internal array cannot be detached, so every parsed list paid a ToArray copy.
+    private sealed class NodeBuilder
+    {
+        internal SyntaxNode[] Items = [];
+        internal int Count;
+
+        internal void Add(SyntaxNode node)
+        {
+            int count = Count;
+            if (count == Items.Length)
+                Array.Resize(ref Items, count == 0 ? 4 : count * 2);
+            Items[count] = node;
+            Count = count + 1;
+        }
+
+        internal void Clear()
+        {
+            if (Count > 0)
+            {
+                Array.Clear(Items, 0, Count);
+                Count = 0;
+            }
+        }
+
+        internal SyntaxNode[] Detach(out int count)
+        {
+            var items = Items;
+            count = Count;
+            Items = [];
+            Count = 0;
+            return items;
+        }
     }
 
     // BCL continuation scheduling provides a fresh stack only when the runtime's
@@ -39,7 +83,7 @@ public sealed partial class Parser
     {
         await ParseStack;
         int start = Pos;
-        var nodes = RentNodeList();
+        var nodes = RentNodeBuilder();
         try
         {
             // Speculative productions must keep their delimiters so a failed arrow
@@ -74,11 +118,11 @@ public sealed partial class Parser
                 if (Pos == before)
                     Next();
             }
-            return new(nodes.ToArray(), start, Pos);
+            return new(nodes.Detach(out int count), start, Pos, count: count);
         }
         finally
         {
-            ReturnNodeList(nodes);
+            ReturnNodeBuilder(nodes);
         }
     }
 
@@ -91,7 +135,7 @@ public sealed partial class Parser
     {
         await ParseStack;
         int start = Pos;
-        var nodes = RentNodeList();
+        var nodes = RentNodeBuilder();
         var outerReparses = reparsedStatements;
         reparsedStatements = RentNodeList();
         try
@@ -130,11 +174,11 @@ public sealed partial class Parser
                     Next();
                 }
             }
-            return new(nodes.ToArray(), start, Pos);
+            return new(nodes.Detach(out int count), start, Pos, count: count);
         }
         finally
         {
-            ReturnNodeList(nodes);
+            ReturnNodeBuilder(nodes);
             ReturnNodeList(reparsedStatements);
             reparsedStatements = outerReparses;
         }

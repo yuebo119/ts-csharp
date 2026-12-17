@@ -176,7 +176,10 @@ internal static class ReferenceNavigation
             if (basis is not null) yield return basis;
         }
         var others = clauses.OfType<HeritageClauseNode>().FirstOrDefault(c => c.Token == (node is InterfaceDeclarationNode ? K.ExtendsKeyword : K.ImplementsKeyword));
-        foreach (var type in others?.Types ?? new([])) yield return type;
+        var types = others?.Types;
+        if (types is not null)
+            for (int i = 0; i < types.Count; i++)
+                yield return types[i];
     }
     internal static SyntaxNode SkipOuter(SyntaxNode node)
     {
