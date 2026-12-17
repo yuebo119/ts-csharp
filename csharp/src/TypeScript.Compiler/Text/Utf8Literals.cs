@@ -4,6 +4,16 @@ namespace TypeScript.Compiler.Text;
 internal static class Utf8Literals
 {
     internal static readonly Utf8String Underscore = "_"u8;
+    internal static readonly Utf8String KeyOfSpace = "keyof "u8;
+    internal static readonly Utf8String UniqueSpace = "unique "u8;
+    internal static readonly Utf8String ReadonlySpace = "readonly "u8;
+    internal static readonly Utf8String DoKeyword = "do"u8;
+    internal static readonly Utf8String ElseKeyword = "else"u8;
+    internal static readonly Utf8String FinallySpace = "finally "u8;
+    internal static readonly Utf8String NewLine = "\n"u8;
+    internal static readonly Utf8String AssertPrefix = "{ assert: "u8;
+    internal static readonly Utf8String WithPrefix = "{ with: "u8;
+    internal static readonly Utf8String ZeroCommaPrefix = "(0, "u8;
     internal static readonly Utf8String AMD = "AMD"u8;
     internal static readonly Utf8String ATypeCannotBeUsedAs = "A type cannot be used as a value."u8;
     internal static readonly Utf8String ATypeOnlyImportCannotBe = "A type-only import cannot be used as a value."u8;

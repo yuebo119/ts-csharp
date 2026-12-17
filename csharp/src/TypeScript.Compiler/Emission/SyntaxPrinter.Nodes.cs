@@ -984,7 +984,7 @@ public sealed partial class SyntaxPrinter
         Push(IndirectTarget(tagged, tagged.Tag), N(tagged.QuestionDotToken), TypeArguments(tagged.TypeArguments), T(Utf8Literals.Space), N(tagged.Template));
 
     private Part IndirectTarget(SyntaxNode owner, SyntaxNode? expression) => (context.GetFlags(owner) & EmitFlags.IndirectCall) != 0
-        ? new(Parts: new Part[] { T("(0, "u8), N(expression), T(")"u8) }) : N(expression);
+        ? new(Parts: new Part[] { T(Utf8Literals.ZeroCommaPrefix), N(expression), T(Utf8Literals.CloseParen) }) : N(expression);
 
     private void Emit(TemplateExpressionNode template) =>
         Push(N(template.Head), List(template.TemplateSpans, Utf8String.Empty, Utf8String.Empty, Utf8String.Empty));
@@ -1301,31 +1301,29 @@ public sealed partial class SyntaxPrinter
             Initializer(property.Initializer),
             Semicolon());
 
+    private void PushClass(SyntaxNode type, IdentifierNode? name, NodeList? typeParameters, NodeList? heritageClauses, NodeList? members)
+    {
+        bool indented = (context.GetFlags(type) & EmitFlags.Indented) != 0;
+        pending.PushIndent(indented ? -1 : 0);
+        pending.PushNameScope(-1);
+        PushBlockMembers(members);
+        pending.PushGenerateList(members);
+        pending.PushNameScope(1);
+        pending.PushText(Utf8Literals.Space);
+        PushList(heritageClauses, default, default, default);
+        pending.PushIndent(indented ? 1 : 0);
+        PushList(typeParameters, Utf8Literals.LessThan, Utf8Literals.CommaSpace, Utf8Literals.GreaterThan);
+        pending.PushNode(name);
+        pending.PushText(name is null ? Utf8String.Empty : Utf8Literals.Space);
+        pending.PushText(Utf8Literals.Class);
+        PushModifiers(type);
+    }
+
     private void Emit(ClassExpressionNode type) =>
-        Push(
-            Modifiers(type),
-            T(Utf8Literals.Class),
-            T(type.Name is null ? Utf8String.Empty : Utf8Literals.Space),
-            N(type.Name),
-            TypeArguments(type.TypeParameters),
-            new(IndentationChange: (context.GetFlags(type) & EmitFlags.Indented) != 0 ? 1 : 0),
-            List(type.HeritageClauses, default, default, default),
-            T(Utf8Literals.Space),
-            Scoped(Generate(type.Members), BlockMembers(type.Members)),
-            new(IndentationChange: (context.GetFlags(type) & EmitFlags.Indented) != 0 ? -1 : 0));
+        PushClass(type, type.Name, type.TypeParameters, type.HeritageClauses, type.Members);
 
     private void Emit(ClassDeclarationNode type) =>
-        Push(
-            Modifiers(type),
-            T(Utf8Literals.Class),
-            T(type.Name is null ? Utf8String.Empty : Utf8Literals.Space),
-            N(type.Name),
-            TypeArguments(type.TypeParameters),
-            new(IndentationChange: (context.GetFlags(type) & EmitFlags.Indented) != 0 ? 1 : 0),
-            List(type.HeritageClauses, default, default, default),
-            T(Utf8Literals.Space),
-            Scoped(Generate(type.Members), BlockMembers(type.Members)),
-            new(IndentationChange: (context.GetFlags(type) & EmitFlags.Indented) != 0 ? -1 : 0));
+        PushClass(type, type.Name, type.TypeParameters, type.HeritageClauses, type.Members);
 
     private void Emit(ClassStaticBlockDeclarationNode block) =>
         Push(T(Utf8Literals.StaticPrefix), Scoped(N(block.Body)));
@@ -1334,10 +1332,15 @@ public sealed partial class SyntaxPrinter
         Push(T(Utf8String.Concat(" "u8, TokenFacts.Text(heritage.Token), " "u8)), List(heritage.Types, Utf8String.Empty, Utf8Literals.CommaSpace, Utf8String.Empty));
 
     private void Emit(BlockNode block) =>
-        Push(BlockBody(block));
+        PushBlockBody(block);
 
-    private void Emit(ModuleBlockNode block) =>
-        Push(block.Statements is not { Count: > 0 } && SingleLine(block) ? Braces(block.Statements, default, true) : BlockMembers(block.Statements, endComments: true));
+    private void Emit(ModuleBlockNode block)
+    {
+        if (block.Statements is not { Count: > 0 } && SingleLine(block))
+            PushBraces(block.Statements, default, true);
+        else
+            PushBlockMembers(block.Statements, endComments: true);
+    }
 
     private void Emit(SourceFileNode file) =>
         EmitSourceFile(file);
@@ -1368,14 +1371,15 @@ public sealed partial class SyntaxPrinter
     {
         PushInitializer(variable.Initializer);
         PushAnnotation(variable.Type);
-        Push(N(variable.Name), N(variable.ExclamationToken));
+        pending.PushNode(variable.ExclamationToken);
+        pending.PushNode(variable.Name);
     }
 
     private void Emit(BindingPatternNode pattern) =>
         Push(
             pattern.Kind == K.ObjectBindingPattern
                 ? pattern.Elements is { Count: > 0, HasTrailingComma: true }
-                    ? List(pattern.Elements, Utf8Literals.OpenBraceSpace, Utf8Literals.CommaSpace, ", }"u8)
+                    ? List(pattern.Elements, Utf8Literals.OpenBraceSpace, Utf8Literals.CommaSpace, Utf8Literals.CommaSpaceCloseBrace)
                     : Braces(pattern.Elements, Utf8Literals.CommaSpace)
                 : List(pattern.Elements, Utf8Literals.OpenBracket, Utf8Literals.CommaSpace,
                     pattern.Elements is { Count: > 0 } elements && (elements.HasTrailingComma || elements[^1] is OmittedExpressionNode or BindingElementNode { Name: null })
@@ -1395,14 +1399,14 @@ public sealed partial class SyntaxPrinter
             T(Utf8Literals.CloseParen),
             Embedded(statement.ThenStatement),
             statement.ElseStatement is null ? default : S(options.PreserveSourceNewlines
-                ? LineOrSpace(statement, statement.ThenStatement!, statement.ElseStatement) : new(NewLine: true), T("else"u8),
+                ? LineOrSpace(statement, statement.ThenStatement!, statement.ElseStatement) : new(NewLine: true), T(Utf8Literals.ElseKeyword),
                 statement.ElseStatement is IfStatementNode ? S(T(Utf8Literals.Space), N(statement.ElseStatement)) : Embedded(statement.ElseStatement)));
 
     private void Emit(WhileStatementNode statement) =>
         Push(T(Utf8Literals.While), N(statement.Expression), T(Utf8Literals.CloseParen), Embedded(statement.Statement));
 
     private void Emit(DoStatementNode statement) =>
-        Push(T("do"u8), Embedded(statement.Statement), options.PreserveSourceNewlines
+        Push(T(Utf8Literals.DoKeyword), Embedded(statement.Statement), options.PreserveSourceNewlines
             ? LineOrSpace(statement, statement.Statement!, statement.Expression!) : statement.Statement is BlockNode ? T(Utf8Literals.Space) : new(NewLine: true),
             T(Utf8Literals.While), N(statement.Expression), T(Utf8Literals.CloseParen), Semicolon());
 
@@ -1440,25 +1444,36 @@ public sealed partial class SyntaxPrinter
         // The clause list carries the comments before the closing brace: without the list-end
         // query they fall through to the `}` token query, which runs after the indent has been
         // decreased and prints them one level too shallow.
-        Push(BlockMembers(block.Clauses, endComments: true));
+        PushBlockMembers(block.Clauses, endComments: true);
 
     private void Emit(CaseOrDefaultClauseNode clause)
     {
-        var parts = new List<Part> { clause.Expression is null ? T(Utf8Literals.Default) : S(T(Utf8Literals.Case), N(clause.Expression)), T(Utf8Literals.Colon) };
-        bool single = clause.Statements is { Count: 1 } statements && (sourceFile is null || clause.Pos < 0 || clause.End < 0
+        var statements = clause.Statements;
+        bool single = statements is { Count: 1 } && (sourceFile is null || clause.Pos < 0 || clause.End < 0
             || statements[0].Pos < 0 || statements[0].End < 0 || LineOf(SkipTrivia(clause.Pos)) == LineOf(SkipTrivia(statements[0].Pos)));
-        if (!single) parts.Add(new(IndentationChange: 1));
-        parts.Add(ListPosition(clause.Statements));
-        SyntaxNode? previous = null;
-        foreach (var statement in clause.Statements ?? new([]))
+        bool preserve = options.PreserveSourceNewlines;
+        pending.Push(ListPosition(statements, true));
+        if (!single)
+            pending.PushIndent(-1);
+        if (statements is not null)
+            for (int i = statements.Count - 1; i >= 0; i--)
+            {
+                pending.PushNode(statements[i]);
+                pending.Push(preserve
+                    ? ListBoundary(clause, i == 0 ? null : statements[i - 1], statements[i], !single, single)
+                    : single ? T(Utf8Literals.Space) : new(NewLine: true));
+            }
+        pending.Push(ListPosition(statements));
+        if (!single)
+            pending.PushIndent(1);
+        pending.PushText(Utf8Literals.Colon);
+        if (clause.Expression is null)
+            pending.PushText(Utf8Literals.Default);
+        else
         {
-            parts.Add(options.PreserveSourceNewlines ? ListBoundary(clause, previous, statement, !single, single) : single ? T(Utf8Literals.Space) : new(NewLine: true));
-            parts.Add(N(statement));
-            previous = statement;
+            pending.PushNode(clause.Expression);
+            pending.PushText(Utf8Literals.Case);
         }
-        if (!single) parts.Add(new(IndentationChange: -1));
-        parts.Add(ListPosition(clause.Statements, true));
-        Push(new Part(Parts: parts));
     }
 
     private void Emit(TryStatementNode statement) =>
@@ -1466,7 +1481,7 @@ public sealed partial class SyntaxPrinter
             T(Utf8Literals.Try),
             N(statement.TryBlock),
             statement.CatchClause is null ? default : S(LineOrSpace(statement, statement.TryBlock!, statement.CatchClause), N(statement.CatchClause)),
-            statement.FinallyBlock is null ? default : S(LineOrSpace(statement, (SyntaxNode?)statement.CatchClause ?? statement.TryBlock!, statement.FinallyBlock), T("finally "u8), N(statement.FinallyBlock)));
+            statement.FinallyBlock is null ? default : S(LineOrSpace(statement, (SyntaxNode?)statement.CatchClause ?? statement.TryBlock!, statement.FinallyBlock), T(Utf8Literals.FinallySpace), N(statement.FinallyBlock)));
 
     private void Emit(CatchClauseNode clause) =>
         Push(
@@ -1503,8 +1518,14 @@ public sealed partial class SyntaxPrinter
         PushModifiers(type);
     }
 
-    private void Emit(EnumDeclarationNode enumeration) =>
-        Push(Modifiers(enumeration), T(Utf8Literals.Enum), N(enumeration.Name), T(Utf8Literals.Space), BlockMembers(enumeration.Members, comma: true));
+    private void Emit(EnumDeclarationNode enumeration)
+    {
+        PushBlockMembers(enumeration.Members, comma: true);
+        pending.PushText(Utf8Literals.Space);
+        pending.PushNode(enumeration.Name);
+        pending.PushText(Utf8Literals.Enum);
+        PushModifiers(enumeration);
+    }
 
     private void Emit(EnumMemberNode member) =>
         Push(N(member.Name), Initializer(member.Initializer));
@@ -1567,27 +1588,27 @@ public sealed partial class SyntaxPrinter
     {
         if (!options.PreserveSourceNewlines || nodes is not { Count: > 0 })
             return nodes is { Count: > 0, HasTrailingComma: true }
-                ? List(nodes, Utf8Literals.OpenBraceSpace, Utf8Literals.CommaSpace, ", }"u8) : Braces(nodes, Utf8Literals.CommaSpace);
+                ? List(nodes, Utf8Literals.OpenBraceSpace, Utf8Literals.CommaSpace, Utf8Literals.CommaSpaceCloseBrace) : Braces(nodes, Utf8Literals.CommaSpace);
         bool multiLine = (context.GetFlags(parent) & EmitFlags.MultiLine) != 0;
-        var parts = new List<Part> { T("{"u8), ListPosition(nodes) };
+        var parts = new List<Part> { T(Utf8Literals.OpenBrace), ListPosition(nodes) };
         if (multiLine) parts.Add(new(IndentationChange: 1));
         for (int i = 0; i < nodes.Count; i++)
         {
-            if (i > 0) parts.Add(T(","u8));
+            if (i > 0) parts.Add(T(Utf8Literals.Comma));
             bool newLine = i == 0 ? multiLine || LeadingLines(parent, nodes[i]) > 0 : SeparatingLines(nodes[i - 1], nodes[i], multiLine) > 0;
             bool indent = newLine && i > 0 && !multiLine;
             if (indent) parts.Add(new(IndentationChange: 1));
-            parts.Add(newLine ? new(NewLine: true) : T(" "u8));
+            parts.Add(newLine ? new(NewLine: true) : T(Utf8Literals.Space));
             if (!fastCode) parts.Add(new(CommentPosition: (context.GetFlags(nodes[i]) & EmitFlags.NoLeadingComments) == 0 ? context.GetCommentRange(nodes[i]).Pos : -1, ListComment: true));
             parts.Add(N(nodes[i]));
             if (indent) parts.Add(new(IndentationChange: -1));
         }
-        if (nodes.HasTrailingComma) parts.Add(T(","u8));
+        if (nodes.HasTrailingComma) parts.Add(T(Utf8Literals.Comma));
         if (!fastCode) parts.Add(new(CommentPosition: nodes.HasTrailingComma && nodes.End > 0 ? nodes.End : nodes[^1].End));
         parts.Add(ListPosition(nodes, true));
         if (multiLine) parts.Add(new(IndentationChange: -1));
-        parts.Add(multiLine || ClosingLines(parent, nodes[^1], nodes.End) > 0 ? new(NewLine: true) : T(" "u8));
-        parts.Add(T("}"u8));
+        parts.Add(multiLine || ClosingLines(parent, nodes[^1], nodes.End) > 0 ? new(NewLine: true) : T(Utf8Literals.Space));
+        parts.Add(T(Utf8Literals.CloseBrace));
         return new(Parts: parts);
     }
 
@@ -1606,7 +1627,7 @@ public sealed partial class SyntaxPrinter
     private void Emit(ImportAttributesNode attributes)
     {
         if (ParentState()?.Node is ImportTypeNode)
-            Push(T(attributes.Token == K.AssertKeyword ? "{ assert: "u8 : "{ with: "u8), Braces(attributes.Attributes, Utf8Literals.CommaSpace), T(" }"u8));
+            Push(T(attributes.Token == K.AssertKeyword ? Utf8Literals.AssertPrefix : Utf8Literals.WithPrefix), Braces(attributes.Attributes, Utf8Literals.CommaSpace), T(Utf8Literals.SpaceCloseBrace));
         else
             Push(T(Utf8String.Concat(TokenFacts.Text(attributes.Token), " "u8)), Braces(attributes.Attributes, Utf8Literals.CommaSpace));
     }
@@ -1636,9 +1657,13 @@ public sealed partial class SyntaxPrinter
     private void Emit(ArrayTypeNode array) =>
         Push(N(array.ElementType), T(Utf8Literals.EmptyBrackets));
 
-    private void Emit(TupleTypeNode tuple) =>
-        Push((context.GetFlags(tuple) & EmitFlags.SingleLine) != 0 ? List(tuple.Elements, Utf8Literals.OpenBracket, Utf8Literals.CommaSpace, Utf8Literals.CloseBracket, true)
-            : BlockMembers(tuple.Elements, comma: true, open: Utf8Literals.OpenBracket, close: Utf8Literals.CloseBracket, trailingComma: false));
+    private void Emit(TupleTypeNode tuple)
+    {
+        if ((context.GetFlags(tuple) & EmitFlags.SingleLine) != 0)
+            PushList(tuple.Elements, Utf8Literals.OpenBracket, Utf8Literals.CommaSpace, Utf8Literals.CloseBracket, required: true);
+        else
+            PushBlockMembers(tuple.Elements, comma: true, open: Utf8Literals.OpenBracket, close: Utf8Literals.CloseBracket, trailingComma: false);
+    }
 
     private void Emit(NamedTupleMemberNode member) =>
         Push(N(member.DotDotDotToken), N(member.Name), N(member.QuestionToken), T(Utf8Literals.ColonSpace), N(member.Type));
@@ -1671,8 +1696,16 @@ public sealed partial class SyntaxPrinter
     private void Emit(ParenthesizedTypeNode parenthesized) =>
         Push(T(Utf8Literals.OpenParen), N(parenthesized.Type), T(Utf8Literals.CloseParen));
 
-    private void Emit(TypeOperatorNode operation) =>
-        Push(T(Utf8String.Concat(TokenFacts.Text(operation.Operator), " "u8)), N(operation.Type));
+    private void Emit(TypeOperatorNode operation)
+    {
+        pending.PushNode(operation.Type);
+        pending.PushText(operation.Operator switch
+        {
+            K.KeyOfKeyword => Utf8Literals.KeyOfSpace,
+            K.UniqueKeyword => Utf8Literals.UniqueSpace,
+            _ => Utf8Literals.ReadonlySpace,
+        });
+    }
 
     private void Emit(IndexedAccessTypeNode indexed) =>
         Push(N(indexed.ObjectType), T(Utf8Literals.OpenBracket), N(indexed.IndexType), T(Utf8Literals.CloseBracket));
@@ -1692,7 +1725,7 @@ public sealed partial class SyntaxPrinter
             T(Utf8Literals.OpenBrace), single ? T(Utf8Literals.Space) : new(IndentationChange: 1, NewLine: true),
             mapped.ReadonlyToken is null
                 ? default
-                : S(N(mapped.ReadonlyToken), T(mapped.ReadonlyToken.Kind is K.PlusToken or K.MinusToken ? "readonly "u8 : " "u8)),
+                : S(N(mapped.ReadonlyToken), T(mapped.ReadonlyToken.Kind is K.PlusToken or K.MinusToken ? Utf8Literals.ReadonlySpace : Utf8Literals.Space)),
             T(Utf8Literals.OpenBracket),
             positions is null ? default : new(PositionTarget: mapped.TypeParameter),
             N(mapped.TypeParameter?.Name),
@@ -1703,10 +1736,10 @@ public sealed partial class SyntaxPrinter
             T(Utf8Literals.CloseBracket),
             mapped.QuestionToken is null
                 ? default
-                : S(N(mapped.QuestionToken), mapped.QuestionToken.Kind is K.PlusToken or K.MinusToken ? T("?"u8) : default),
+                : S(N(mapped.QuestionToken), mapped.QuestionToken.Kind is K.PlusToken or K.MinusToken ? T(Utf8Literals.QuestionMark) : default),
             Annotation(mapped.Type), Semicolon(),
             mapped.Members is { Count: > 0 } ? S(single ? T(Utf8Literals.Space) : new(NewLine: true),
-                List(mapped.Members, default, single ? Utf8Literals.Space : "\n"u8, default)) : default,
+                List(mapped.Members, default, single ? Utf8Literals.Space : Utf8Literals.NewLine, default)) : default,
             single ? T(Utf8Literals.Space) : new(IndentationChange: -1, NewLine: true), T(Utf8Literals.CloseBrace));
     }
 

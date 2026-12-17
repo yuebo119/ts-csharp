@@ -38,10 +38,10 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
     // grows by doubling, so a deep stack transiently allocates about twice its final size. Callers that
     // know how many statements they are about to push pass a capacity so the array is sized once.
     private readonly PartStack pending = new(pendingCapacity);
-    private readonly Stack<NodeState> states = [];
+    private readonly Stack<NodeState> states = new(64);
     // Node states are strictly stack-disciplined, so a popped state can be reused instead of
     // allocating one per visited node (measured: 100 MB of 960 MB on the large-file fixture).
-    private readonly Stack<NodeState> statePool = [];
+    private readonly Stack<NodeState> statePool = new(16);
     private PrinterWriter writer = null!;
     private SourceFileNode? sourceFile;
     // MostOriginal(sourceFile) cached for the run: OriginalText and InitializeNames consult it for
@@ -62,7 +62,7 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
     private CancellationToken cancellation;
     private bool commentsDisabled, mapsDisabled;
     private int containerPos, containerEnd, declarationListContainerEnd;
-    private readonly Stack<(int Pos, int End)> detachedComments = [];
+    private readonly Stack<(int Pos, int End)> detachedComments = new(8);
 
     /// <summary>
     /// One printer work item. Deliberately a hand-written struct instead of a record: a large file
@@ -276,6 +276,22 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
             targets[index] = node;
             data[index] = 0;
             flags[index] = Part.GenerateNodeFlag;
+        }
+
+        internal void PushHelpers(SyntaxNode node)
+        {
+            int index = Reserve();
+            targets[index] = node;
+            data[index] = 0;
+            flags[index] = Part.HelpersFlag;
+        }
+
+        internal void PushDirectives(SourceFileNode file)
+        {
+            int index = Reserve();
+            targets[index] = file;
+            data[index] = 0;
+            flags[index] = Part.DirectivesFlag;
         }
 
         internal void PushPositionTarget(object? target, bool end)
@@ -912,6 +928,67 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
         return new(Parts: result);
     }
     private static Part Generate(NodeList? list) => new(GenerateList: list);
+    // Fixed-arity overloads avoid the compiler-lowered InlineArray<Part> buffer that a
+    // params ReadOnlySpan<Part> call materializes on the stack: copying ref-containing Part
+    // values into that buffer ran through BulkMoveWithWriteBarrier on every emitter call
+    // (VariableDeclaration + TypeOperator alone measured ~8.5% of managed CPU).
+    private void Push(in Part part) => pending.Push(in part);
+    private void Push(in Part a, in Part b)
+    {
+        pending.Push(in b);
+        pending.Push(in a);
+    }
+    private void Push(in Part a, in Part b, in Part c)
+    {
+        pending.Push(in c);
+        pending.Push(in b);
+        pending.Push(in a);
+    }
+    private void Push(in Part a, in Part b, in Part c, in Part d)
+    {
+        pending.Push(in d);
+        pending.Push(in c);
+        pending.Push(in b);
+        pending.Push(in a);
+    }
+    private void Push(in Part a, in Part b, in Part c, in Part d, in Part e)
+    {
+        pending.Push(in e);
+        pending.Push(in d);
+        pending.Push(in c);
+        pending.Push(in b);
+        pending.Push(in a);
+    }
+    private void Push(in Part a, in Part b, in Part c, in Part d, in Part e, in Part f)
+    {
+        pending.Push(in f);
+        pending.Push(in e);
+        pending.Push(in d);
+        pending.Push(in c);
+        pending.Push(in b);
+        pending.Push(in a);
+    }
+    private void Push(in Part a, in Part b, in Part c, in Part d, in Part e, in Part f, in Part g)
+    {
+        pending.Push(in g);
+        pending.Push(in f);
+        pending.Push(in e);
+        pending.Push(in d);
+        pending.Push(in c);
+        pending.Push(in b);
+        pending.Push(in a);
+    }
+    private void Push(in Part a, in Part b, in Part c, in Part d, in Part e, in Part f, in Part g, in Part h)
+    {
+        pending.Push(in h);
+        pending.Push(in g);
+        pending.Push(in f);
+        pending.Push(in e);
+        pending.Push(in d);
+        pending.Push(in c);
+        pending.Push(in b);
+        pending.Push(in a);
+    }
     private void Push(params ReadOnlySpan<Part> parts)
     {
         for (int i = parts.Length - 1; i >= 0; i--)
@@ -925,7 +1002,7 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
     // Part blocks are pooled per printer. A container block is returned when its parts have been
     // expanded onto the work stack; Clear() drops references so a pooled block cannot keep a tree
     // alive.
-    private readonly Stack<PartBlock> partBlockPool = [];
+    private readonly Stack<PartBlock> partBlockPool = new(8);
 
     private PartBlock RentPartBlock(int capacity)
     {
@@ -961,7 +1038,7 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
     /// instead of materializing a container. A container would be filled (copying every part) and
     /// then expanded (copying them all again); pushing in reverse yields the identical order.
     /// </summary>
-    private void PushList(IReadOnlyList<SyntaxNode>? nodes, Utf8String before, Utf8String separator, Utf8String after, bool required = false, bool indent = false)
+    private void PushList(IReadOnlyList<SyntaxNode>? nodes, Utf8String before, Utf8String separator, Utf8String after, bool required = false, bool indent = false, bool emptyComments = true)
     {
         if (nodes is null && !required)
             return;
@@ -974,7 +1051,7 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
         var parts = RentPartBlock(4 * (nodes?.Count ?? 0) + 8);
         try
         {
-            BuildList(parts, nodes, before, separator, after, indent);
+            BuildList(parts, nodes, before, separator, after, indent, emptyComments);
             pending.PushBlockReversed(parts);
         }
         finally
@@ -1070,7 +1147,7 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
                         preserved.Add(N(modified.Modifiers[i]));
                     }
                     int listEnd = start == 0 && end == modified.Modifiers.Count || end == modified.Modifiers.Count - 1 ? modified.Modifiers.End : -1;
-                    preserved.Add(ClosingLines(node, modified.Modifiers[end - 1], listEnd, decorators) > 0 ? new(NewLine: true) : T(" "u8));
+                    preserved.Add(ClosingLines(node, modified.Modifiers[end - 1], listEnd, decorators) > 0 ? new(NewLine: true) : T(Utf8Literals.Space));
                 }
                 start = end;
             }
@@ -1167,12 +1244,12 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
     }
 
     /// <summary>Container-free counterpart of <see cref="Braces"/>.</summary>
-    private void PushBraces(NodeList? nodes, Utf8String separator, bool spaceWhenEmpty = false)
+    private void PushBraces(NodeList? nodes, Utf8String separator, bool spaceWhenEmpty = false, bool emptyComments = true)
     {
         if (nodes is { Count: > 0 })
             PushList(nodes, Utf8Literals.OpenBraceSpace, separator, Utf8Literals.SpaceCloseBrace);
         else
-            PushList(nodes, Utf8Literals.OpenBrace, default, spaceWhenEmpty ? Utf8Literals.SpaceCloseBrace : Utf8Literals.CloseBrace, required: true);
+            PushList(nodes, Utf8Literals.OpenBrace, default, spaceWhenEmpty ? Utf8Literals.SpaceCloseBrace : Utf8Literals.CloseBrace, required: true, emptyComments: emptyComments);
     }
     private bool SingleLine(SyntaxNode node) => (context.GetFlags(node) & EmitFlags.SingleLine) != 0
         || (context.GetFlags(node) & EmitFlags.MultiLine) == 0 && sourceFile is not null && node.Pos >= 0 && node.End >= 0
@@ -1198,7 +1275,7 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
         }
         if (!functionBody)
             return singleLine ? Braces(block.Statements, Utf8Literals.Space, true, emptyComments: false) : BlockMembers(block.Statements, endComments: true);
-        var parts = new List<Part>(3 * (block.Statements?.Count ?? 0) + 10) { new(GenerateNode: block), T("{"u8), new(IndentationChange: 1), new(DetachedPosition: block.Statements?.Pos ?? block.Pos) };
+        var parts = new List<Part>(3 * (block.Statements?.Count ?? 0) + 10) { new(GenerateNode: block), T(Utf8Literals.OpenBrace), new(IndentationChange: 1), new(DetachedPosition: block.Statements?.Pos ?? block.Pos) };
         int offset = AddPrologues(parts, block.Statements);
         parts.Add(new(Helpers: block));
         if (offset != 0)
@@ -1212,21 +1289,21 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
             for (int i = offset; i < statements.Count; i++)
             {
                 parts.Add(options.PreserveSourceNewlines ? ListBoundary(block, i == offset ? null : statements[i - 1], statements[i], !singleLine, singleLine)
-                    : singleLine ? T(" "u8) : new(NewLine: true));
+                    : singleLine ? T(Utf8Literals.Space) : new(NewLine: true));
                 if (singleLine && !fastCode)
                     parts.Add(new(CommentPosition: (context.GetFlags(statements[i]) & EmitFlags.NoLeadingComments) == 0 ? context.GetCommentRange(statements[i]).Pos : -1, ListComment: true));
                 parts.Add(N(statements[i]));
             }
         if (singleLine)
         {
-            parts.Add(T(" "u8));
+            parts.Add(T(Utf8Literals.Space));
             parts.Add(new(IndentationChange: 1));
         }
         parts.Add(ListPosition(block.Statements, true));
         if (!fastCode) parts.Add(new(CommentPosition: block.Statements?.End ?? block.End));
         parts.Add(new(IndentationChange: -1, NewLine: options.PreserveSourceNewlines
             ? ClosingLines(block, block.Statements?.LastOrDefault(), block.Statements?.End ?? -1, !singleLine) > 0 : !singleLine));
-        parts.Add(T("}"u8));
+        parts.Add(T(Utf8Literals.CloseBrace));
         return new(Parts: parts);
     }
 
@@ -1262,6 +1339,80 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
         pending.PushIndent(1);
         pending.Push(ListPosition(nodes));
         pending.PushText(open.Length == 0 ? Utf8Literals.OpenBrace : open);
+    }
+
+    private void PushBlockBody(BlockNode block)
+    {
+        bool functionBody = states.Count > 1 && ParentState()!.Node is IFunctionSignature or ClassStaticBlockDeclarationNode;
+        bool singleLine = (context.GetFlags(block) & EmitFlags.SingleLine) != 0
+            || functionBody && !block.MultiLine && (SingleLine(block) || block.Pos < 0 || sourceFile is null)
+            || block.Statements is not { Count: > 0 } && !block.MultiLine;
+        if (functionBody && options.PreserveSourceNewlines && (context.GetFlags(block) & EmitFlags.SingleLine) == 0
+            && (LeadingLines(block, block.Statements?.FirstOrDefault()) > 0 || ClosingLines(block, block.Statements?.LastOrDefault(), block.Statements?.End ?? -1) > 0))
+            singleLine = false;
+        if ((context.GetFlags(block) & EmitFlags.SingleLine) == 0 && block.Statements is { } startOnNewLineCheck)
+        {
+            foreach (var statement in startOnNewLineCheck)
+                if ((context.GetFlags(statement) & EmitFlags.StartOnNewLine) != 0)
+                {
+                    singleLine = false;
+                    break;
+                }
+        }
+        if (!functionBody)
+        {
+            if (singleLine)
+                PushBraces(block.Statements, Utf8Literals.Space, true, emptyComments: false);
+            else
+                PushBlockMembers(block.Statements, endComments: true);
+            return;
+        }
+        var statements = block.Statements;
+        int offset = 0;
+        if (statements is not null)
+            while (offset < statements.Count && statements[offset] is ExpressionStatementNode { Expression: StringLiteralNode })
+                offset++;
+        if (offset != 0)
+            singleLine = false;
+        else if (HasHelperText(block))
+            singleLine = false;
+        bool preserve = options.PreserveSourceNewlines;
+        pending.PushText(Utf8Literals.CloseBrace);
+        pending.PushIndent(-1, preserve
+            ? ClosingLines(block, statements?.LastOrDefault(), statements?.End ?? -1, !singleLine) > 0 : !singleLine);
+        if (!fastCode)
+            pending.PushComment(statements?.End ?? block.End);
+        pending.Push(ListPosition(statements, true));
+        if (singleLine)
+        {
+            pending.PushIndent(1);
+            pending.PushText(Utf8Literals.Space);
+        }
+        if (statements is not null)
+            for (int i = statements.Count - 1; i >= offset; i--)
+            {
+                pending.PushNode(statements[i]);
+                if (singleLine && !fastCode)
+                    pending.PushComment((context.GetFlags(statements[i]) & EmitFlags.NoLeadingComments) == 0
+                        ? context.GetCommentRange(statements[i]).Pos : -1, list: true);
+                pending.Push(preserve
+                    ? ListBoundary(block, i == offset ? null : statements[i - 1], statements[i], !singleLine, singleLine)
+                    : singleLine ? T(Utf8Literals.Space) : new(NewLine: true));
+            }
+        pending.Push(ListPosition(statements));
+        if (singleLine)
+            pending.PushIndent(-1);
+        pending.PushHelpers(block);
+        if (statements is not null)
+            for (int j = offset - 1; j >= 0; j--)
+            {
+                pending.PushNode(statements[j]);
+                pending.PushSimple(Part.NewLineFlag);
+            }
+        pending.PushDetached(statements?.Pos ?? block.Pos);
+        pending.PushIndent(1);
+        pending.PushText(Utf8Literals.OpenBrace);
+        pending.PushGenerateNode(block);
     }
 
     private Part BlockMembers(NodeList? nodes, bool comma = false, bool endComments = false,
@@ -1340,34 +1491,49 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
             writer.Write(file.Source.Text.Span[..(end < 0 ? file.Source.Length : end)]);
             writer.WriteLine();
         }
-        var parts = new List<Part> { new(NameScopeChange: 1), Generate(file.Statements) };
-        int offset = file.ScriptKind == ScriptKind.JSON ? 0 : AddPrologues(parts, file.Statements);
-        bool detached = file.Statements is not { Count: > 0 } || file.Statements[0] is not ExpressionStatementNode { Expression: StringLiteralNode }
-            || (file.Statements[0].Flags & NodeFlags.Synthesized) != 0;
-        parts.Add(new(NewLine: true));
-        if (detached)
-            parts.Add(new(DetachedPosition: file.Statements?.Pos ?? 0));
+        var statements = file.Statements;
+        int offset = 0;
+        if (file.ScriptKind != ScriptKind.JSON && statements is not null)
+            while (offset < statements.Count && statements[offset] is ExpressionStatementNode { Expression: StringLiteralNode })
+                offset++;
+        bool detached = statements is not { Count: > 0 } || statements[0] is not ExpressionStatementNode { Expression: StringLiteralNode }
+            || (statements[0].Flags & NodeFlags.Synthesized) != 0;
+        bool preserve = options.PreserveSourceNewlines;
+        pending.PushNameScope(-1);
+        if (!preserve || ClosingLines(file, statements?.LastOrDefault(), statements?.End ?? -1, true) > 0)
+            pending.PushSimple(Part.NewLineFlag);
+        if (!fastCode && detached)
+            pending.PushComment(statements?.End ?? file.End);
+        pending.Push(ListPosition(statements, true));
+        if (statements is not null)
+            for (int i = statements.Count - 1; i >= offset; i--)
+            {
+                if (!preserve)
+                    pending.PushSimple(Part.NewLineFlag);
+                pending.PushNode(statements[i]);
+                if (!fastCode && preserve)
+                    pending.PushComment(statements[i].Pos, list: true);
+                pending.Push(preserve
+                    ? ListBoundary(file, i == offset ? null : statements[i - 1], statements[i], true)
+                    : new(NewLine: true));
+            }
+        pending.Push(ListPosition(statements));
         if (file.ScriptKind != ScriptKind.JSON)
         {
-            parts.Add(new(Helpers: file));
             if (file.IsDeclarationFile)
-                parts.Add(new(Directives: file));
+                pending.PushDirectives(file);
+            pending.PushHelpers(file);
         }
-        parts.Add(ListPosition(file.Statements));
-        if (file.Statements is { } statements)
-            for (int i = offset; i < statements.Count; i++)
+        if (detached)
+            pending.PushDetached(statements?.Pos ?? 0);
+        pending.PushSimple(Part.NewLineFlag);
+        if (statements is not null)
+            for (int j = offset - 1; j >= 0; j--)
             {
-                parts.Add(options.PreserveSourceNewlines ? ListBoundary(file, i == offset ? null : statements[i - 1], statements[i], true) : new(NewLine: true));
-                if (!fastCode && options.PreserveSourceNewlines) parts.Add(new(CommentPosition: statements[i].Pos, ListComment: true));
-                parts.Add(N(statements[i]));
-                if (!options.PreserveSourceNewlines) parts.Add(new(NewLine: true));
+                pending.PushNode(statements[j]);
+                pending.PushSimple(Part.NewLineFlag);
             }
-        parts.Add(ListPosition(file.Statements, true));
-        if (!fastCode && detached)
-            parts.Add(new(CommentPosition: file.Statements?.End ?? file.End));
-        if (!options.PreserveSourceNewlines || ClosingLines(file, file.Statements?.LastOrDefault(), file.Statements?.End ?? -1, true) > 0)
-            parts.Add(new(NewLine: true));
-        parts.Add(new(NameScopeChange: -1));
-        pending.Push(new(Parts: parts));
+        pending.PushGenerateList(statements);
+        pending.PushNameScope(1);
     }
 }

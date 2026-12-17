@@ -324,7 +324,11 @@ internal sealed partial class DeclarationTransformer
     }
     private NodeList? FromModifierFlags(ModifierFlags flags)
     {
-        var nodes = ModifierOrder.Where(item => (flags & item.Flag) != 0).Select(item => (SyntaxNode)F.NewToken(item.Kind)).ToArray();
-        return nodes.Length == 0 ? null : new(nodes);
+        if (flags == 0) return null;
+        List<SyntaxNode>? nodes = null;
+        foreach (var (flag, kind) in ModifierOrder)
+            if ((flags & flag) != 0)
+                (nodes ??= new(4)).Add(F.NewToken(kind));
+        return nodes is null ? null : new(nodes.ToArray());
     }
 }

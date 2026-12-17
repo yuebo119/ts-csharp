@@ -18,43 +18,76 @@ internal sealed partial class DeclarationTransformer
     private async ValueTask CollectAssignmentsAsync(SourceFileNode file)
     {
         bool commonJs = checker.Symbols.Binding(file)?.CommonJSModuleIndicator is not null;
+        // A single pre-order traversal stack reused by both passes replaces two DescendantsAndSelf
+        // iterators per file and keeps the diagnostic context save/restore inside the matching
+        // branches: the previous loop wrote and restored five context fields for every AST node
+        // even when the node could not match an export or expando assignment.
+        var pending = new Stack<SyntaxNode>(64);
         if (commonJs)
-            foreach (var node in file.DescendantsAndSelf())
+        {
+            for (int i = file.ChildCount - 1; i >= 0; i--)
+                pending.Push(file.GetChild(i));
+            while (pending.TryPop(out var node))
             {
                 Cancellation.ThrowIfCancellationRequested();
-                if (node is not BinaryExpressionNode { OperatorToken.Kind: K.EqualsToken, Left: { } left, Right: { } right }
-                    || !ModuleExports(left) || IsExports(right)) continue;
+                if (node is BinaryExpressionNode { OperatorToken.Kind: K.EqualsToken, Left: { } left, Right: { } right }
+                    && ModuleExports(left) && !IsExports(right))
+                {
+                    var saved = SaveContext();
+                    try
+                    {
+                        SetDiagnosticContext(node);
+                        if (await ExportAssignmentAsync(node.Parent!, node, right, true) is { } result)
+                        { cjsAssignment = result; hasScopeMarker = hasModuleIndicator = true; }
+                    }
+                    finally { RestoreContext(saved); }
+                }
+                for (int i = node.ChildCount - 1; i >= 0; i--)
+                    pending.Push(node.GetChild(i));
+            }
+            pending.Clear();
+        }
+        for (int i = file.ChildCount - 1; i >= 0; i--)
+            pending.Push(file.GetChild(i));
+        while (pending.TryPop(out var node))
+        {
+            Cancellation.ThrowIfCancellationRequested();
+            if (node is BinaryExpressionNode { OperatorToken.Kind: K.EqualsToken, Left: { } left })
+            {
+                if (commonJs && ExportsBase(AccessBase(left)) && AccessName(left) is { } name)
+                {
+                    var saved = SaveContext();
+                    try
+                    {
+                        SetDiagnosticContext(node);
+                        if (await CommonJsExportAsync(node, PreferIdentifier(name)) is { } result) cjsExports.Add(result);
+                    }
+                    finally { RestoreContext(saved); }
+                }
+                else if (!ModuleExports(left) && AccessBase(left)?.Kind != K.ThisKeyword)
+                {
+                    var saved = SaveContext();
+                    try
+                    {
+                        SetDiagnosticContext(node);
+                        await ExpandoAssignmentAsync((BinaryExpressionNode)node);
+                    }
+                    finally { RestoreContext(saved); }
+                }
+            }
+            else if (commonJs && node is CallExpressionNode { Expression: PropertyAccessExpressionNode { Expression: IdentifierNode { Text: var owner }, Name: IdentifierNode { Text: var method } }, Arguments: { Count: 3 } arguments }
+                && owner == "Object"u8 && method == "defineProperty"u8 && ExportsBase(arguments[0]) && LiteralName(arguments[1]))
+            {
                 var saved = SaveContext();
                 try
                 {
                     SetDiagnosticContext(node);
-                    if (await ExportAssignmentAsync(node.Parent!, node, right, true) is { } result)
-                    { cjsAssignment = result; hasScopeMarker = hasModuleIndicator = true; }
+                    if (await CommonJsExportAsync(node, PreferIdentifier(arguments[1])) is { } result) cjsExports.Add(result);
                 }
                 finally { RestoreContext(saved); }
             }
-        foreach (var node in file.DescendantsAndSelf())
-        {
-            Cancellation.ThrowIfCancellationRequested();
-            var saved = SaveContext();
-            try
-            {
-                SetDiagnosticContext(node);
-                if (node is BinaryExpressionNode { OperatorToken.Kind: K.EqualsToken, Left: { } left })
-                {
-                    if (commonJs && ExportsBase(AccessBase(left)) && AccessName(left) is { } name)
-                    {
-                        if (await CommonJsExportAsync(node, PreferIdentifier(name)) is { } result) cjsExports.Add(result);
-                    }
-                    else if (!ModuleExports(left) && AccessBase(left)?.Kind != K.ThisKeyword) await ExpandoAssignmentAsync((BinaryExpressionNode)node);
-                }
-                else if (commonJs && node is CallExpressionNode { Expression: PropertyAccessExpressionNode { Expression: IdentifierNode { Text: var owner }, Name: IdentifierNode { Text: var method } }, Arguments: { Count: 3 } arguments }
-                    && owner == "Object"u8 && method == "defineProperty"u8 && ExportsBase(arguments[0]) && LiteralName(arguments[1]))
-                {
-                    if (await CommonJsExportAsync(node, PreferIdentifier(arguments[1])) is { } result) cjsExports.Add(result);
-                }
-            }
-            finally { RestoreContext(saved); }
+            for (int i = node.ChildCount - 1; i >= 0; i--)
+                pending.Push(node.GetChild(i));
         }
     }
 
