@@ -50,7 +50,9 @@ public sealed partial class Parser
         NodeList? typeArguments = (context & NodeFlags.JavaScriptFile) == 0
             ? await TypeArgumentsCore(false, allowLineBreak: true).ConfigureAwait(false) : null;
         int attributesStart = Pos;
-        var attributes = new List<SyntaxNode>();
+        var attributes = RentNodeBuilder();
+        try
+        {
         while (Token is not (K.GreaterThanToken or K.SlashToken or K.EndOfFile))
         {
             int before = Pos, attrStart = Pos;
@@ -95,7 +97,7 @@ public sealed partial class Parser
                 Next();
         }
 
-        var attributeList = Finish(factory.NewJsxAttributes(new(attributes.ToArray(), attributesStart, Pos)), attributesStart);
+        var attributeList = Finish(factory.NewJsxAttributes(new(attributes.Detach(out int attributeCount), attributesStart, Pos, count: attributeCount)), attributesStart);
         if (Token != K.GreaterThanToken)
         {
             Expected(K.SlashToken);
@@ -128,7 +130,7 @@ public sealed partial class Parser
             int end = childContent.End;
             var missing = Finish(factory.NewJsxClosingElement(Finish(factory.NewIdentifier(Utf8String.Empty), end, end)), end, end);
             var replacement = Finish(factory.NewJsxElement(child.OpeningElement, childContent, missing), child.Pos, end);
-            SyntaxNode[] children = content.ToArray();
+            SyntaxNode[] children = content.AsSpan().ToArray();
             children[^1] = replacement;
             content = new(children, content.Pos, end);
             close = childClosing;
@@ -176,6 +178,11 @@ public sealed partial class Parser
             Finish(factory.NewJsxElement(open, content, close), start),
             expressionContext && !mustBeUnary,
             invalidStart).ConfigureAwait(false);
+        }
+        finally
+        {
+            ReturnNodeBuilder(attributes);
+        }
     }
 
     private async ValueTask<SyntaxNode> JsxAdjacentElementsCore(SyntaxNode first, bool expressionContext, int invalidStart)
@@ -252,40 +259,47 @@ public sealed partial class Parser
     {
         await ParseStack;
         int start = Pos;
-        var children = new List<SyntaxNode>();
-        while (true)
+        var children = RentNodeBuilder();
+        try
         {
-            scanner.ResetPosition(Pos);
-            NextJsx();
-            if (Token is K.LessThanSlashToken or K.EndOfFile)
-                break;
-            int childStart = Pos;
-            if (Token is K.JsxText or K.JsxTextAllWhiteSpaces)
+            while (true)
             {
-                bool whitespace = Token == K.JsxTextAllWhiteSpaces;
-                Utf8String value = scanner.Value;
+                scanner.ResetPosition(Pos);
                 NextJsx();
-                children.Add(Finish(factory.NewJsxText(value, whitespace), childStart));
-            }
-            else if (Token == K.OpenBraceToken)
-                children.Add(await JsxExpressionCore(false).ConfigureAwait(false));
-            else if (Token == K.LessThanToken)
-            {
-                SyntaxNode child = await JsxElementCore(false, openingTagName).ConfigureAwait(false);
-                children.Add(child);
-                if (openingTagName is not null
-                    && child is JsxElementNode { OpeningElement.TagName: { } open, ClosingElement.TagName: { } close }
-                    && !JsxTagNamesEqual(open, close) && JsxTagNamesEqual(openingTagName, close))
+                if (Token is K.LessThanSlashToken or K.EndOfFile)
                     break;
+                int childStart = Pos;
+                if (Token is K.JsxText or K.JsxTextAllWhiteSpaces)
+                {
+                    bool whitespace = Token == K.JsxTextAllWhiteSpaces;
+                    Utf8String value = scanner.Value;
+                    NextJsx();
+                    children.Add(Finish(factory.NewJsxText(value, whitespace), childStart));
+                }
+                else if (Token == K.OpenBraceToken)
+                    children.Add(await JsxExpressionCore(false).ConfigureAwait(false));
+                else if (Token == K.LessThanToken)
+                {
+                    SyntaxNode child = await JsxElementCore(false, openingTagName).ConfigureAwait(false);
+                    children.Add(child);
+                    if (openingTagName is not null
+                        && child is JsxElementNode { OpeningElement.TagName: { } open, ClosingElement.TagName: { } close }
+                        && !JsxTagNamesEqual(open, close) && JsxTagNamesEqual(openingTagName, close))
+                        break;
+                }
+                else
+                {
+                    Error(Messages.Unexpected_token);
+                    NextJsx();
+                }
             }
-            else
-            {
-                Error(Messages.Unexpected_token);
-                NextJsx();
-            }
-        }
 
-        return new(children.ToArray(), start, Pos);
+            return new(children.Detach(out int childCount), start, Pos, count: childCount);
+        }
+        finally
+        {
+            ReturnNodeBuilder(children);
+        }
     }
 
     private async ValueTask<SyntaxNode> JsxExpressionCore(bool expressionContext)

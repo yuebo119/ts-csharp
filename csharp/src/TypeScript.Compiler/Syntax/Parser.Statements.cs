@@ -478,37 +478,51 @@ public sealed partial class Parser
         int blockStart = Pos;
         Expected(K.OpenBraceToken);
         int clausesStart = Pos;
-        var clauses = new List<SyntaxNode>();
-        while (Token is K.CaseKeyword or K.DefaultKeyword)
+        var clauses = RentNodeBuilder();
+        try
         {
-            int clauseStart = Pos;
-            var clauseTrivia = scanner.Flags;
-            bool isCase = Token == K.CaseKeyword;
-            Next();
-            SyntaxNode? value = isCase ? (await ExpressionCore().ConfigureAwait(false)) : null;
-            Expected(K.ColonToken);
-            int statementsStart = Pos;
-            var statements = new List<SyntaxNode>();
-            while (Token is not (K.CaseKeyword or K.DefaultKeyword or K.CloseBraceToken or K.EndOfFile))
+            while (Token is K.CaseKeyword or K.DefaultKeyword)
             {
-                int before = Pos;
-                statements.Add(await ParseStatementCore().ConfigureAwait(false));
-                if (Pos == before)
-                    Next();
+                int clauseStart = Pos;
+                var clauseTrivia = scanner.Flags;
+                bool isCase = Token == K.CaseKeyword;
+                Next();
+                SyntaxNode? value = isCase ? (await ExpressionCore().ConfigureAwait(false)) : null;
+                Expected(K.ColonToken);
+                int statementsStart = Pos;
+                var statements = RentNodeBuilder();
+                try
+                {
+                    while (Token is not (K.CaseKeyword or K.DefaultKeyword or K.CloseBraceToken or K.EndOfFile))
+                    {
+                        int before = Pos;
+                        statements.Add(await ParseStatementCore().ConfigureAwait(false));
+                        if (Pos == before)
+                            Next();
+                    }
+                    NodeList statementList = new(statements.Detach(out int statementCount), statementsStart, Pos, count: statementCount);
+                    clauses.Add(await WithJSDocCore(
+                        Finish(
+                            factory.NewCaseOrDefaultClause(
+                                isCase ? K.CaseClause : K.DefaultClause,
+                                value,
+                                statementList),
+                            clauseStart), clauseTrivia).ConfigureAwait(false));
+                }
+                finally
+                {
+                    ReturnNodeBuilder(statements);
+                }
             }
 
-            clauses.Add(await WithJSDocCore(
-                Finish(
-                    factory.NewCaseOrDefaultClause(
-                        isCase ? K.CaseClause : K.DefaultClause,
-                        value,
-                        new(statements.ToArray(), statementsStart, Pos)),
-                    clauseStart), clauseTrivia).ConfigureAwait(false));
+            NodeList clauseList = new(clauses.Detach(out int clauseCount), clausesStart, Pos, count: clauseCount);
+            Expected(K.CloseBraceToken);
+            return Finish(factory.NewSwitchStatement(expression, Finish(factory.NewCaseBlock(clauseList), blockStart)), start);
         }
-
-        NodeList clauseList = new(clauses.ToArray(), clausesStart, Pos);
-        Expected(K.CloseBraceToken);
-        return Finish(factory.NewSwitchStatement(expression, Finish(factory.NewCaseBlock(clauseList), blockStart)), start);
+        finally
+        {
+            ReturnNodeBuilder(clauses);
+        }
     }
 
     private async ValueTask<SyntaxNode> TryCore()
@@ -815,43 +829,60 @@ public sealed partial class Parser
     {
         await ParseStack;
         int start = Pos;
-        var clauses = new List<SyntaxNode>();
-        while (Token is K.ExtendsKeyword or K.ImplementsKeyword)
+        var clauses = RentNodeBuilder();
+        try
         {
-            int clauseStart = Pos;
-            K keyword = Token;
-            Next();
-            int typesStart = Pos;
-            var types = new List<SyntaxNode>();
-            while (Token is not (K.ExtendsKeyword or K.ImplementsKeyword or K.EndOfFile) &&
-                (Token != K.OpenBraceToken
-                    || Peek(
-                        () => Next() != K.CloseBraceToken
-                            || Next() is K.OpenBraceToken or K.CommaToken or K.ExtendsKeyword or K.ImplementsKeyword)))
+            while (Token is K.ExtendsKeyword or K.ImplementsKeyword)
             {
-                if (!StartsHeritageExpression())
+                int clauseStart = Pos;
+                K keyword = Token;
+                Next();
+                int typesStart = Pos;
+                var types = RentNodeBuilder();
+                try
                 {
-                    Error(Messages.Expression_expected);
-                    if (!reparsingTopLevelAwait && StartsStatement())
-                        break;
-                    Next();
-                    continue;
+                    while (Token is not (K.ExtendsKeyword or K.ImplementsKeyword or K.EndOfFile) &&
+                        (Token != K.OpenBraceToken
+                            || Peek(
+                                () => Next() != K.CloseBraceToken
+                                    || Next() is K.OpenBraceToken or K.CommaToken or K.ExtendsKeyword or K.ImplementsKeyword)))
+                    {
+                        if (!StartsHeritageExpression())
+                        {
+                            Error(Messages.Expression_expected);
+                            if (!reparsingTopLevelAwait && StartsStatement())
+                                break;
+                            Next();
+                            continue;
+                        }
+                        types.Add(
+                            await HeritageTypeCore(
+                                isInterface && keyword == K.ExtendsKeyword
+                                    || !isInterface && keyword == K.ImplementsKeyword).ConfigureAwait(false));
+                        if (!Take(K.CommaToken))
+                        {
+                            if (Token is K.OpenBraceToken or K.CloseBraceToken or K.ExtendsKeyword or K.ImplementsKeyword or K.EndOfFile)
+                                break;
+                            Error(Messages.X_0_expected, Utf8Literals.Comma);
+                        }
+                    }
+                    NodeList typeList = new(types.Detach(out int typeCount), typesStart, Pos, count: typeCount);
+                    clauses.Add(Finish(factory.NewHeritageClause(keyword, typeList), clauseStart));
                 }
-                types.Add(
-                    await HeritageTypeCore(
-                        isInterface && keyword == K.ExtendsKeyword
-                            || !isInterface && keyword == K.ImplementsKeyword).ConfigureAwait(false));
-                if (!Take(K.CommaToken))
+                finally
                 {
-                    if (Token is K.OpenBraceToken or K.CloseBraceToken or K.ExtendsKeyword or K.ImplementsKeyword or K.EndOfFile)
-                        break;
-                    Error(Messages.X_0_expected, Utf8Literals.Comma);
+                    ReturnNodeBuilder(types);
                 }
             }
-            clauses.Add(Finish(factory.NewHeritageClause(keyword, new(types.ToArray(), typesStart, Pos)), clauseStart));
-        }
 
-        return clauses.Count == 0 ? null : new(clauses.ToArray(), start, Pos);
+            if (clauses.Count == 0)
+                return null;
+            return new(clauses.Detach(out int clauseCount), start, Pos, count: clauseCount);
+        }
+        finally
+        {
+            ReturnNodeBuilder(clauses);
+        }
     }
 
     private bool StartsHeritageExpression() => IsIdentifier || Token is K.ThisKeyword or K.SuperKeyword or K.NullKeyword

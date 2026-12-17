@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Runtime.CompilerServices;
 using TypeScript.Compiler.Ast;
 using TypeScript.Compiler.Diagnostics;
@@ -21,6 +20,14 @@ public sealed partial class Parser
 
     private NodeBuilder RentNodeBuilder() => nodeBuilderPool.TryPop(out var builder) ? builder : new NodeBuilder();
 
+    private NodeBuilder RentNodeBuilder(int initialCapacity)
+    {
+        var builder = nodeBuilderPool.TryPop(out var pooled) ? pooled : new NodeBuilder();
+        if (builder.Items.Length < initialCapacity)
+            builder.Items = new SyntaxNode[initialCapacity];
+        return builder;
+    }
+
     private void ReturnNodeBuilder(NodeBuilder builder)
     {
         builder.Clear();
@@ -39,7 +46,7 @@ public sealed partial class Parser
 
         internal NodeBuilder()
         {
-            Items = ArrayPool<SyntaxNode>.Shared.Rent(InitialCapacity);
+            Items = new SyntaxNode[InitialCapacity];
         }
 
         internal void Add(SyntaxNode node)
@@ -48,14 +55,18 @@ public sealed partial class Parser
             var items = Items;
             if ((uint)count >= (uint)items.Length)
             {
-                var grown = ArrayPool<SyntaxNode>.Shared.Rent(items.Length * 2);
+                var grown = new SyntaxNode[Math.Max(InitialCapacity, items.Length * 2)];
                 Array.Copy(items, 0, grown, 0, count);
-                Array.Clear(items, 0, count);
-                ArrayPool<SyntaxNode>.Shared.Return(items);
                 Items = items = grown;
             }
             items[count] = node;
             Count = count + 1;
+        }
+
+        internal void AddRange(List<SyntaxNode> nodes)
+        {
+            for (int i = 0; i < nodes.Count; i++)
+                Add(nodes[i]);
         }
 
         internal void Clear()
@@ -74,6 +85,19 @@ public sealed partial class Parser
             if (count == 0)
                 return [];
             var items = Items;
+            // Small lists dominate the per-list count: a direct element copy avoids the
+            // Array.Copy/Array.Clear call overhead that the trace attributed to this path.
+            if (count <= 8)
+            {
+                var small = new SyntaxNode[count];
+                for (int i = 0; i < count; i++)
+                {
+                    small[i] = items[i];
+                    items[i] = null!;
+                }
+                Count = 0;
+                return small;
+            }
             var result = new SyntaxNode[count];
             Array.Copy(items, result, count);
             Array.Clear(items, 0, count);

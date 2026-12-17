@@ -147,81 +147,90 @@ public sealed partial class Parser
 
     private (NodeList Parameters, SyntaxNode? Type) DocumentationSignature(JSDocSignatureNode signature)
     {
-        var parameters = new List<SyntaxNode>();
-        if (signature.Parameters is { } list)
-            foreach (SyntaxNode tag in list)
-            {
-                ParameterDeclarationNode parameter;
-                if (tag is JSDocThisTagNode thisTag)
+        var parameters = RentNodeBuilder();
+        try
+        {
+            if (signature.Parameters is { } list)
+                foreach (SyntaxNode tag in list)
                 {
-                    var name = factory.NewIdentifier(Utf8Literals.This);
-                    FinishReparse(name, tag);
-                    parameter = factory.NewParameterDeclaration(
-                        null,
-                        null,
-                        name,
-                        null,
-                        thisTag.TypeExpression is ITypedNode { Type: { } type } ? CloneDocumentationType(type) : null,
-                        null);
-                    if (thisTag.Comment is not null)
-                        CopyDocumentationComment(parameter, thisTag, thisTag.Comment);
-                }
-                else if (tag is JSDocParameterOrPropertyTagNode { Name: IdentifierNode parameterName } parameterTag)
-                {
-                    SyntaxNode nameClone;
-                    if (ValidDocumentationIdentifier(parameterName.Text))
-                        nameClone = CloneDocumentationType(parameterName);
-                    else
+                    ParameterDeclarationNode parameter;
+                    if (tag is JSDocThisTagNode thisTag)
                     {
-                        var replacement = new Utf8StringBuilder();
-                        bool first = true;
-                        foreach (var rune in parameterName.Text.Span.EnumerateRunes())
+                        var name = factory.NewIdentifier(Utf8Literals.This);
+                        FinishReparse(name, tag);
+                        parameter = factory.NewParameterDeclaration(
+                            null,
+                            null,
+                            name,
+                            null,
+                            thisTag.TypeExpression is ITypedNode { Type: { } type } ? CloneDocumentationType(type) : null,
+                            null);
+                        if (thisTag.Comment is not null)
+                            CopyDocumentationComment(parameter, thisTag, thisTag.Comment);
+                    }
+                    else if (tag is JSDocParameterOrPropertyTagNode { Name: IdentifierNode parameterName } parameterTag)
+                    {
+                        SyntaxNode nameClone;
+                        if (ValidDocumentationIdentifier(parameterName.Text))
+                            nameClone = CloneDocumentationType(parameterName);
+                        else
                         {
-                            replacement.Append(
-                                (first ? TokenFacts.IsIdentifierStart(rune.Value) : TokenFacts.IsIdentifierPart(rune.Value))
-                                    ? Utf8String.Format(rune)
-                                    : Utf8Literals.Underscore);
-                            first = false;
+                            var replacement = new Utf8StringBuilder();
+                            bool first = true;
+                            foreach (var rune in parameterName.Text.Span.EnumerateRunes())
+                            {
+                                replacement.Append(
+                                    (first ? TokenFacts.IsIdentifierStart(rune.Value) : TokenFacts.IsIdentifierPart(rune.Value))
+                                        ? Utf8String.Format(rune)
+                                        : Utf8Literals.Underscore);
+                                first = false;
+                            }
+                            if (replacement.Length == 0)
+                                replacement.Append((byte)'_').Append(parameters.Count);
+                            nameClone = factory.NewIdentifier(Utf8String.FromBuilder(replacement));
+                            FinishReparse(nameClone, parameterName);
+                            nameClone.Flags |= NodeFlags.ReparserTransformedLiteral;
                         }
-                        if (replacement.Length == 0)
-                            replacement.Append((byte)'_').Append(parameters.Count);
-                        nameClone = factory.NewIdentifier(Utf8String.FromBuilder(replacement));
-                        FinishReparse(nameClone, parameterName);
-                        nameClone.Flags |= NodeFlags.ReparserTransformedLiteral;
+                        SyntaxNode? type = parameterTag.TypeExpression is ITypedNode typed ? typed.Type : null;
+                        TokenNode? rest = null;
+                        if (type is JSDocVariadicTypeNode variadic)
+                        {
+                            rest = factory.NewToken(K.DotDotDotToken);
+                            FinishReparse(rest, tag);
+                            type = variadic.Type;
+                        }
+                        parameter = factory.NewParameterDeclaration(
+                            null,
+                            rest,
+                            nameClone,
+                            OptionalDocumentationParameter(parameterTag),
+                            type is null ? null : CloneDocumentationType(type),
+                            null);
+                        if (parameterTag.Comment is not null)
+                            CopyDocumentationComment(parameter, parameterTag, parameterTag.Comment);
                     }
-                    SyntaxNode? type = parameterTag.TypeExpression is ITypedNode typed ? typed.Type : null;
-                    TokenNode? rest = null;
-                    if (type is JSDocVariadicTypeNode variadic)
-                    {
-                        rest = factory.NewToken(K.DotDotDotToken);
-                        FinishReparse(rest, tag);
-                        type = variadic.Type;
-                    }
-                    parameter = factory.NewParameterDeclaration(
-                        null,
-                        rest,
-                        nameClone,
-                        OptionalDocumentationParameter(parameterTag),
-                        type is null ? null : CloneDocumentationType(type),
-                        null);
-                    if (parameterTag.Comment is not null)
-                        CopyDocumentationComment(parameter, parameterTag, parameterTag.Comment);
+                    else
+                        continue;
+                    bool hasComment = (parameter.Flags & NodeFlags.HasJSDoc) != 0;
+                    FinishReparse(parameter, tag);
+                    if (hasComment)
+                        parameter.Flags |= NodeFlags.HasJSDoc;
+                    parameters.Add(parameter);
                 }
-                else
-                    continue;
-                bool hasComment = (parameter.Flags & NodeFlags.HasJSDoc) != 0;
-                FinishReparse(parameter, tag);
-                if (hasComment)
-                    parameter.Flags |= NodeFlags.HasJSDoc;
-                parameters.Add(parameter);
-            }
-        SyntaxNode? returnType = signature.Type is ITypeExpressionNode { TypeExpression: ITypedNode { Type: { } result } }
-            ? CloneDocumentationType(result)
-            : null;
-        return (new(
-            parameters.ToArray(),
-            signature.Parameters?.Pos ?? signature.Pos,
-            signature.Parameters?.End ?? signature.End), returnType);
+            SyntaxNode? returnType = signature.Type is ITypeExpressionNode { TypeExpression: ITypedNode { Type: { } result } }
+                ? CloneDocumentationType(result)
+                : null;
+            var items = parameters.Detach(out int parameterCount);
+            return (new(
+                items,
+                signature.Parameters?.Pos ?? signature.Pos,
+                signature.Parameters?.End ?? signature.End,
+                count: parameterCount), returnType);
+        }
+        finally
+        {
+            ReturnNodeBuilder(parameters);
+        }
     }
 
     private void CopyDocumentationComment(SyntaxNode node, SyntaxNode tag, NodeList comment)
@@ -250,21 +259,34 @@ public sealed partial class Parser
     {
         if (comment.Tags is null)
             return null;
-        if (!typedefOrCallback && comment.Tags.Any(t => t is JSDocTypedefTagNode or JSDocCallbackTagNode))
-            return null;
-        var parameters = new List<SyntaxNode>();
-        foreach (JSDocTemplateTagNode template in comment.Tags.OfType<JSDocTemplateTagNode>())
-            if (template.TypeParameters is { } typeParameters)
+        JSDocTemplateTagNode? firstTemplate = null, lastTemplate = null;
+        if (!typedefOrCallback && comment.Tags is { } allTags)
+            for (int i = 0; i < allTags.Count; i++)
+                if (allTags[i] is JSDocTypedefTagNode or JSDocCallbackTagNode)
+                    return null;
+        var parameters = RentNodeBuilder();
+        try
+        {
+            for (int t = 0; t < comment.Tags.Count; t++)
             {
+                if (comment.Tags[t] is not JSDocTemplateTagNode template) continue;
+                firstTemplate ??= template;
+                lastTemplate = template;
+                if (template.TypeParameters is not { } typeParameters) continue;
                 bool first = true;
-                foreach (TypeParameterDeclarationNode parameter in typeParameters.OfType<TypeParameterDeclarationNode>())
+                for (int p = 0; p < typeParameters.Count; p++)
                 {
+                    if (typeParameters[p] is not TypeParameterDeclarationNode parameter) continue;
                     TypeParameterDeclarationNode copy;
                     if (first && template.Constraint is ITypedNode { Type: { } constraint })
                     {
-                        NodeList? modifiers = parameter.Modifiers is { } original
-                            ? new(original.Select(CloneDocumentationType).ToArray(), original.Pos, original.End)
-                            : null;
+                        NodeList? modifiers = null;
+                        if (parameter.Modifiers is { } original)
+                        {
+                            var copies = new SyntaxNode[original.Count];
+                            for (int m = 0; m < copies.Length; m++) copies[m] = CloneDocumentationType(original[m]);
+                            modifiers = new(copies, original.Pos, original.End);
+                        }
                         copy = factory.NewTypeParameterDeclaration(modifiers, parameter.Name is null
                             ? null
                             : (IdentifierNode)CloneDocumentationType(parameter.Name), CloneDocumentationType(constraint), null,
@@ -277,8 +299,15 @@ public sealed partial class Parser
                     parameters.Add(copy);
                 }
             }
-        var templates = comment.Tags.OfType<JSDocTemplateTagNode>().ToArray();
-        return parameters.Count == 0 ? null : new(parameters.ToArray(), templates[0].Pos, templates[^1].End);
+            if (parameters.Count == 0)
+                return null;
+            var items = parameters.Detach(out int parameterCount);
+            return new(items, firstTemplate!.Pos, lastTemplate!.End, count: parameterCount);
+        }
+        finally
+        {
+            ReturnNodeBuilder(parameters);
+        }
     }
 
     private SyntaxNode CloneDocumentationType(SyntaxNode type)
@@ -306,37 +335,49 @@ public sealed partial class Parser
             if (!item.Visited)
             {
                 pending.Push((literal, true));
-                foreach (var property in literal.JSDocPropertyTags.OfType<JSDocParameterOrPropertyTagNode>())
+                for (int i = 0; i < literal.JSDocPropertyTags.Length; i++)
+                {
+                    if (literal.JSDocPropertyTags[i] is not JSDocParameterOrPropertyTagNode property) continue;
                     if (property.TypeExpression is ITypedNode { Type: { } propertyType })
                         pending.Push((propertyType, false));
+                }
                 continue;
             }
-            var properties = new List<SyntaxNode>();
-            foreach (var property in literal.JSDocPropertyTags.OfType<JSDocParameterOrPropertyTagNode>())
+            var properties = RentNodeBuilder();
+            try
             {
-                SyntaxNode? name = property.Name is QualifiedNameNode qualified ? qualified.Right : property.Name;
-                SyntaxNode? cloneName = name is null ? null : CloneLeaf(name);
-                if (name is IdentifierNode identifier && !ValidDocumentationIdentifier(identifier.Text))
+                for (int i = 0; i < literal.JSDocPropertyTags.Length; i++)
                 {
-                    cloneName = factory.NewStringLiteral(identifier.Text, 0);
-                    FinishReparse(cloneName, identifier);
-                    cloneName.Flags |= NodeFlags.ReparserTransformedLiteral;
+                    if (literal.JSDocPropertyTags[i] is not JSDocParameterOrPropertyTagNode property) continue;
+                    SyntaxNode? name = property.Name is QualifiedNameNode qualified ? qualified.Right : property.Name;
+                    SyntaxNode? cloneName = name is null ? null : CloneLeaf(name);
+                    if (name is IdentifierNode identifier && !ValidDocumentationIdentifier(identifier.Text))
+                    {
+                        cloneName = factory.NewStringLiteral(identifier.Text, 0);
+                        FinishReparse(cloneName, identifier);
+                        cloneName.Flags |= NodeFlags.ReparserTransformedLiteral;
+                    }
+                    var cloneProperty = factory.NewPropertySignatureDeclaration(null, cloneName, OptionalDocumentationParameter(property),
+                        property.TypeExpression is ITypedNode { Type: { } propertyType } ? copies[propertyType] : null, null);
+                    FinishReparse(cloneProperty, property);
+                    if (property.Comment is not null)
+                        CopyDocumentationComment(cloneProperty, property, property.Comment);
+                    properties.Add(cloneProperty);
                 }
-                var cloneProperty = factory.NewPropertySignatureDeclaration(null, cloneName, OptionalDocumentationParameter(property),
-                    property.TypeExpression is ITypedNode { Type: { } propertyType } ? copies[propertyType] : null, null);
-                FinishReparse(cloneProperty, property);
-                if (property.Comment is not null)
-                    CopyDocumentationComment(cloneProperty, property, property.Comment);
-                properties.Add(cloneProperty);
-            }
-            SyntaxNode result = factory.NewTypeLiteralNode(new(properties.ToArray(), literal.Pos, literal.End));
-            FinishReparse(result, literal);
-            if (literal.IsArrayType)
-            {
-                result = factory.NewArrayTypeNode(result);
+                var propertyItems = properties.Detach(out int propertyCount);
+                SyntaxNode result = factory.NewTypeLiteralNode(new(propertyItems, literal.Pos, literal.End, count: propertyCount));
                 FinishReparse(result, literal);
+                if (literal.IsArrayType)
+                {
+                    result = factory.NewArrayTypeNode(result);
+                    FinishReparse(result, literal);
+                }
+                copies[literal] = result;
             }
-            copies[literal] = result;
+            finally
+            {
+                ReturnNodeBuilder(properties);
+            }
         }
         return copies[type];
     }

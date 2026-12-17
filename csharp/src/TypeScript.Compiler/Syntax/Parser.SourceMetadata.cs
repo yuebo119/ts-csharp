@@ -81,10 +81,12 @@ public sealed partial class Parser
 
     private void CollectModuleReferences(SourceFileNode file)
     {
-        var imports = new List<SyntaxNode>();
-        var augmentations = new List<SyntaxNode>();
+        var imports = RentNodeBuilder();
+        var augmentations = RentNodeBuilder();
         var ambient = new List<Utf8String>();
         var pending = new Stack<(SyntaxNode Node, bool Ambient)>();
+        try
+        {
         if (file.Statements is { } statements)
             for (int i = statements.Count - 1; i >= 0; i--)
                 pending.Push((statements[i], false));
@@ -144,9 +146,15 @@ public sealed partial class Parser
                     imports.Add(args[0]);
             }
         }
-        file.Imports = imports.AsReadOnly();
-        file.ModuleAugmentations = augmentations.AsReadOnly();
+        file.Imports = imports.Detach(out _);
+        file.ModuleAugmentations = augmentations.Detach(out _);
         file.AmbientModuleNames = ambient.AsReadOnly();
+        }
+        finally
+        {
+            ReturnNodeBuilder(imports);
+            ReturnNodeBuilder(augmentations);
+        }
     }
 
     private static bool RelativeModuleName(ReadOnlySpan<byte> name) => name.SequenceEqual("."u8) || name.SequenceEqual(".."u8)

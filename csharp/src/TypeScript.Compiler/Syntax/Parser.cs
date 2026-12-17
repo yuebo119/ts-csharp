@@ -131,37 +131,49 @@ public sealed partial class Parser
         await ParseStack;
         int start = Pos;
         int awaitSpan = 0;
-        var statements = new List<SyntaxNode>();
+        // Top-level statements dominate statement-list growth; estimate from source size so a
+        // typical file does not copy 8/16/32/... arrays before the first statement is parsed.
+        var statements = RentNodeBuilder(Math.Clamp(source.Text.Length / 64, 8, 32768));
+        try
+        {
         if (options.ScriptKind == ScriptKind.JSON)
         {
-            var expressions = new List<SyntaxNode>();
-            while (Token != K.EndOfFile)
+            var expressions = RentNodeBuilder();
+            try
             {
-                int before = Pos;
-                var expression = Token switch
+                while (Token != K.EndOfFile)
                 {
-                    K.OpenBracketToken or K.TrueKeyword or K.FalseKeyword or K.NullKeyword => await PrimaryExpressionCore().ConfigureAwait(false),
-                    K.MinusToken when Peek(static parser => parser.Next() == K.NumericLiteral && parser.Next() != K.ColonToken)
-                        => await UnaryExpressionCore().ConfigureAwait(false),
-                    K.NumericLiteral or K.StringLiteral when !NextIs(K.ColonToken) => Literal(),
-                    _ => await ObjectLiteralCore().ConfigureAwait(false)
-                };
-                expressions.Add(expression);
-                if (Token != K.EndOfFile)
-                    Error(Messages.Unexpected_token);
-                if (Pos == before)
-                    Next();
-            }
+                    int before = Pos;
+                    var expression = Token switch
+                    {
+                        K.OpenBracketToken or K.TrueKeyword or K.FalseKeyword or K.NullKeyword => await PrimaryExpressionCore().ConfigureAwait(false),
+                        K.MinusToken when Peek(static parser => parser.Next() == K.NumericLiteral && parser.Next() != K.ColonToken)
+                            => await UnaryExpressionCore().ConfigureAwait(false),
+                        K.NumericLiteral or K.StringLiteral when !NextIs(K.ColonToken) => Literal(),
+                        _ => await ObjectLiteralCore().ConfigureAwait(false)
+                    };
+                    expressions.Add(expression);
+                    if (Token != K.EndOfFile)
+                        Error(Messages.Unexpected_token);
+                    if (Pos == before)
+                        Next();
+                }
 
-            if (expressions.Count != 0)
+                if (expressions.Count != 0)
+                {
+                    var items = expressions.Detach(out int expressionCount);
+                    SyntaxNode expression = expressionCount == 1
+                        ? items[0]
+                        : Finish(factory.NewArrayLiteralExpression(new(items, start, Pos, count: expressionCount), false), start);
+                    statements.Add(Finish(factory.NewExpressionStatement(expression), expression.Pos, expression.End));
+                    bool saved = hasError;
+                    ValidateJson(expression);
+                    hasError = saved;
+                }
+            }
+            finally
             {
-                SyntaxNode expression = expressions.Count == 1
-                    ? expressions[0]
-                    : Finish(factory.NewArrayLiteralExpression(new(expressions.ToArray(), start, Pos), false), start);
-                statements.Add(Finish(factory.NewExpressionStatement(expression), expression.Pos, expression.End));
-                bool saved = hasError;
-                ValidateJson(expression);
-                hasError = saved;
+                ReturnNodeBuilder(expressions);
             }
         }
         else
@@ -224,7 +236,7 @@ public sealed partial class Parser
         var eof = await WithJSDocCore(ParseToken(), endTrivia).ConfigureAwait(false);
         statements.AddRange(reparsedStatements);
         reparsedStatements.Clear();
-        SourceFileNode file = Finish(factory.NewSourceFile(new(statements.ToArray(), start, end), eof), start);
+        SourceFileNode file = Finish(factory.NewSourceFile(new(statements.Detach(out int statementCount), start, end, count: statementCount), eof), start);
         file.Flags |= sourceFlags;
         file.FileName = options.FileName;
         file.Source = source;
@@ -251,6 +263,11 @@ public sealed partial class Parser
         file.CommentDirectives = scanner.CommentDirectives.ToArray();
         CheckJavaScriptSyntax(file);
         return file;
+        }
+        finally
+        {
+            ReturnNodeBuilder(statements);
+        }
     }
 
     private K Next(bool checkEscapes = true)
@@ -511,83 +528,122 @@ public sealed partial class Parser
         return Take(K.EqualsToken) ? (await ExpressionCore(2).ConfigureAwait(false)) : null;
     }
 
+    private static bool HasNonPrefixModifier(NodeBuilder? nodes, SyntaxNode first)
+    {
+        if (nodes is null)
+            return first.Kind is not (K.Decorator or K.ExportKeyword or K.DefaultKeyword);
+        for (int i = 0; i < nodes.Count; i++)
+            if (nodes.Items[i].Kind is not (K.Decorator or K.ExportKeyword or K.DefaultKeyword))
+                return true;
+        return false;
+    }
+
+    private static bool HasStaticModifier(NodeBuilder? nodes, SyntaxNode? first)
+    {
+        if (nodes is null)
+            return first?.Kind == K.StaticKeyword;
+        for (int i = 0; i < nodes.Count; i++)
+            if (nodes.Items[i].Kind == K.StaticKeyword)
+                return true;
+        return false;
+    }
+
     private async ValueTask<NodeList?> ModifiersCore(bool allowConst = false, bool stopOnStaticBlock = false)
     {
         await ParseStack;
         int start = Pos;
         SyntaxNode? first = null;
-        List<SyntaxNode>? nodes = null;
-        while (true)
+        NodeBuilder? nodes = null;
+        try
         {
-            if (Token == K.AtToken)
+            while (true)
             {
-                if (first is not null && (nodes?.Any(n => n.Kind is not (K.Decorator or K.ExportKeyword or K.DefaultKeyword))
-                    ?? first.Kind is not (K.Decorator or K.ExportKeyword or K.DefaultKeyword)))
-                    Error(Messages.Decorators_must_precede_the_name_and_all_keywords_of_property_declarations);
-                int at = Pos;
-                Next();
-                NodeFlags saved = context;
-                context |= NodeFlags.DecoratorContext;
-                SyntaxNode expression;
-                if ((context & NodeFlags.AwaitContext) != 0 && Token == K.AwaitKeyword)
+                if (Token == K.AtToken)
                 {
-                    Error(Messages.Expression_expected);
-                    var missing = Finish(factory.NewIdentifier(Utf8String.Empty), Pos, Pos);
+                    if (first is not null && HasNonPrefixModifier(nodes, first))
+                        Error(Messages.Decorators_must_precede_the_name_and_all_keywords_of_property_declarations);
+                    int at = Pos;
                     Next();
-                    expression = await MemberExpressionCore(missing, true).ConfigureAwait(false);
+                    NodeFlags saved = context;
+                    context |= NodeFlags.DecoratorContext;
+                    SyntaxNode expression;
+                    if ((context & NodeFlags.AwaitContext) != 0 && Token == K.AwaitKeyword)
+                    {
+                        Error(Messages.Expression_expected);
+                        var missing = Finish(factory.NewIdentifier(Utf8String.Empty), Pos, Pos);
+                        Next();
+                        expression = await MemberExpressionCore(missing, true).ConfigureAwait(false);
+                    }
+                    else
+                        expression = await MemberExpressionCore(
+                            await PrimaryExpressionCore().ConfigureAwait(false),
+                            true).ConfigureAwait(false);
+                    context = saved;
+                    var decorator = Finish(factory.NewDecorator(expression), at);
+                    if (first is null)
+                        first = decorator;
+                    else
+                    {
+                        nodes ??= RentNodeBuilder();
+                        if (nodes.Count == 0) nodes.Add(first);
+                        nodes.Add(decorator);
+                    }
+                    continue;
                 }
-                else
-                    expression = await MemberExpressionCore(
-                        await PrimaryExpressionCore().ConfigureAwait(false),
-                        true).ConfigureAwait(false);
-                context = saved;
-                var decorator = Finish(factory.NewDecorator(expression), at);
+
+                bool modifier = Token is K.ExportKeyword or K.DefaultKeyword or K.DeclareKeyword or K.AbstractKeyword or K.AsyncKeyword
+                    or K.PublicKeyword or K.PrivateKeyword or K.ProtectedKeyword or K.ReadonlyKeyword or K.OverrideKeyword or K.StaticKeyword
+                    or K.AccessorKeyword
+                    || allowConst && Token is K.ConstKeyword or K.InKeyword or K.OutKeyword
+                    || Token == K.ConstKeyword && NextIs(K.EnumKeyword);
+                if (stopOnStaticBlock && Token == K.StaticKeyword && NextIs(K.OpenBraceToken))
+                    break;
+                if (Token == K.StaticKeyword && HasStaticModifier(nodes, first))
+                    break;
+                K modifierKind = Token;
+                int modifierStart = Pos;
+                if (!modifier || !Peek((Parser: this, Kind: modifierKind), static state =>
+                {
+                    var parser = state.Parser;
+                    parser.Next();
+                    if (state.Kind == K.DefaultKeyword)
+                        return parser.CanFollowDefaultModifier();
+                    if (state.Kind == K.ExportKeyword)
+                    {
+                        if (parser.Token is K.OpenBraceToken or K.AsteriskToken or K.EqualsToken or K.AsKeyword
+                            || parser.Token == K.TypeKeyword && parser.Peek(static p => p.Next() is K.OpenBraceToken or K.AsteriskToken)
+                            || parser.Token == K.DefaultKeyword && !parser.Peek(static p => { p.Next(); return p.CanFollowDefaultModifier(); }))
+                            return false;
+                    }
+                    return (!parser.LineBreak || state.Kind is K.ExportKeyword or K.DefaultKeyword or K.StaticKeyword)
+                        && (parser.Token >= K.Identifier
+                            || parser.Token is K.PrivateIdentifier or K.StringLiteral or K.NumericLiteral or K.BigIntLiteral or K.OpenBracketToken
+                                or K.OpenBraceToken or K.DotDotDotToken or K.AsteriskToken or K.AtToken);
+                }, commitOnSuccess: true))
+                    break;
+                var token = Finish(factory.NewToken(modifierKind), modifierStart);
                 if (first is null)
-                    first = decorator;
+                    first = token;
                 else
-                    (nodes ??= [first]).Add(decorator);
-                continue;
+                {
+                    nodes ??= RentNodeBuilder();
+                    if (nodes.Count == 0) nodes.Add(first);
+                    nodes.Add(token);
+                }
             }
 
-            bool modifier = Token is K.ExportKeyword or K.DefaultKeyword or K.DeclareKeyword or K.AbstractKeyword or K.AsyncKeyword
-                or K.PublicKeyword or K.PrivateKeyword or K.ProtectedKeyword or K.ReadonlyKeyword or K.OverrideKeyword or K.StaticKeyword
-                or K.AccessorKeyword
-                || allowConst && Token is K.ConstKeyword or K.InKeyword or K.OutKeyword
-                || Token == K.ConstKeyword && NextIs(K.EnumKeyword);
-            if (stopOnStaticBlock && Token == K.StaticKeyword && NextIs(K.OpenBraceToken))
-                break;
-            if (Token == K.StaticKeyword && (nodes?.Any(n => n.Kind == K.StaticKeyword)
-                ?? first?.Kind == K.StaticKeyword))
-                break;
-            K modifierKind = Token;
-            int modifierStart = Pos;
-            if (!modifier || !Peek((Parser: this, Kind: modifierKind), static state =>
-            {
-                var parser = state.Parser;
-                parser.Next();
-                if (state.Kind == K.DefaultKeyword)
-                    return parser.CanFollowDefaultModifier();
-                if (state.Kind == K.ExportKeyword)
-                {
-                    if (parser.Token is K.OpenBraceToken or K.AsteriskToken or K.EqualsToken or K.AsKeyword
-                        || parser.Token == K.TypeKeyword && parser.Peek(static p => p.Next() is K.OpenBraceToken or K.AsteriskToken)
-                        || parser.Token == K.DefaultKeyword && !parser.Peek(static p => { p.Next(); return p.CanFollowDefaultModifier(); }))
-                        return false;
-                }
-                return (!parser.LineBreak || state.Kind is K.ExportKeyword or K.DefaultKeyword or K.StaticKeyword)
-                    && (parser.Token >= K.Identifier
-                        || parser.Token is K.PrivateIdentifier or K.StringLiteral or K.NumericLiteral or K.BigIntLiteral or K.OpenBracketToken
-                            or K.OpenBraceToken or K.DotDotDotToken or K.AsteriskToken or K.AtToken);
-            }, commitOnSuccess: true))
-                break;
-            var token = Finish(factory.NewToken(modifierKind), modifierStart);
             if (first is null)
-                first = token;
-            else
-                (nodes ??= [first]).Add(token);
+                return null;
+            if (nodes is null)
+                return new NodeList([first], start, Pos);
+            var items = nodes.Detach(out int count);
+            return new(items, start, Pos, count: count);
         }
-
-        return first is null ? null : new(nodes?.ToArray() ?? [first], start, Pos);
+        finally
+        {
+            if (nodes is not null)
+                ReturnNodeBuilder(nodes);
+        }
     }
 
     private bool CanFollowDefaultModifier() => Token switch

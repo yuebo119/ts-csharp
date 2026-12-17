@@ -809,36 +809,44 @@ public sealed partial class Parser
             return type ? Finish(factory.NewLiteralTypeNode(Literal()), start) : Literal();
         var head = (TemplateHeadNode)TemplatePart();
         int spansStart = Pos;
-        var spans = new List<SyntaxNode>();
-        while (true)
+        var spans = RentNodeBuilder();
+        try
         {
-            int spanStart = Pos;
-            SyntaxNode expression = type ? (await TypeCore().ConfigureAwait(false)) : (await ExpressionCore().ConfigureAwait(false));
-            if (Token != K.CloseBraceToken)
+            while (true)
             {
-                Error(Messages.X_0_expected, Utf8Literals.CloseBrace);
-                var missing = Finish(factory.NewTemplateTail(Utf8String.Empty, Utf8String.Empty, 0), Pos, Pos);
+                int spanStart = Pos;
+                SyntaxNode expression = type ? (await TypeCore().ConfigureAwait(false)) : (await ExpressionCore().ConfigureAwait(false));
+                if (Token != K.CloseBraceToken)
+                {
+                    Error(Messages.X_0_expected, Utf8Literals.CloseBrace);
+                    var missing = Finish(factory.NewTemplateTail(Utf8String.Empty, Utf8String.Empty, 0), Pos, Pos);
+                    spans.Add(
+                        type
+                            ? Finish(factory.NewTemplateLiteralTypeSpan(expression, missing), spanStart)
+                            : Finish(factory.NewTemplateSpan(expression, missing), spanStart));
+                    break;
+                }
+
+                scanner.RescanTemplateToken(tagged);
+                K end = Token;
+                SyntaxNode literal = TemplatePart();
                 spans.Add(
                     type
-                        ? Finish(factory.NewTemplateLiteralTypeSpan(expression, missing), spanStart)
-                        : Finish(factory.NewTemplateSpan(expression, missing), spanStart));
-                break;
+                        ? Finish(factory.NewTemplateLiteralTypeSpan(expression, literal), spanStart)
+                        : Finish(factory.NewTemplateSpan(expression, literal), spanStart));
+                if (end != K.TemplateMiddle)
+                    break;
             }
 
-            scanner.RescanTemplateToken(tagged);
-            K end = Token;
-            SyntaxNode literal = TemplatePart();
-            spans.Add(
-                type
-                    ? Finish(factory.NewTemplateLiteralTypeSpan(expression, literal), spanStart)
-                    : Finish(factory.NewTemplateSpan(expression, literal), spanStart));
-            if (end != K.TemplateMiddle)
-                break;
+            NodeList spanList = new(spans.Detach(out int spanCount), spansStart, Pos, count: spanCount);
+            return type
+                ? Finish(factory.NewTemplateLiteralTypeNode(head, spanList), start)
+                : Finish(factory.NewTemplateExpression(head, spanList), start);
         }
-
-        return type
-            ? Finish(factory.NewTemplateLiteralTypeNode(head, new(spans.ToArray(), spansStart, Pos)), start)
-            : Finish(factory.NewTemplateExpression(head, new(spans.ToArray(), spansStart, Pos)), start);
+        finally
+        {
+            ReturnNodeBuilder(spans);
+        }
     }
 
     private SyntaxNode TemplatePart()
