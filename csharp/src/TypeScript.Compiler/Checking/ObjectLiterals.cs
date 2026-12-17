@@ -464,12 +464,13 @@ internal sealed class ObjectLiterals(TypeContext context, CheckerLinks links, Ch
         }
         foreach (var property in node.Properties!)
         {
-            if (property is SpreadAssignmentNode spread)
+            if (property.Kind == SyntaxKind.SpreadAssignment)
             {
+                var spread = (SpreadAssignmentNode)property;
                 var expression = spread.Expression!;
-                while (expression is ParenthesizedExpressionNode parentheses)
-                    expression = parentheses.Expression!;
-                if (destructuring && expression is ArrayLiteralExpressionNode or ObjectLiteralExpressionNode)
+                while (expression.Kind == SyntaxKind.ParenthesizedExpression)
+                    expression = ((ParenthesizedExpressionNode)expression).Expression!;
+                if (destructuring && expression.Kind is SyntaxKind.ArrayLiteralExpression or SyntaxKind.ObjectLiteralExpression)
                 {
                     Error(spread.Expression!, DiagnosticCode.ARestElementCannotContainABindingPattern);
                     return;
@@ -477,42 +478,47 @@ internal sealed class ObjectLiterals(TypeContext context, CheckerLinks links, Ch
                 continue;
             }
             var name = ((INamedNode)property).Name!;
-            if (name is ComputedPropertyNameNode { Expression: BinaryExpressionNode { OperatorToken.Kind: SyntaxKind.CommaToken } comma })
+            if (name.Kind == SyntaxKind.ComputedPropertyName
+                && ((ComputedPropertyNameNode)name).Expression is BinaryExpressionNode { OperatorToken.Kind: SyntaxKind.CommaToken } comma)
                 Error(comma, DiagnosticCode.ACommaExpressionIsNotAllowedInAComputedPropertyName);
-            if (!destructuring && property is ShorthandPropertyAssignmentNode { ObjectAssignmentInitializer: not null } shorthand)
+            if (!destructuring && property.Kind == SyntaxKind.ShorthandPropertyAssignment
+                && ((ShorthandPropertyAssignmentNode)property).ObjectAssignmentInitializer is not null)
+            {
+                var shorthand = (ShorthandPropertyAssignmentNode)property;
                 Error(
                     shorthand.EqualsToken!,
                     DiagnosticCode.DidYouMeanToUseAColonAnCanOnlyFollowAPropertyNameWhenTheContainingObjectLiteralIsPartOfADestructuringPattern);
-            if (name is PrivateIdentifierNode)
+            }
+            if (name.Kind == SyntaxKind.PrivateIdentifier)
                 Error(name, DiagnosticCode.PrivateIdentifiersAreNotAllowedOutsideClassBodies);
             if (property is IModifiedNode { Modifiers: { } modifiers })
                 foreach (var modifier in modifiers)
                     if (modifier.Kind != SyntaxKind.Decorator
-                        && (modifier.Kind != SyntaxKind.AsyncKeyword || property is not MethodDeclarationNode))
+                        && (modifier.Kind != SyntaxKind.AsyncKeyword || property.Kind != SyntaxKind.MethodDeclaration))
                         Error(modifier, DiagnosticCode.X0ModifierCannotBeUsedHere);
-            int kind = property switch
+            int kind = property.Kind switch
             {
-                PropertyAssignmentNode or ShorthandPropertyAssignmentNode => 1,
-                MethodDeclarationNode => 2,
-                GetAccessorDeclarationNode => 4,
-                SetAccessorDeclarationNode => 8,
+                SyntaxKind.PropertyAssignment or SyntaxKind.ShorthandPropertyAssignment => 1,
+                SyntaxKind.MethodDeclaration => 2,
+                SyntaxKind.GetAccessor => 4,
+                SyntaxKind.SetAccessor => 8,
                 _ => throw new InvalidOperationException("Unexpected object member")
             };
             if (kind == 1)
             {
-                var postfix = property is PropertyAssignmentNode assignment
-                    ? assignment.PostfixToken
+                var postfix = property.Kind == SyntaxKind.PropertyAssignment
+                    ? ((PropertyAssignmentNode)property).PostfixToken
                     : ((ShorthandPropertyAssignmentNode)property).PostfixToken;
                 if (postfix?.Kind == SyntaxKind.ExclamationToken)
                     Error(postfix, DiagnosticCode.ADefiniteAssignmentAssertionIsNotPermittedInThisContext);
                 if (postfix?.Kind == SyntaxKind.QuestionToken)
                     Error(postfix, DiagnosticCode.AnObjectMemberCannotBeDeclaredOptional);
-                if (name is NumericLiteralNode)
+                if (name.Kind == SyntaxKind.NumericLiteral)
                     host.LiteralGrammar(name);
-                if (name is BigIntLiteralNode)
+                if (name.Kind == SyntaxKind.BigIntLiteral)
                     host.ExpressionError(name, DiagnosticCode.ABigintLiteralCannotBeUsedAsAPropertyName);
             }
-            else if (property is MethodDeclarationNode { PostfixToken: { } postfix })
+            else if (property.Kind == SyntaxKind.MethodDeclaration && ((MethodDeclarationNode)property).PostfixToken is { } postfix)
                 Error(
                     postfix,
                     postfix.Kind == SyntaxKind.QuestionToken
@@ -522,8 +528,8 @@ internal sealed class ObjectLiterals(TypeContext context, CheckerLinks links, Ch
                 continue;
             if (!effectiveNames.TryGetValue(name, out var text))
             {
-                var type = name is ComputedPropertyNameNode computed
-                    ? await host.CheckExpressionAsync(computed.Expression!, CheckMode.TypeOnly, cancellation).ConfigureAwait(false)
+                var type = name.Kind == SyntaxKind.ComputedPropertyName
+                    ? await host.CheckExpressionAsync(((ComputedPropertyNameNode)name).Expression!, CheckMode.TypeOnly, cancellation).ConfigureAwait(false)
                     : await host.LiteralNameTypeAsync(name, cancellation).ConfigureAwait(false);
                 text = (type.Flags & TypeFlags.StringOrNumberLiteralOrUnique) != 0 ? MappedMembers.PropertyName(type) : (Utf8String?)null;
                 effectiveNames[name] = text;

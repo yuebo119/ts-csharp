@@ -537,16 +537,47 @@ internal sealed class ExpressionContexts(TypeContext context, TypeAlgebra algebr
     private static bool TypeParameterQueryPossible(SyntaxNode node)
     {
         for (var current = node; current is not null; current = current.Parent)
-            switch (current)
+            switch (current.Kind)
             {
-                case IFunctionSignature { TypeParameters: { Count: > 0 } }:
-                case ClassDeclarationNode { TypeParameters: { Count: > 0 } }:
-                case ClassExpressionNode { TypeParameters: { Count: > 0 } }:
-                case InterfaceDeclarationNode { TypeParameters: { Count: > 0 } }:
-                case TypeAliasDeclarationNode { TypeParameters: { Count: > 0 } }:
-                case MappedTypeNode or ConditionalTypeNode or InferTypeNode:
-                case CallExpressionNode or NewExpressionNode or TaggedTemplateExpressionNode or DecoratorNode:
-                case JsxOpeningElementNode or JsxSelfClosingElementNode or JsxAttributeNode or JsxSpreadAttributeNode:
+                case SyntaxKind.FunctionDeclaration:
+                case SyntaxKind.FunctionExpression:
+                case SyntaxKind.ArrowFunction:
+                case SyntaxKind.MethodDeclaration:
+                case SyntaxKind.MethodSignature:
+                case SyntaxKind.Constructor:
+                case SyntaxKind.GetAccessor:
+                case SyntaxKind.SetAccessor:
+                case SyntaxKind.CallSignature:
+                case SyntaxKind.ConstructSignature:
+                case SyntaxKind.FunctionType:
+                case SyntaxKind.ConstructorType:
+                case SyntaxKind.JSDocSignature:
+                    if (((IFunctionSignature)current).TypeParameters is { Count: > 0 }) return true;
+                    break;
+                case SyntaxKind.ClassDeclaration:
+                    if (((ClassDeclarationNode)current).TypeParameters is { Count: > 0 }) return true;
+                    break;
+                case SyntaxKind.ClassExpression:
+                    if (((ClassExpressionNode)current).TypeParameters is { Count: > 0 }) return true;
+                    break;
+                case SyntaxKind.InterfaceDeclaration:
+                    if (((InterfaceDeclarationNode)current).TypeParameters is { Count: > 0 }) return true;
+                    break;
+                case SyntaxKind.TypeAliasDeclaration:
+                case SyntaxKind.JSTypeAliasDeclaration:
+                    if (((TypeAliasDeclarationNode)current).TypeParameters is { Count: > 0 }) return true;
+                    break;
+                case SyntaxKind.MappedType:
+                case SyntaxKind.ConditionalType:
+                case SyntaxKind.InferType:
+                case SyntaxKind.CallExpression:
+                case SyntaxKind.NewExpression:
+                case SyntaxKind.TaggedTemplateExpression:
+                case SyntaxKind.Decorator:
+                case SyntaxKind.JsxOpeningElement:
+                case SyntaxKind.JsxSelfClosingElement:
+                case SyntaxKind.JsxAttribute:
+                case SyntaxKind.JsxSpreadAttribute:
                     return true;
             }
         return false;

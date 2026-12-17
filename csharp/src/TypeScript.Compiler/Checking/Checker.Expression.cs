@@ -148,7 +148,7 @@ internal sealed partial class Checker : IExpressionTypeHost, IExpressionCheckHos
         if (file is not null)
         {
             if (!deferredSourceNodes.TryGetValue(file, out var nodes))
-                deferredSourceNodes.Add(file, nodes = []);
+                deferredSourceNodes.Add(file, nodes = new List<SyntaxNode>(16));
             nodes.Add(node);
         }
     }

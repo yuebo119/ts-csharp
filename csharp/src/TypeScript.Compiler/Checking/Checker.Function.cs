@@ -72,74 +72,103 @@ internal sealed partial class Checker : IFunctionContextHost, IFunctionBodyHost,
             while (pending.TryPop(out var item))
             {
                 cancellation.ThrowIfCancellationRequested();
+                var current = item.Node;
                 if (item.Visited)
                 {
-                    CurrentSourceNode = item.Node;
-                    if (item.Node is TypeReferenceNode reference)
+                    CurrentSourceNode = current;
+                    switch (current.Kind)
                     {
-                        InstantiationGrammar(reference, reference.TypeArguments);
-                        await TypeReferenceChecks.CheckAsync(reference, cancellation);
-                        await DeprecatedTypeAsync(reference, cancellation);
-                    }
-                    else if (item.Node.Kind == SyntaxKind.ThisType
-                        && !(item.Node.Parent is TypePredicateNode thisPredicate && thisPredicate.ParameterName == item.Node))
-                        await Nodes.FromNodeAsync(item.Node, cancellation);
-                    else if (item.Node is IndexedAccessTypeNode indexed)
-                        await IndexValidation.CheckAsync(await Nodes.FromNodeAsync(indexed, cancellation), indexed, cancellation);
-                    else if (item.Node is TypeOperatorNode operation)
-                        TypeOperatorGrammar(operation);
-                    else if (item.Node is MappedTypeNode mapped)
-                        await CheckMappedTypeAsync(mapped, cancellation);
-                    else if (item.Node is TemplateLiteralTypeNode template)
-                        await CheckTemplateTypeAsync(template, cancellation);
-                    else if (item.Node is TupleTypeNode tuple)
-                        await TupleTypeGrammarAsync(tuple, cancellation);
-                    else if (item.Node is NamedTupleMemberNode member)
-                        NamedTupleMemberGrammar(member);
-                    else if (item.Node is JSDocNullableTypeNode or JSDocNonNullableTypeNode or JSDocTypeLiteralNode
-                        || item.Node.Kind == SyntaxKind.JSDocAllType)
-                        await JsDocTypeGrammarAsync(item.Node, cancellation);
-                    else if (item.Node is ImportTypeNode import)
-                    {
-                        ImportAttributeValues(import.Attributes);
-                        InstantiationGrammar(import, import.TypeArguments);
-                        await ImportTypeAsync(import, cancellation);
-                        if (!import.IsTypeOf)
-                            await TypeReferenceChecks.CheckAsync(import, cancellation);
-                        await DeprecatedTypeAsync(import, cancellation);
-                        await CheckImportAttributesAsync(import, import.Attributes, cancellation);
-                    }
-                    else if (item.Node is TypeLiteralNode literal)
-                        await IndexDeclarationChecks.TypeLiteralAsync(literal, cancellation);
-                    else if (item.Node is IndexSignatureDeclarationNode index)
-                        await CheckIndexSignatureSourceAsync(index, cancellation);
-                    else if (item.Node is TypePredicateNode predicate)
-                        await CheckTypePredicateAsync(predicate, cancellation);
-                    if (item.Node is InferTypeNode)
-                        await CheckInferTypeAsync((InferTypeNode)item.Node, cancellation);
-                    else if (item.Node is FunctionTypeNode or ConstructorTypeNode or MethodSignatureDeclarationNode
-                        or CallSignatureDeclarationNode or ConstructSignatureDeclarationNode)
-                    {
-                        await FunctionDeclarations.GrammarAsync(item.Node, cancellation).ConfigureAwait(false);
-                        await FunctionDeclarations.CheckAsync(item.Node, cancellation).ConfigureAwait(false);
-                        if (item.Node is MethodSignatureDeclarationNode)
+                        case SyntaxKind.TypeReference:
                         {
-                            await CheckMethodNameAsync(item.Node, cancellation);
-                            await CheckFunctionOverloadsAsync(item.Node, cancellation);
+                            var reference = (TypeReferenceNode)current;
+                            InstantiationGrammar(reference, reference.TypeArguments);
+                            await TypeReferenceChecks.CheckAsync(reference, cancellation);
+                            await DeprecatedTypeAsync(reference, cancellation);
+                            break;
                         }
+                        case SyntaxKind.ThisType:
+                            if (!(current.Parent is TypePredicateNode thisPredicate && thisPredicate.ParameterName == current))
+                                await Nodes.FromNodeAsync(current, cancellation);
+                            break;
+                        case SyntaxKind.IndexedAccessType:
+                        {
+                            var indexed = (IndexedAccessTypeNode)current;
+                            await IndexValidation.CheckAsync(await Nodes.FromNodeAsync(indexed, cancellation), indexed, cancellation);
+                            break;
+                        }
+                        case SyntaxKind.TypeOperator:
+                            TypeOperatorGrammar((TypeOperatorNode)current);
+                            break;
+                        case SyntaxKind.MappedType:
+                            await CheckMappedTypeAsync((MappedTypeNode)current, cancellation);
+                            break;
+                        case SyntaxKind.TemplateLiteralType:
+                            await CheckTemplateTypeAsync((TemplateLiteralTypeNode)current, cancellation);
+                            break;
+                        case SyntaxKind.TupleType:
+                            await TupleTypeGrammarAsync((TupleTypeNode)current, cancellation);
+                            break;
+                        case SyntaxKind.NamedTupleMember:
+                            NamedTupleMemberGrammar((NamedTupleMemberNode)current);
+                            break;
+                        case SyntaxKind.JSDocNullableType:
+                        case SyntaxKind.JSDocNonNullableType:
+                        case SyntaxKind.JSDocTypeLiteral:
+                        case SyntaxKind.JSDocAllType:
+                            await JsDocTypeGrammarAsync(current, cancellation);
+                            break;
+                        case SyntaxKind.ImportType:
+                        {
+                            var import = (ImportTypeNode)current;
+                            ImportAttributeValues(import.Attributes);
+                            InstantiationGrammar(import, import.TypeArguments);
+                            await ImportTypeAsync(import, cancellation);
+                            if (!import.IsTypeOf)
+                                await TypeReferenceChecks.CheckAsync(import, cancellation);
+                            await DeprecatedTypeAsync(import, cancellation);
+                            await CheckImportAttributesAsync(import, import.Attributes, cancellation);
+                            break;
+                        }
+                        case SyntaxKind.TypeLiteral:
+                            await IndexDeclarationChecks.TypeLiteralAsync((TypeLiteralNode)current, cancellation);
+                            break;
+                        case SyntaxKind.IndexSignature:
+                            await CheckIndexSignatureSourceAsync((IndexSignatureDeclarationNode)current, cancellation);
+                            break;
+                        case SyntaxKind.TypePredicate:
+                            await CheckTypePredicateAsync((TypePredicateNode)current, cancellation);
+                            break;
+                        case SyntaxKind.InferType:
+                            await CheckInferTypeAsync((InferTypeNode)current, cancellation);
+                            break;
+                        case SyntaxKind.FunctionType:
+                        case SyntaxKind.ConstructorType:
+                        case SyntaxKind.MethodSignature:
+                        case SyntaxKind.CallSignature:
+                        case SyntaxKind.ConstructSignature:
+                            await FunctionDeclarations.GrammarAsync(current, cancellation).ConfigureAwait(false);
+                            await FunctionDeclarations.CheckAsync(current, cancellation).ConfigureAwait(false);
+                            if (current.Kind == SyntaxKind.MethodSignature)
+                            {
+                                await CheckMethodNameAsync(current, cancellation);
+                                await CheckFunctionOverloadsAsync(current, cancellation);
+                            }
+                            break;
                     }
                 }
-                else if (item.Node is PropertySignatureDeclarationNode or GetAccessorDeclarationNode or SetAccessorDeclarationNode)
-                    await CheckSourceElementAsync(item.Node, cancellation);
+                else if (current.Kind is SyntaxKind.PropertySignature or SyntaxKind.GetAccessor or SyntaxKind.SetAccessor)
+                    await CheckSourceElementAsync(current, cancellation);
                 else
                 {
-                    pending.Push((item.Node, true));
-                    for (int i = item.Node.ChildCount - 1; i >= 0; i--)
+                    pending.Push((current, true));
+                    var import = current as ImportTypeNode;
+                    var mapped = current as MappedTypeNode;
+                    for (int i = current.ChildCount - 1; i >= 0; i--)
                     {
-                        var child = item.Node.GetChild(i);
-                        if (item.Node is ImportTypeNode import && child != import.Argument)
+                        var child = current.GetChild(i);
+                        if (import is not null && child != import.Argument)
                             continue;
-                        if (item.Node is not MappedTypeNode mapped || mapped.Members?.Contains(child) != true)
+                        if (mapped is null || mapped.Members?.Contains(child) != true)
                             pending.Push((child, false));
                     }
                 }
@@ -356,7 +385,7 @@ internal sealed partial class Checker : IFunctionContextHost, IFunctionBodyHost,
         if (file is null)
             return;
         if (!unusedIdentifierScopesByFile.TryGetValue(file, out var scopes))
-            unusedIdentifierScopesByFile.Add(file, scopes = new(IdentityKeyComparer<SyntaxNode>.Instance));
+            unusedIdentifierScopesByFile.Add(file, scopes = new(16, IdentityKeyComparer<SyntaxNode>.Instance));
         scopes.Add(node);
     }
 

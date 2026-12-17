@@ -87,7 +87,7 @@ internal sealed class SymbolTable : IReadOnlyDictionary<Utf8String, Symbol>, ICo
         }
         if (count == group.Length)
         {
-            Array.Resize(ref group, Math.Min(Math.Max(count * 2, 1), SmallCapacity));
+            Array.Resize(ref group, Math.Min(Math.Max(count * 2, 4), SmallCapacity));
             entries = group;
         }
         int index = count++;

@@ -5,6 +5,7 @@ namespace TypeScript.Compiler;
 /// <summary>Identity hash for hot reference-keyed objects without a runtime hash call.</summary>
 internal static class IdentityKeys
 {
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static int Hash<T>(T key) where T : class
     {
         uint hash = key switch
@@ -38,9 +39,14 @@ internal sealed class IdentityKeyComparer<T> : IEqualityComparer<T> where T : cl
 /// </summary>
 internal sealed class RefMap<TKey, TValue> where TKey : class where TValue : class
 {
+    private struct Entry
+    {
+        internal TKey? Key;
+        internal TValue? Value;
+    }
+
     private const int MinCapacity = 16;
-    private TKey?[]? keys;
-    private TValue?[]? values;
+    private Entry[]? entries;
     private int count;
 
     internal int Count => count;
@@ -48,23 +54,19 @@ internal sealed class RefMap<TKey, TValue> where TKey : class where TValue : cla
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static int Hash(TKey key) => IdentityKeys.Hash(key);
 
-    private void Initialize()
-    {
-        keys = new TKey?[MinCapacity];
-        values = new TValue?[MinCapacity];
-    }
+    private void Initialize() => entries = new Entry[MinCapacity];
 
     internal TValue? TryGet(TKey key)
     {
-        var table = keys;
+        var table = entries;
         if (table is null) return null;
         int mask = table.Length - 1;
         int index = Hash(key) & mask;
         while (true)
         {
-            var existing = table[index];
+            var existing = table[index].Key;
             if (existing is null) return null;
-            if (ReferenceEquals(existing, key)) return values![index];
+            if (ReferenceEquals(existing, key)) return table[index].Value;
             index = (index + 1) & mask;
         }
     }
@@ -83,54 +85,53 @@ internal sealed class RefMap<TKey, TValue> where TKey : class where TValue : cla
 
     internal ref TValue? GetValueRefOrAddDefault(TKey key, out bool exists)
     {
-        if (keys is null)
+        if (entries is null)
             Initialize();
-        var table = keys!;
+        var table = entries!;
         int mask = table.Length - 1;
-        int index = Hash(key) & mask;
-        while (true)
+        int hash = Hash(key);
+        int index = hash & mask;
+        while (table[index].Key is { } existing)
         {
-            var existing = table[index];
-            if (existing is null) break;
             if (ReferenceEquals(existing, key))
             {
                 exists = true;
-                return ref values![index];
+                return ref table[index].Value;
             }
             index = (index + 1) & mask;
         }
         if ((count + 1) * 3 > table.Length * 2)
         {
             Grow();
-            table = keys!;
+            table = entries!;
             mask = table.Length - 1;
-            index = Hash(key) & mask;
-            while (table[index] is { } existing)
+            index = hash & mask;
+            while (table[index].Key is { } existing)
             {
                 if (ReferenceEquals(existing, key))
                 {
                     exists = true;
-                    return ref values![index];
+                    return ref table[index].Value;
                 }
                 index = (index + 1) & mask;
             }
         }
-        table[index] = key;
-        values![index] = null;
+        table[index].Key = key;
+        table[index].Value = null;
         count++;
         exists = false;
-        return ref values[index];
+        return ref table[index].Value;
     }
 
     internal bool Remove(TKey key)
     {
-        var table = keys;
+        var table = entries;
         if (table is null) return false;
         int mask = table.Length - 1;
         int index = Hash(key) & mask;
         while (true)
         {
-            var existing = table[index];
+            var existing = table[index].Key;
             if (existing is null) return false;
             if (ReferenceEquals(existing, key)) break;
             index = (index + 1) & mask;
@@ -138,40 +139,36 @@ internal sealed class RefMap<TKey, TValue> where TKey : class where TValue : cla
         // Backward-shift deletion keeps probe chains intact without tombstones.
         int hole = index;
         int next = (hole + 1) & mask;
-        while (table[next] is { } moved)
+        while (table[next].Key is { } moved)
         {
             int home = Hash(moved) & mask;
             if (((hole - home) & mask) < ((next - home) & mask))
             {
-                table[hole] = moved;
-                values![hole] = values[next]!;
+                table[hole] = table[next];
                 hole = next;
             }
             next = (next + 1) & mask;
         }
-        table[hole] = null;
-        values![hole] = null;
+        table[hole].Key = null;
+        table[hole].Value = null;
         count--;
         return true;
     }
 
     private void Grow()
     {
-        var oldKeys = keys!;
-        var oldValues = values!;
-        var newKeys = new TKey?[oldKeys.Length * 2];
-        var newValues = new TValue?[newKeys.Length];
-        int mask = newKeys.Length - 1;
-        for (int i = 0; i < oldKeys.Length; i++)
+        var old = entries!;
+        var grown = new Entry[old.Length * 2];
+        int mask = grown.Length - 1;
+        for (int i = 0; i < old.Length; i++)
         {
-            if (oldKeys[i] is not { } key) continue;
+            var entry = old[i];
+            if (entry.Key is not { } key) continue;
             int index = Hash(key) & mask;
-            while (newKeys[index] is not null)
+            while (grown[index].Key is not null)
                 index = (index + 1) & mask;
-            newKeys[index] = key;
-            newValues[index] = oldValues[i];
+            grown[index] = entry;
         }
-        keys = newKeys;
-        values = newValues;
+        entries = grown;
     }
 }
