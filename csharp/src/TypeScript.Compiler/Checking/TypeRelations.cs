@@ -51,7 +51,7 @@ internal sealed class TypeRelations(TypeContext context, TypeNormalization norma
     {
         RelationKey key;
         if (!keys.TryCreateSimple(source, target, 0, kind == RelationKind.Identity, out key))
-            (key, _) = await keys.CreateAsync(source, target, identity: kind == RelationKind.Identity,
+            key = await keys.CreateKeyAsync(source, target, identity: kind == RelationKind.Identity,
                 cancellation: cancellation).ConfigureAwait(false);
         return (relations[(int)kind].Get(key) & RelationComparisonResult.Overflow) != 0;
     }
@@ -170,7 +170,7 @@ internal sealed class TypeRelations(TypeContext context, TypeNormalization norma
         {
             RelationKey key;
             if (!keys.TryCreateSimple(source, target, 0, kind == RelationKind.Identity, out key))
-                (key, _) = await keys.CreateAsync(
+                key = await keys.CreateKeyAsync(
                     source,
                     target,
                     identity: kind == RelationKind.Identity,

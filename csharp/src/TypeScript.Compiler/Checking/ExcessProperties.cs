@@ -260,10 +260,17 @@ internal sealed class ExcessProperties(TypeContext context, TypeAlgebra algebra,
         return false;
     }
 
+    [ThreadStatic] private static Stack<(Type Type, bool Visited)>? targetPending;
+    [ThreadStatic] private static Dictionary<Type, bool>? targetResults;
+
     private static bool Target(Type type)
     {
-        var pending = new Stack<(Type Type, bool Visited)>();
-        var results = new Dictionary<Type, bool>();
+        var pending = targetPending ??= new(32);
+        var results = targetResults ??= new();
+        pending.Clear();
+        results.Clear();
+        try
+        {
         pending.Push((type, false));
         while (pending.TryPop(out var next))
         {
@@ -296,5 +303,11 @@ internal sealed class ExcessProperties(TypeContext context, TypeAlgebra algebra,
                 };
         }
         return results[type];
+        }
+        finally
+        {
+            pending.Clear();
+            results.Clear();
+        }
     }
 }

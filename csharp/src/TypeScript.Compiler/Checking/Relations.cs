@@ -123,12 +123,15 @@ internal sealed class RelationSession(
         RelationKey key;
         bool constrained = false;
         if (!keys.TryCreateSimple(source, target, intersection, relation.Kind == RelationKind.Identity, out key))
-            (key, constrained) = await keys.CreateAsync(
+        {
+            key = await keys.CreateKeyAsync(
                 source,
                 target,
                 intersection,
                 relation.Kind == RelationKind.Identity,
                 cancellation: cancellation).ConfigureAwait(false);
+            constrained = key.Constrained;
+        }
         var cached = relation.Get(key);
         if (cached != 0
             && !(reportErrors && (cached & RelationComparisonResult.Failed) != 0 && (cached & RelationComparisonResult.Overflow) == 0))
@@ -147,14 +150,14 @@ internal sealed class RelationSession(
             return Ternary.Maybe;
         if (constrained)
         {
-            var broad = await keys.CreateAsync(
+            var broad = await keys.CreateKeyAsync(
                 source,
                 target,
                 intersection,
                 relation.Kind == RelationKind.Identity,
                 true,
                 cancellation).ConfigureAwait(false);
-            if (maybeSet.Contains(broad.Key))
+            if (maybeSet.Contains(broad))
                 return Ternary.Maybe;
         }
         if (sourceStack.Count == 100 || targetStack.Count == 100)
@@ -257,7 +260,7 @@ internal sealed class RelationSession(
         {
             RelationKey key;
             if (!keys.TryCreateSimple(source, target, 0, relation.Kind == RelationKind.Identity, out key))
-                (key, _) = await keys.CreateAsync(
+                key = await keys.CreateKeyAsync(
                     source,
                     target,
                     identity: relation.Kind == RelationKind.Identity,
