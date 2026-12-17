@@ -3,6 +3,8 @@ using TypeScript.Compiler.Binding;
 using TypeScript.Compiler.Checking;
 using TypeScript.Compiler.Diagnostics;
 using TypeScript.Compiler.Syntax;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using TypeScript.Compiler.Text;
 using K = TypeScript.Compiler.Syntax.SyntaxKind;
 
@@ -35,7 +37,7 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
     // The work stack's backing array is the printer's largest single allocation on a large file: it
     // grows by doubling, so a deep stack transiently allocates about twice its final size. Callers that
     // know how many statements they are about to push pass a capacity so the array is sized once.
-    private readonly Stack<Part> pending = pendingCapacity > 0 ? new(pendingCapacity) : [];
+    private readonly PartStack pending = new(pendingCapacity);
     private readonly Stack<NodeState> states = [];
     // Node states are strictly stack-disciplined, so a popped state can be reused instead of
     // allocating one per visited node (measured: 100 MB of 960 MB on the large-file fixture).
@@ -78,22 +80,17 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
             // A `.` that becomes `..` unless the writer just emitted a comment or trailing
             // whitespace (the reference guards the extra dot with HasTrailingComment/Whitespace).
             ConditionalDotDotFlag = 1u << 9,
-            PayloadFlag = 1u << 10,
-            CommentFlag = 1u << 11,
-            DetachedFlag = 1u << 12,
-            IndentUpFlag = 1u << 13,
-            IndentDownFlag = 1u << 14,
-            NameScopePushFlag = 1u << 15,
-            NameScopePopFlag = 1u << 16;
-
-        internal sealed class Payload
-        {
-            internal NodeList? GenerateList;
-            internal SyntaxNode? GenerateNode;
-            internal SyntaxNode? Helpers;
-            internal SourceFileNode? Directives;
-            internal object? PositionTarget;
-        }
+            CommentFlag = 1u << 10,
+            DetachedFlag = 1u << 11,
+            IndentUpFlag = 1u << 12,
+            IndentDownFlag = 1u << 13,
+            NameScopePushFlag = 1u << 14,
+            NameScopePopFlag = 1u << 15,
+            GenerateListFlag = 1u << 16,
+            GenerateNodeFlag = 1u << 17,
+            HelpersFlag = 1u << 18,
+            DirectivesFlag = 1u << 19,
+            PositionTargetFlag = 1u << 20;
 
         internal readonly object? target;
         internal readonly Utf8String text;
@@ -103,22 +100,12 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
         /// <summary>True for a value-initialized part: nothing to process.</summary>
         internal bool IsNone => flags == 0 && target is null;
 
-        internal Part(SyntaxNode? Node = null, Utf8String? Text = null, IReadOnlyList<Part>? Parts = null,
+        internal Part(SyntaxNode? Node = null, Utf8String? Text = null, object? Parts = null,
             int IndentationChange = 0, bool NewLine = false, bool EndNode = false, bool Raw = false, int? CommentPosition = null,
             bool ListComment = false, bool TrailingComment = false, bool NoTokenComments = false, bool ConditionalDotDot = false, int NameScopeChange = 0, NodeList? GenerateList = null,
             SyntaxNode? GenerateNode = null, bool TrailingSemicolon = false, SyntaxNode? Helpers = null, int? DetachedPosition = null,
             SourceFileNode? Directives = null, object? PositionTarget = null, bool EndPosition = false)
         {
-            var payload = GenerateList is null && GenerateNode is null && Helpers is null && Directives is null && PositionTarget is null
-                ? null
-                : new Payload
-                {
-                    GenerateList = GenerateList, GenerateNode = GenerateNode, Helpers = Helpers,
-                    Directives = Directives, PositionTarget = PositionTarget
-                };
-            target = (object?)Node ?? (object?)Parts ?? payload;
-            text = Text ?? default;
-            data = CommentPosition is >= 0 ? CommentPosition.Value : DetachedPosition is >= 0 ? DetachedPosition.Value : 0;
             uint value = 0;
             if (NewLine) value |= NewLineFlag;
             if (EndNode) value |= EndNodeFlag;
@@ -130,14 +117,300 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
             if (Text is not null) value |= TextSetFlag;
             if (NoTokenComments) value |= NoTokenCommentsFlag;
             if (ConditionalDotDot) value |= ConditionalDotDotFlag;
-            if (payload is not null) value |= PayloadFlag;
             if (CommentPosition is >= 0) value |= CommentFlag;
             if (DetachedPosition is >= 0) value |= DetachedFlag;
             if (IndentationChange > 0) value |= IndentUpFlag;
             else if (IndentationChange < 0) value |= IndentDownFlag;
             if (NameScopeChange > 0) value |= NameScopePushFlag;
             else if (NameScopeChange < 0) value |= NameScopePopFlag;
+            var target = (object?)Node ?? (object?)Parts;
+            if (target is null)
+            {
+                if (GenerateList is not null) { target = GenerateList; value |= GenerateListFlag; }
+                else if (GenerateNode is not null) { target = GenerateNode; value |= GenerateNodeFlag; }
+                else if (Helpers is not null) { target = Helpers; value |= HelpersFlag; }
+                else if (Directives is not null) { target = Directives; value |= DirectivesFlag; }
+                else if (PositionTarget is not null) { target = PositionTarget; value |= PositionTargetFlag; }
+            }
+            this.target = target;
+            text = Text ?? default;
+            data = CommentPosition is >= 0 ? CommentPosition.Value : DetachedPosition is >= 0 ? DetachedPosition.Value : 0;
             flags = value;
+        }
+    }
+
+    /// <summary>
+    /// Structure-of-arrays work stack. A Stack&lt;Part&gt; copied a 32-byte struct through
+    /// BulkMoveWithWriteBarrier on every push and TryPop (measured ~19% of CPU on the medium
+    /// fixture); writing the fields into parallel arrays and reading them straight into locals
+    /// keeps every store at an inline 8/4-byte move.
+    /// </summary>
+    private sealed class PartStack
+    {
+        internal object?[] targets;
+        internal Utf8String[] texts;
+        internal int[] data;
+        internal uint[] flags;
+        internal int count;
+
+        internal PartStack(int capacity)
+        {
+            int size = capacity > 0 ? capacity : 64;
+            targets = new object?[size];
+            texts = new Utf8String[size];
+            data = new int[size];
+            flags = new uint[size];
+        }
+
+        internal void Clear()
+        {
+            if (count > 0)
+            {
+                Array.Clear(targets, 0, count);
+                Array.Clear(texts, 0, count);
+                count = 0;
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private int Reserve()
+        {
+            int index = count;
+            if (index == targets.Length)
+            {
+                int size = targets.Length * 2;
+                Array.Resize(ref targets, size);
+                Array.Resize(ref texts, size);
+                Array.Resize(ref data, size);
+                Array.Resize(ref flags, size);
+            }
+            count = index + 1;
+            return index;
+        }
+
+        internal void Push(in Part part)
+        {
+            if (part.IsNone) return;
+            uint f = part.flags;
+            int index = Reserve();
+            targets[index] = part.target;
+            if ((f & Part.TextSetFlag) != 0)
+                texts[index] = part.text;
+            data[index] = part.data;
+            flags[index] = f;
+        }
+
+        internal void PushNode(SyntaxNode? node)
+        {
+            if (node is null) return;
+            int index = Reserve();
+            targets[index] = node;
+            data[index] = 0;
+            flags[index] = 0;
+        }
+
+        internal void PushText(in Utf8String text, uint extra = 0)
+        {
+            if (text.IsEmpty) return;
+            int index = Reserve();
+            targets[index] = null;
+            texts[index] = text;
+            data[index] = 0;
+            flags[index] = Part.TextSetFlag | extra;
+        }
+
+        internal void PushSimple(uint flag)
+        {
+            int index = Reserve();
+            targets[index] = null;
+            data[index] = 0;
+            flags[index] = flag;
+        }
+
+        internal void PushIndent(int change, bool newLine = false)
+        {
+            if (change == 0 && !newLine) return;
+            uint flag = newLine ? Part.NewLineFlag : 0;
+            if (change > 0) flag |= Part.IndentUpFlag;
+            else if (change < 0) flag |= Part.IndentDownFlag;
+            PushSimple(flag);
+        }
+
+        internal void PushNameScope(int change)
+        {
+            if (change == 0) return;
+            PushSimple(change > 0 ? Part.NameScopePushFlag : Part.NameScopePopFlag);
+        }
+
+        internal void PushComment(int position, bool list = false, bool trailing = false)
+        {
+            if (position < 0) return;
+            int index = Reserve();
+            targets[index] = null;
+            data[index] = position;
+            flags[index] = Part.CommentFlag | (list ? Part.ListCommentFlag : 0) | (trailing ? Part.TrailingCommentFlag : 0);
+        }
+
+        internal void PushDetached(int position)
+        {
+            if (position < 0) return;
+            int index = Reserve();
+            targets[index] = null;
+            data[index] = position;
+            flags[index] = Part.DetachedFlag;
+        }
+
+        internal void PushGenerateList(NodeList? list)
+        {
+            if (list is null) return;
+            int index = Reserve();
+            targets[index] = list;
+            data[index] = 0;
+            flags[index] = Part.GenerateListFlag;
+        }
+
+        internal void PushGenerateNode(SyntaxNode? node)
+        {
+            if (node is null) return;
+            int index = Reserve();
+            targets[index] = node;
+            data[index] = 0;
+            flags[index] = Part.GenerateNodeFlag;
+        }
+
+        internal void PushPositionTarget(object? target, bool end)
+        {
+            if (target is null) return;
+            int index = Reserve();
+            targets[index] = target;
+            data[index] = 0;
+            flags[index] = Part.PositionTargetFlag | (end ? Part.EndPositionFlag : 0);
+        }
+
+        internal void PushBlockReversed(PartBlock block)
+        {
+            for (int i = block.count - 1; i >= 0; i--)
+            {
+                uint f = block.flags[i];
+                var blockTarget = block.targets[i];
+                if (f == 0 && blockTarget is null) continue;
+                int index = Reserve();
+                targets[index] = blockTarget;
+                if ((f & Part.TextSetFlag) != 0)
+                    texts[index] = block.texts[i];
+                data[index] = block.data[i];
+                flags[index] = f;
+            }
+        }
+    }
+
+    /// <summary>
+    /// SoA container for list-shaped nodes: replaces List&lt;Part&gt; + ToArray copies (each 32-byte
+    /// Part.Add went through BulkMoveWithWriteBarrier). Blocks are pooled per printer and returned
+    /// when DrainPending expands them.
+    /// </summary>
+    private sealed class PartBlock
+    {
+        internal object?[] targets;
+        internal Utf8String[] texts;
+        internal int[] data;
+        internal uint[] flags;
+        internal int count;
+
+        internal PartBlock(int capacity)
+        {
+            int size = capacity > 4 ? capacity : 4;
+            targets = new object?[size];
+            texts = new Utf8String[size];
+            data = new int[size];
+            flags = new uint[size];
+        }
+
+        internal void EnsureCapacity(int capacity)
+        {
+            if (capacity <= targets.Length) return;
+            int size = Math.Max(capacity, targets.Length * 2);
+            Array.Resize(ref targets, size);
+            Array.Resize(ref texts, size);
+            Array.Resize(ref data, size);
+            Array.Resize(ref flags, size);
+        }
+
+        internal void Clear()
+        {
+            if (count > 0)
+            {
+                Array.Clear(targets, 0, count);
+                Array.Clear(texts, 0, count);
+                count = 0;
+            }
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        private int Reserve()
+        {
+            int index = count;
+            if (index == targets.Length)
+                EnsureCapacity(targets.Length * 2);
+            count = index + 1;
+            return index;
+        }
+
+        internal void Add(in Part part)
+        {
+            if (part.IsNone) return;
+            uint f = part.flags;
+            int index = Reserve();
+            targets[index] = part.target;
+            if ((f & Part.TextSetFlag) != 0)
+                texts[index] = part.text;
+            data[index] = part.data;
+            flags[index] = f;
+        }
+
+        internal void AddNode(SyntaxNode? node)
+        {
+            if (node is null) return;
+            int index = Reserve();
+            targets[index] = node;
+            data[index] = 0;
+            flags[index] = 0;
+        }
+
+        internal void AddText(in Utf8String text, uint extra = 0)
+        {
+            if (text.IsEmpty) return;
+            int index = Reserve();
+            targets[index] = null;
+            texts[index] = text;
+            data[index] = 0;
+            flags[index] = Part.TextSetFlag | extra;
+        }
+
+        internal void AddSimple(uint flag)
+        {
+            int index = Reserve();
+            targets[index] = null;
+            data[index] = 0;
+            flags[index] = flag;
+        }
+
+        internal void AddIndent(int change, bool newLine = false)
+        {
+            if (change == 0 && !newLine) return;
+            uint flag = newLine ? Part.NewLineFlag : 0;
+            if (change > 0) flag |= Part.IndentUpFlag;
+            else if (change < 0) flag |= Part.IndentDownFlag;
+            AddSimple(flag);
+        }
+
+        internal void AddComment(int position, bool list = false, bool trailing = false)
+        {
+            if (position < 0) return;
+            int index = Reserve();
+            targets[index] = null;
+            data[index] = position;
+            flags[index] = Part.CommentFlag | (list ? Part.ListCommentFlag : 0) | (trailing ? Part.TrailingCommentFlag : 0);
         }
     }
 
@@ -239,82 +512,116 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
 
     private void DrainPending()
     {
-        while (pending.TryPop(out var part))
+        while (pending.count > 0)
         {
-            if (part.IsNone) continue;
-            cancellation.ThrowIfCancellationRequested();
-            if ((part.flags & (Part.IndentUpFlag | Part.IndentDownFlag)) != 0)
+            int index = --pending.count;
+            var target = pending.targets[index];
+            uint flags = pending.flags[index];
+            int data = pending.data[index];
+            pending.targets[index] = null;
+            Utf8String partText = default;
+            if ((flags & Part.TextSetFlag) != 0)
             {
-                if ((part.flags & Part.IndentUpFlag) != 0)
+                partText = pending.texts[index];
+                pending.texts[index] = default;
+            }
+            if (flags == 0 && target is null) continue;
+            cancellation.ThrowIfCancellationRequested();
+            if ((flags & (Part.IndentUpFlag | Part.IndentDownFlag)) != 0)
+            {
+                if ((flags & Part.IndentUpFlag) != 0)
                     writer.IncreaseIndent();
                 else
                     writer.DecreaseIndent();
             }
-            if ((part.flags & Part.PayloadFlag) != 0)
+            if ((flags & (Part.PositionTargetFlag | Part.GenerateListFlag | Part.GenerateNodeFlag | Part.HelpersFlag | Part.DirectivesFlag)) != 0)
             {
-                var payload = (Part.Payload)part.target!;
-                if (payload.PositionTarget is { } positionTarget)
-                    positions?.Record(positionTarget, writer.LastNonTriviaPosition, (part.flags & Part.EndPositionFlag) != 0);
-                else if (payload.GenerateList is { } generateList)
+                if ((flags & Part.PositionTargetFlag) != 0)
+                    positions?.Record(target!, writer.LastNonTriviaPosition, (flags & Part.EndPositionFlag) != 0);
+                else if ((flags & Part.GenerateListFlag) != 0)
                 {
-                    foreach (var declaration in generateList)
+                    foreach (var declaration in (NodeList)target!)
                         GenerateNames(declaration);
                 }
-                else if (payload.GenerateNode is { } generateNode)
-                    GenerateNames(generateNode);
-                else if (payload.Helpers is { } helpers)
-                    WriteHelpers(helpers);
-                else if (payload.Directives is { } directives)
-                    WriteDirectives(directives);
+                else if ((flags & Part.GenerateNodeFlag) != 0)
+                    GenerateNames((SyntaxNode)target!);
+                else if ((flags & Part.HelpersFlag) != 0)
+                    WriteHelpers((SyntaxNode)target!);
+                else if ((flags & Part.DirectivesFlag) != 0)
+                    WriteDirectives((SourceFileNode)target!);
             }
-            else if ((part.flags & (Part.NameScopePushFlag | Part.NameScopePopFlag)) != 0)
+            else if ((flags & (Part.NameScopePushFlag | Part.NameScopePopFlag)) != 0)
             {
                 bool reuse = (states.Peek().Flags & EmitFlags.ReuseTempVariableScope) != 0;
-                if ((part.flags & Part.NameScopePushFlag) != 0)
+                if ((flags & Part.NameScopePushFlag) != 0)
                     nameGenerator.PushScope(reuse);
                 else
                     nameGenerator.PopScope(reuse);
             }
-            else if ((part.flags & Part.EndNodeFlag) != 0)
+            else if ((flags & Part.EndNodeFlag) != 0)
                 EndNode();
-            else if ((part.flags & Part.TrailingSemicolonFlag) != 0)
+            else if ((flags & Part.TrailingSemicolonFlag) != 0)
                 writer.WriteTrailingSemicolon();
-            else if ((part.flags & Part.DetachedFlag) != 0)
-                DetachedComments(part.data);
-            else if ((part.flags & Part.NewLineFlag) != 0)
+            else if ((flags & Part.DetachedFlag) != 0)
+                DetachedComments(data);
+            else if ((flags & Part.NewLineFlag) != 0)
                 writer.WriteLine();
-            else if ((part.flags & Part.CommentFlag) != 0)
+            else if ((flags & Part.CommentFlag) != 0)
             {
-                int position = part.data;
-                if ((part.flags & Part.ListCommentFlag) != 0)
+                int position = data;
+                if ((flags & Part.ListCommentFlag) != 0)
                     ListComments(position);
-                else if ((part.flags & Part.TrailingCommentFlag) != 0)
+                else if ((flags & Part.TrailingCommentFlag) != 0)
                     TrailingComments(position);
                 else
                     LeadingComments(position);
                 if (states.TryPeek(out var owner))
                     owner.Cursor = Math.Max(owner.Cursor, SkipTrivia(position));
             }
-            else if ((part.flags & Part.TextSetFlag) != 0)
+            else if ((flags & Part.TextSetFlag) != 0)
             {
-                var text = part.text;
-                if ((part.flags & Part.RawFlag) != 0)
+                var text = partText;
+                if ((flags & Part.RawFlag) != 0)
                     writer.Write(text);
-                else if ((part.flags & Part.ConditionalDotDotFlag) != 0)
+                else if ((flags & Part.ConditionalDotDotFlag) != 0)
                     writer.Write(writer.HasTrailingComment || writer.HasTrailingWhitespace ? Utf8Literals.Dot : Utf8Literals.ParentDirectory);
                 else
-                    Code(text, (part.flags & Part.NoTokenCommentsFlag) != 0);
+                    Code(text, (flags & Part.NoTokenCommentsFlag) != 0);
             }
-            else if (part.target is IReadOnlyList<Part> parts)
+            else if (target is PartBlock block)
+            {
+                pending.PushBlockReversed(block);
+                ReturnPartBlock(block);
+            }
+            else if (target is Part[] partArray)
+            {
+                for (int i = partArray.Length - 1; i >= 0; i--)
+                {
+                    ref readonly var element = ref partArray[i];
+                    if (!element.IsNone)
+                        pending.Push(in element);
+                }
+            }
+            else if (target is List<Part> partList)
+            {
+                var span = CollectionsMarshal.AsSpan(partList);
+                for (int i = span.Length - 1; i >= 0; i--)
+                {
+                    ref readonly var element = ref span[i];
+                    if (!element.IsNone)
+                        pending.Push(in element);
+                }
+            }
+            else if (target is IReadOnlyList<Part> parts)
             {
                 for (int i = parts.Count - 1; i >= 0; i--)
                 {
                     var element = parts[i];
                     if (!element.IsNone)
-                        pending.Push(element);
+                        pending.Push(in element);
                 }
             }
-            else if (part.target is SyntaxNode child)
+            else if (target is SyntaxNode child)
             {
                 BeginNode(child);
                 pending.Push(new(EndNode: true));
@@ -593,9 +900,9 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
     // array instead of copying the caller's parts into a parts.Length + 2 array: a container
     // element expands to the same sequence, so nesting the inner container is equivalent and
     // avoids copying every part of large lists (object literals, type literals) a second time.
-    private static Part Scoped(Part inner) => new(Parts: [new(NameScopeChange: 1), inner, new(NameScopeChange: -1)]);
+    private static Part Scoped(Part inner) => new(Parts: new Part[] { new(NameScopeChange: 1), inner, new(NameScopeChange: -1) });
     private static Part Scoped(Part first, Part second) =>
-        new(Parts: [new(NameScopeChange: 1), first, second, new(NameScopeChange: -1)]);
+        new(Parts: new Part[] { new(NameScopeChange: 1), first, second, new(NameScopeChange: -1) });
     private static Part Scoped(params ReadOnlySpan<Part> parts)
     {
         var result = new Part[parts.Length + 2];
@@ -609,33 +916,33 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
     {
         for (int i = parts.Length - 1; i >= 0; i--)
         {
-            var part = parts[i];
+            ref readonly var part = ref parts[i];
             if (!part.IsNone)
-                pending.Push(part);
+                pending.Push(in part);
         }
     }
 
-    // Part buffers are pooled per printer. A buffer never escapes: its contents are either copied
-    // into a container or pushed onto the work stack before it is returned, so reuse cannot alias
-    // live parts, and Clear() drops the element references so a pooled buffer cannot keep a tree
-    // alive. This removes the List doubling chain that dominated list-shaped nodes.
-    private readonly Stack<List<Part>> partListPool = [];
+    // Part blocks are pooled per printer. A container block is returned when its parts have been
+    // expanded onto the work stack; Clear() drops references so a pooled block cannot keep a tree
+    // alive.
+    private readonly Stack<PartBlock> partBlockPool = [];
 
-    private List<Part> RentPartList(int capacity)
+    private PartBlock RentPartBlock(int capacity)
     {
-        if (partListPool.TryPop(out var list))
+        if (partBlockPool.TryPop(out var block))
         {
-            list.EnsureCapacity(capacity);
-            return list;
+            block.Clear();
+            block.EnsureCapacity(capacity);
+            return block;
         }
-        return new List<Part>(capacity);
+        return new PartBlock(capacity);
     }
 
-    private void ReturnPartList(List<Part> list)
+    private void ReturnPartBlock(PartBlock block)
     {
-        list.Clear();
-        if (partListPool.Count < 8)
-            partListPool.Push(list);
+        block.Clear();
+        if (partBlockPool.Count < 8)
+            partBlockPool.Push(block);
     }
 
     private Part List(IReadOnlyList<SyntaxNode>? nodes, Utf8String before, Utf8String separator, Utf8String after, bool required = false, bool indent = false, bool emptyComments = true)
@@ -644,16 +951,9 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
             return default;
         if (nodes is { Count: 0 } && before == Utf8Literals.Space && after.Length == 0)
             return S(ListPosition(nodes as NodeList), ListPosition(nodes as NodeList, true));
-        var parts = RentPartList(4 * (nodes?.Count ?? 0) + 8);
-        try
-        {
-            BuildList(parts, nodes, before, separator, after, indent, emptyComments);
-            return new(Parts: parts.ToArray());
-        }
-        finally
-        {
-            ReturnPartList(parts);
-        }
+        var parts = RentPartBlock(4 * (nodes?.Count ?? 0) + 8);
+        BuildList(parts, nodes, before, separator, after, indent, emptyComments);
+        return new(Parts: parts);
     }
 
     /// <summary>
@@ -671,80 +971,81 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
             pending.Push(ListPosition(nodes as NodeList));
             return;
         }
-        var parts = RentPartList(4 * (nodes?.Count ?? 0) + 8);
+        var parts = RentPartBlock(4 * (nodes?.Count ?? 0) + 8);
         try
         {
             BuildList(parts, nodes, before, separator, after, indent);
-            for (int i = parts.Count - 1; i >= 0; i--)
-                if (!parts[i].IsNone)
-                    pending.Push(parts[i]);
+            pending.PushBlockReversed(parts);
         }
         finally
         {
-            ReturnPartList(parts);
+            ReturnPartBlock(parts);
         }
     }
 
-    private void BuildList(List<Part> parts, IReadOnlyList<SyntaxNode>? nodes, Utf8String before, Utf8String separator,
+    private void BuildList(PartBlock parts, IReadOnlyList<SyntaxNode>? nodes, Utf8String before, Utf8String separator,
         Utf8String after, bool indent, bool emptyComments = true)
     {
-        parts.Add(T(before));
-        parts.Add(ListPosition(nodes as NodeList));
+        parts.AddText(before);
+        var listPos = ListPosition(nodes as NodeList);
+        parts.Add(in listPos);
         indent |= separator == Utf8Literals.CommaSpace && nodes?.Any(node => (context.GetFlags(node) & EmitFlags.StartOnNewLine) != 0) == true;
         if (indent)
-            parts.Add(new(IndentationChange: 1));
+            parts.AddIndent(1);
         // The empty-list comment belongs to lists that carry their own brackets, mirroring the
         // reference list format (LFObjectLiteralExpressionProperties and family have LFBraces).
         // Block statements do not: their braces are tokens, and the reference emits the inner
         // comment as the opening brace's trailing comment. Emitting it here as well printed
         // `catch { /* ignore */ /* ignore */ }` twice (measured on the catch-korean fixture).
         if (!fastCode && emptyComments && nodes is NodeList { Count: 0 } empty && before.Length != 0 && before[0] is (byte)'(' or (byte)'[' or (byte)'{')
-            parts.Add(new(CommentPosition: empty.Pos, TrailingComment: true));
+            parts.AddComment(empty.Pos, trailing: true);
         if (nodes is not null)
             for (int i = 0; i < nodes.Count; i++)
             {
                 bool newLine = separator == Utf8Literals.CommaSpace && (context.GetFlags(nodes[i]) & EmitFlags.StartOnNewLine) != 0;
                 if (i != 0)
-                    parts.Add(T(newLine ? Utf8Literals.Comma : separator));
-                if (newLine) parts.Add(new(NewLine: true));
+                    parts.AddText(newLine ? Utf8Literals.Comma : separator);
+                if (newLine) parts.AddSimple(Part.NewLineFlag);
                 if (!fastCode && (separator == Utf8Literals.CommaSpace || separator == Utf8Literals.UnionSeparator
                     || separator == Utf8Literals.IntersectionSeparator || before == Utf8Literals.OpenParen || before == Utf8Literals.OpenBraceSpace))
-                    parts.Add(new(CommentPosition: (context.GetFlags(nodes[i]) & EmitFlags.NoLeadingComments) == 0 ? context.GetCommentRange(nodes[i]).Pos : -1, ListComment: true));
-                parts.Add(N(nodes[i]));
+                    parts.AddComment((context.GetFlags(nodes[i]) & EmitFlags.NoLeadingComments) == 0 ? context.GetCommentRange(nodes[i]).Pos : -1, list: true);
+                parts.AddNode(nodes[i]);
             }
         if (indent)
-            parts.Add(new(IndentationChange: -1));
+            parts.AddIndent(-1);
         bool closingLine = (options.PreserveSourceNewlines || states.Peek().Node is ImportAttributesNode) && nodes is { Count: > 0 }
             && after.Length != 0 && ClosingLines(states.Peek().Node, nodes[^1], (nodes as NodeList)?.End ?? -1) > 0;
         bool bracketList = before.Length != 0 && before[0] is (byte)'(' or (byte)'[' or (byte)'{';
         if (nodes is NodeList { Count: > 0 } list && after.Length > 1 && after[0] == ',')
         {
-            parts.Add(T(Utf8Literals.Comma));
+            parts.AddText(Utf8Literals.Comma);
             if (!fastCode)
             {
-                parts.Add(new(CommentPosition: list.End, TrailingComment: true));
+                parts.AddComment(list.End, trailing: true);
                 // The reference emits the comments before the closing bracket from the list tail, as a
                 // leading query; the bracket itself is punctuation and runs no token queries.
-                if (bracketList) parts.Add(new(CommentPosition: list.End));
+                if (bracketList) parts.AddComment(list.End);
             }
-            parts.Add(ListPosition(nodes as NodeList, true));
-            if (closingLine) parts.Add(new(NewLine: true));
-            parts.Add(new(Text: closingLine ? after[1..].TrimStart((byte)' ') : after[1..], NoTokenComments: true));
+            var tailPos = ListPosition(nodes as NodeList, true);
+            parts.Add(in tailPos);
+            if (closingLine) parts.AddSimple(Part.NewLineFlag);
+            parts.AddText(closingLine ? after[1..].TrimStart((byte)' ') : after[1..], Part.NoTokenCommentsFlag);
         }
         else
         {
-            parts.Add(ListPosition(nodes as NodeList, true));
+            var tailPos = ListPosition(nodes as NodeList, true);
+            parts.Add(in tailPos);
             // Without a trailing comma the tail position is the last element's end, matching the
             // reference's `previousSibling.End()` choice.
             if (!fastCode && bracketList && nodes is NodeList { Count: > 0 } tail && tail[^1].End > 0)
-                parts.Add(new(CommentPosition: tail[^1].End));
+                parts.AddComment(tail[^1].End);
             // An empty bracketed list gets the same pair of queries in the reference: a trailing one
             // at the list start (added above) and a leading one at the list end, which is what emits
             // a comment sitting on its own line inside the braces.
             else if (!fastCode && bracketList && nodes is NodeList { Count: 0 } emptyEnd && emptyEnd.End > 0)
-                parts.Add(new(CommentPosition: emptyEnd.End));
-            if (closingLine) parts.Add(new(NewLine: true));
-            parts.Add(new(Text: closingLine ? after.TrimStart((byte)' ') : after, NoTokenComments: true));
+                parts.AddComment(emptyEnd.End);
+            if (closingLine) parts.AddSimple(Part.NewLineFlag);
+            parts.AddText(closingLine ? after.TrimStart((byte)' ') : after, Part.NoTokenCommentsFlag);
         }
     }
 
@@ -803,13 +1104,19 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
     private void PushAnnotation(SyntaxNode? type)
     {
         if (type is not null)
-            Push(T(Utf8Literals.ColonSpace), N(type));
+        {
+            pending.PushNode(type);
+            pending.PushText(Utf8Literals.ColonSpace);
+        }
     }
 
     private void PushInitializer(SyntaxNode? value)
     {
         if (value is not null)
-            Push(T(Utf8Literals.AssignmentSeparator), N(value));
+        {
+            pending.PushNode(value);
+            pending.PushText(Utf8Literals.AssignmentSeparator);
+        }
     }
     private Part Parameters(NodeList? nodes) => List(nodes, Utf8Literals.OpenParen, Utf8Literals.CommaSpace, Utf8Literals.CloseParen, true);
     private Part TypeArguments(NodeList? nodes) => List(nodes, Utf8Literals.LessThan, Utf8Literals.CommaSpace, Utf8Literals.GreaterThan);
@@ -819,13 +1126,13 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
     private static Part Body(SyntaxNode? body) => body is null ? Semicolon() : S(T(Utf8Literals.Space), N(body));
     private void PushTypeMembers(TypeLiteralNode node)
     {
-        pending.Push(new(NameScopeChange: -1));
+        pending.PushNameScope(-1);
         if ((context.GetFlags(node) & EmitFlags.SingleLine) != 0 || node.Members is not { Count: > 0 })
             PushBraces(node.Members, Utf8Literals.Space);
         else
             PushBlockMembers(node.Members);
-        pending.Push(Generate(node.Members));
-        pending.Push(new(NameScopeChange: 1));
+        pending.PushGenerateList(node.Members);
+        pending.PushNameScope(1);
     }
 
     /// <summary>Container-free modifier sequence pushed straight onto the work stack.</summary>
@@ -847,14 +1154,14 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
                 if (node is not (ClassDeclarationNode or ClassExpressionNode or PropertyDeclarationNode or MethodDeclarationNode
                     or GetAccessorDeclarationNode or SetAccessorDeclarationNode or ParameterDeclarationNode))
                     continue;
-                pending.Push(new(NewLine: true));
-                pending.Push(N(modifier));
-                pending.Push(new(NewLine: true));
+                pending.PushSimple(Part.NewLineFlag);
+                pending.PushNode(modifier);
+                pending.PushSimple(Part.NewLineFlag);
             }
             else
             {
-                pending.Push(T(Utf8Literals.Space));
-                pending.Push(N(modifier));
+                pending.PushText(Utf8Literals.Space);
+                pending.PushNode(modifier);
             }
         }
     }
@@ -932,29 +1239,29 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
     {
         bool closingLine = !options.PreserveSourceNewlines
             || ClosingLines(states.Peek().Node, nodes?.LastOrDefault(), nodes?.End ?? -1, true) > 0;
-        pending.Push(T(close.Length == 0 ? Utf8Literals.CloseBrace : close));
-        pending.Push(new(IndentationChange: -1, NewLine: closingLine));
+        pending.PushText(close.Length == 0 ? Utf8Literals.CloseBrace : close);
+        pending.PushIndent(-1, closingLine);
         if (!fastCode && nodes is not null && endComments)
-            pending.Push(new(CommentPosition: nodes.End));
+            pending.PushComment(nodes.End);
         pending.Push(ListPosition(nodes, true));
         if (nodes is not null)
             for (int i = nodes.Count - 1; i >= 0; i--)
             {
                 if (comma && (i + 1 < nodes.Count || trailingComma && nodes.HasTrailingComma))
-                    pending.Push(T(Utf8Literals.Comma));
-                pending.Push(N(nodes[i]));
+                    pending.PushText(Utf8Literals.Comma);
+                pending.PushNode(nodes[i]);
                 if (options.PreserveSourceNewlines)
                 {
-                    if (!fastCode) pending.Push(new(CommentPosition: nodes[i].Pos, ListComment: true));
+                    if (!fastCode) pending.PushComment(nodes[i].Pos, list: true);
                     pending.Push(ListBoundary(states.Peek().Node, i == 0 ? null : nodes[i - 1], nodes[i], true,
                         comma && i != 0 && states.Peek().Node is TupleTypeNode));
                 }
                 else
-                    pending.Push(new(NewLine: true));
+                    pending.PushSimple(Part.NewLineFlag);
             }
-        pending.Push(new(IndentationChange: 1));
+        pending.PushIndent(1);
         pending.Push(ListPosition(nodes));
-        pending.Push(T(open.Length == 0 ? Utf8Literals.OpenBrace : open));
+        pending.PushText(open.Length == 0 ? Utf8Literals.OpenBrace : open);
     }
 
     private Part BlockMembers(NodeList? nodes, bool comma = false, bool endComments = false,

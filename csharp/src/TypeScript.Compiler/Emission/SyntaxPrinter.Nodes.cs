@@ -12,439 +12,868 @@ public sealed partial class SyntaxPrinter
     // Keep each emitter's span temporaries out of the dispatcher's stack frame.
     private void Emit(SyntaxNode node)
     {
-        switch (node)
+        // Kind jump table instead of a type-pattern chain: the previous switch tested up to ~140
+        // sealed node classes sequentially per node (CastHelpers.IsInstanceOfClass measured ~6% of CPU).
+        switch (node.Kind)
         {
-            case IdentifierNode id:
+                case K.Identifier:
+            {
+                var id = (IdentifierNode)node;
                 Emit(id);
                 break;
-            case PrivateIdentifierNode id:
+            }
+                case K.PrivateIdentifier:
+            {
+                var id = (PrivateIdentifierNode)node;
                 Emit(id);
                 break;
-            case StringLiteralNode literal:
+            }
+                case K.StringLiteral:
+            {
+                var literal = (StringLiteralNode)node;
                 Emit(literal);
                 break;
-            case NumericLiteralNode literal:
+            }
+                case K.NumericLiteral:
+            {
+                var literal = (NumericLiteralNode)node;
                 Emit(literal);
                 break;
-            case BigIntLiteralNode literal:
+            }
+                case K.BigIntLiteral:
+            {
+                var literal = (BigIntLiteralNode)node;
                 Emit(literal);
                 break;
-            case RegularExpressionLiteralNode literal:
+            }
+                case K.RegularExpressionLiteral:
+            {
+                var literal = (RegularExpressionLiteralNode)node;
                 Emit(literal);
                 break;
-            case NoSubstitutionTemplateLiteralNode literal:
+            }
+                case K.NoSubstitutionTemplateLiteral:
+            {
+                var literal = (NoSubstitutionTemplateLiteralNode)node;
                 Emit(literal);
                 break;
-            case TemplateHeadNode literal:
+            }
+                case K.TemplateHead:
+            {
+                var literal = (TemplateHeadNode)node;
                 Emit(literal);
                 break;
-            case TemplateMiddleNode literal:
+            }
+                case K.TemplateMiddle:
+            {
+                var literal = (TemplateMiddleNode)node;
                 Emit(literal);
                 break;
-            case TemplateTailNode literal:
+            }
+                case K.TemplateTail:
+            {
+                var literal = (TemplateTailNode)node;
                 Emit(literal);
                 break;
-            case ComputedPropertyNameNode computed:
+            }
+                case K.ComputedPropertyName:
+            {
+                var computed = (ComputedPropertyNameNode)node;
                 Emit(computed);
                 break;
-            case QualifiedNameNode qualified:
+            }
+                case K.QualifiedName:
+            {
+                var qualified = (QualifiedNameNode)node;
                 Emit(qualified);
                 break;
-            case MetaPropertyNode meta:
+            }
+                case K.MetaProperty:
+            {
+                var meta = (MetaPropertyNode)node;
                 Emit(meta);
                 break;
-            case PropertyAccessExpressionNode property:
+            }
+                case K.PropertyAccessExpression:
+            {
+                var property = (PropertyAccessExpressionNode)node;
                 Emit(property);
                 break;
-            case ElementAccessExpressionNode element:
+            }
+                case K.ElementAccessExpression:
+            {
+                var element = (ElementAccessExpressionNode)node;
                 Emit(element);
                 break;
-            case CallExpressionNode call:
+            }
+                case K.CallExpression:
+            {
+                var call = (CallExpressionNode)node;
                 Emit(call);
                 break;
-            case NewExpressionNode call:
+            }
+                case K.NewExpression:
+            {
+                var call = (NewExpressionNode)node;
                 Emit(call);
                 break;
-            case TaggedTemplateExpressionNode tagged:
+            }
+                case K.TaggedTemplateExpression:
+            {
+                var tagged = (TaggedTemplateExpressionNode)node;
                 Emit(tagged);
                 break;
-            case TemplateExpressionNode template:
+            }
+                case K.TemplateExpression:
+            {
+                var template = (TemplateExpressionNode)node;
                 Emit(template);
                 break;
-            case TemplateSpanNode span:
+            }
+                case K.TemplateSpan:
+            {
+                var span = (TemplateSpanNode)node;
                 Emit(span);
                 break;
-            case ParenthesizedExpressionNode paren:
+            }
+                case K.ParenthesizedExpression:
+            {
+                var paren = (ParenthesizedExpressionNode)node;
                 Emit(paren);
                 break;
-            case BinaryExpressionNode binary:
+            }
+                case K.BinaryExpression:
+            {
+                var binary = (BinaryExpressionNode)node;
                 Emit(binary);
                 break;
-            case ConditionalExpressionNode conditional:
+            }
+                case K.ConditionalExpression:
+            {
+                var conditional = (ConditionalExpressionNode)node;
                 Emit(conditional);
                 break;
-            case PrefixUnaryExpressionNode unary:
+            }
+                case K.PrefixUnaryExpression:
+            {
+                var unary = (PrefixUnaryExpressionNode)node;
                 Emit(unary);
                 break;
-            case PostfixUnaryExpressionNode unary:
+            }
+                case K.PostfixUnaryExpression:
+            {
+                var unary = (PostfixUnaryExpressionNode)node;
                 Emit(unary);
                 break;
-            case DeleteExpressionNode unary:
+            }
+                case K.DeleteExpression:
+            {
+                var unary = (DeleteExpressionNode)node;
                 Emit(unary);
                 break;
-            case TypeOfExpressionNode unary:
+            }
+                case K.TypeOfExpression:
+            {
+                var unary = (TypeOfExpressionNode)node;
                 Emit(unary);
                 break;
-            case VoidExpressionNode unary:
+            }
+                case K.VoidExpression:
+            {
+                var unary = (VoidExpressionNode)node;
                 Emit(unary);
                 break;
-            case AwaitExpressionNode unary:
+            }
+                case K.AwaitExpression:
+            {
+                var unary = (AwaitExpressionNode)node;
                 Emit(unary);
                 break;
-            case NonNullExpressionNode unary:
+            }
+                case K.NonNullExpression:
+            {
+                var unary = (NonNullExpressionNode)node;
                 Emit(unary);
                 break;
-            case YieldExpressionNode yield:
+            }
+                case K.YieldExpression:
+            {
+                var yield = (YieldExpressionNode)node;
                 Emit(yield);
                 break;
-            case AsExpressionNode assertion:
+            }
+                case K.AsExpression:
+            {
+                var assertion = (AsExpressionNode)node;
                 Emit(assertion);
                 break;
-            case SatisfiesExpressionNode assertion:
+            }
+                case K.SatisfiesExpression:
+            {
+                var assertion = (SatisfiesExpressionNode)node;
                 Emit(assertion);
                 break;
-            case TypeAssertionNode assertion:
+            }
+                case K.TypeAssertionExpression:
+            {
+                var assertion = (TypeAssertionNode)node;
                 Emit(assertion);
                 break;
-            case ExpressionWithTypeArgumentsNode instantiation:
+            }
+                case K.ExpressionWithTypeArguments:
+            {
+                var instantiation = (ExpressionWithTypeArgumentsNode)node;
                 Emit(instantiation);
                 break;
-            case ArrayLiteralExpressionNode array:
+            }
+                case K.ArrayLiteralExpression:
+            {
+                var array = (ArrayLiteralExpressionNode)node;
                 Emit(array);
                 break;
-            case OmittedExpressionNode:
+            }
+                case K.OmittedExpression:
                 break;
-            case ObjectLiteralExpressionNode obj:
+                case K.ObjectLiteralExpression:
+            {
+                var obj = (ObjectLiteralExpressionNode)node;
                 Emit(obj);
                 break;
-            case PropertyAssignmentNode property:
+            }
+                case K.PropertyAssignment:
+            {
+                var property = (PropertyAssignmentNode)node;
                 Emit(property);
                 break;
-            case ShorthandPropertyAssignmentNode shorthand:
+            }
+                case K.ShorthandPropertyAssignment:
+            {
+                var shorthand = (ShorthandPropertyAssignmentNode)node;
                 Emit(shorthand);
                 break;
-            case SpreadAssignmentNode spread:
+            }
+                case K.SpreadAssignment:
+            {
+                var spread = (SpreadAssignmentNode)node;
                 Emit(spread);
                 break;
-            case SpreadElementNode spread:
+            }
+                case K.SpreadElement:
+            {
+                var spread = (SpreadElementNode)node;
                 Emit(spread);
                 break;
-            case ArrowFunctionNode arrow:
+            }
+                case K.ArrowFunction:
+            {
+                var arrow = (ArrowFunctionNode)node;
                 Emit(arrow);
                 break;
-            case FunctionExpressionNode function:
+            }
+                case K.FunctionExpression:
+            {
+                var function = (FunctionExpressionNode)node;
                 Emit(function);
                 break;
-            case FunctionDeclarationNode function:
+            }
+                case K.FunctionDeclaration:
+            {
+                var function = (FunctionDeclarationNode)node;
                 Emit(function);
                 break;
-            case MethodDeclarationNode method:
+            }
+                case K.MethodDeclaration:
+            {
+                var method = (MethodDeclarationNode)node;
                 Emit(method);
                 break;
-            case GetAccessorDeclarationNode accessor:
+            }
+                case K.GetAccessor:
+            {
+                var accessor = (GetAccessorDeclarationNode)node;
                 Emit(accessor);
                 break;
-            case SetAccessorDeclarationNode accessor:
+            }
+                case K.SetAccessor:
+            {
+                var accessor = (SetAccessorDeclarationNode)node;
                 Emit(accessor);
                 break;
-            case ConstructorDeclarationNode constructor:
+            }
+                case K.Constructor:
+            {
+                var constructor = (ConstructorDeclarationNode)node;
                 Emit(constructor);
                 break;
-            case ParameterDeclarationNode parameter:
+            }
+                case K.Parameter:
+            {
+                var parameter = (ParameterDeclarationNode)node;
                 Emit(parameter);
                 break;
-            case PropertyDeclarationNode property:
+            }
+                case K.PropertyDeclaration:
+            {
+                var property = (PropertyDeclarationNode)node;
                 Emit(property);
                 break;
-            case ClassExpressionNode type:
+            }
+                case K.ClassExpression:
+            {
+                var type = (ClassExpressionNode)node;
                 Emit(type);
                 break;
-            case ClassDeclarationNode type:
+            }
+                case K.ClassDeclaration:
+            {
+                var type = (ClassDeclarationNode)node;
                 Emit(type);
                 break;
-            case ClassStaticBlockDeclarationNode block:
+            }
+                case K.ClassStaticBlockDeclaration:
+            {
+                var block = (ClassStaticBlockDeclarationNode)node;
                 Emit(block);
                 break;
-            case HeritageClauseNode heritage:
+            }
+                case K.HeritageClause:
+            {
+                var heritage = (HeritageClauseNode)node;
                 Emit(heritage);
                 break;
-            case BlockNode block:
+            }
+                case K.Block:
+            {
+                var block = (BlockNode)node;
                 Emit(block);
                 break;
-            case ModuleBlockNode block:
+            }
+                case K.ModuleBlock:
+            {
+                var block = (ModuleBlockNode)node;
                 Emit(block);
                 break;
-            case SourceFileNode file:
+            }
+                case K.SourceFile:
+            {
+                var file = (SourceFileNode)node;
                 Emit(file);
                 break;
-            case ExpressionStatementNode statement:
+            }
+                case K.ExpressionStatement:
+            {
+                var statement = (ExpressionStatementNode)node;
                 Emit(statement);
                 break;
-            case ReturnStatementNode statement:
+            }
+                case K.ReturnStatement:
+            {
+                var statement = (ReturnStatementNode)node;
                 Emit(statement);
                 break;
-            case ThrowStatementNode statement:
+            }
+                case K.ThrowStatement:
+            {
+                var statement = (ThrowStatementNode)node;
                 Emit(statement);
                 break;
-            case VariableStatementNode statement:
+            }
+                case K.VariableStatement:
+            {
+                var statement = (VariableStatementNode)node;
                 Emit(statement);
                 break;
-            case VariableDeclarationListNode list:
+            }
+                case K.VariableDeclarationList:
+            {
+                var list = (VariableDeclarationListNode)node;
                 Emit(list);
                 break;
-            case VariableDeclarationNode variable:
+            }
+                case K.VariableDeclaration:
+            {
+                var variable = (VariableDeclarationNode)node;
                 Emit(variable);
                 break;
-            case BindingPatternNode pattern:
+            }
+                case K.ObjectBindingPattern:
+                case K.ArrayBindingPattern:
+            {
+                var pattern = (BindingPatternNode)node;
                 Emit(pattern);
                 break;
-            case BindingElementNode element:
+            }
+                case K.BindingElement:
+            {
+                var element = (BindingElementNode)node;
                 Emit(element);
                 break;
-            case IfStatementNode statement:
+            }
+                case K.IfStatement:
+            {
+                var statement = (IfStatementNode)node;
                 Emit(statement);
                 break;
-            case WhileStatementNode statement:
+            }
+                case K.WhileStatement:
+            {
+                var statement = (WhileStatementNode)node;
                 Emit(statement);
                 break;
-            case DoStatementNode statement:
+            }
+                case K.DoStatement:
+            {
+                var statement = (DoStatementNode)node;
                 Emit(statement);
                 break;
-            case ForStatementNode statement:
+            }
+                case K.ForStatement:
+            {
+                var statement = (ForStatementNode)node;
                 Emit(statement);
                 break;
-            case ForInOrOfStatementNode statement:
+            }
+                case K.ForInStatement:
+                case K.ForOfStatement:
+            {
+                var statement = (ForInOrOfStatementNode)node;
                 Emit(statement);
                 break;
-            case BreakStatementNode statement:
+            }
+                case K.BreakStatement:
+            {
+                var statement = (BreakStatementNode)node;
                 Emit(statement);
                 break;
-            case ContinueStatementNode statement:
+            }
+                case K.ContinueStatement:
+            {
+                var statement = (ContinueStatementNode)node;
                 Emit(statement);
                 break;
-            case LabeledStatementNode statement:
+            }
+                case K.LabeledStatement:
+            {
+                var statement = (LabeledStatementNode)node;
                 Emit(statement);
                 break;
-            case WithStatementNode statement:
+            }
+                case K.WithStatement:
+            {
+                var statement = (WithStatementNode)node;
                 Emit(statement);
                 break;
-            case SwitchStatementNode statement:
+            }
+                case K.SwitchStatement:
+            {
+                var statement = (SwitchStatementNode)node;
                 Emit(statement);
                 break;
-            case CaseBlockNode block:
+            }
+                case K.CaseBlock:
+            {
+                var block = (CaseBlockNode)node;
                 Emit(block);
                 break;
-            case CaseOrDefaultClauseNode clause:
+            }
+                case K.CaseClause:
+                case K.DefaultClause:
+            {
+                var clause = (CaseOrDefaultClauseNode)node;
                 Emit(clause);
                 break;
-            case TryStatementNode statement:
+            }
+                case K.TryStatement:
+            {
+                var statement = (TryStatementNode)node;
                 Emit(statement);
                 break;
-            case CatchClauseNode clause:
+            }
+                case K.CatchClause:
+            {
+                var clause = (CatchClauseNode)node;
                 Emit(clause);
                 break;
-            case TypeAliasDeclarationNode alias:
+            }
+                case K.TypeAliasDeclaration:
+                case K.JSTypeAliasDeclaration:
+            {
+                var alias = (TypeAliasDeclarationNode)node;
                 Emit(alias);
                 break;
-            case InterfaceDeclarationNode type:
+            }
+                case K.InterfaceDeclaration:
+            {
+                var type = (InterfaceDeclarationNode)node;
                 Emit(type);
                 break;
-            case EnumDeclarationNode enumeration:
+            }
+                case K.EnumDeclaration:
+            {
+                var enumeration = (EnumDeclarationNode)node;
                 Emit(enumeration);
                 break;
-            case EnumMemberNode member:
+            }
+                case K.EnumMember:
+            {
+                var member = (EnumMemberNode)node;
                 Emit(member);
                 break;
-            case ModuleDeclarationNode module:
+            }
+                case K.ModuleDeclaration:
+            {
+                var module = (ModuleDeclarationNode)node;
                 Emit(module);
                 break;
-            case ImportDeclarationNode import:
+            }
+                case K.ImportDeclaration:
+                case K.JSImportDeclaration:
+            {
+                var import = (ImportDeclarationNode)node;
                 Emit(import);
                 break;
-            case ImportClauseNode clause:
+            }
+                case K.ImportClause:
+            {
+                var clause = (ImportClauseNode)node;
                 Emit(clause);
                 break;
-            case NamespaceImportNode import:
+            }
+                case K.NamespaceImport:
+            {
+                var import = (NamespaceImportNode)node;
                 Emit(import);
                 break;
-            case NamedImportsNode imports:
+            }
+                case K.NamedImports:
+            {
+                var imports = (NamedImportsNode)node;
                 Emit(imports);
                 break;
-            case ImportSpecifierNode import:
+            }
+                case K.ImportSpecifier:
+            {
+                var import = (ImportSpecifierNode)node;
                 Emit(import);
                 break;
-            case ImportEqualsDeclarationNode import:
+            }
+                case K.ImportEqualsDeclaration:
+            {
+                var import = (ImportEqualsDeclarationNode)node;
                 Emit(import);
                 break;
-            case ExternalModuleReferenceNode reference:
+            }
+                case K.ExternalModuleReference:
+            {
+                var reference = (ExternalModuleReferenceNode)node;
                 Emit(reference);
                 break;
-            case ExportDeclarationNode export:
+            }
+                case K.ExportDeclaration:
+            {
+                var export = (ExportDeclarationNode)node;
                 Emit(export);
                 break;
-            case ExportAssignmentNode export:
+            }
+                case K.ExportAssignment:
+            {
+                var export = (ExportAssignmentNode)node;
                 Emit(export);
                 break;
-            case NamedExportsNode exports:
+            }
+                case K.NamedExports:
+            {
+                var exports = (NamedExportsNode)node;
                 Emit(exports);
                 break;
-            case ExportSpecifierNode export:
+            }
+                case K.ExportSpecifier:
+            {
+                var export = (ExportSpecifierNode)node;
                 Emit(export);
                 break;
-            case NamespaceExportNode export:
+            }
+                case K.NamespaceExport:
+            {
+                var export = (NamespaceExportNode)node;
                 Emit(export);
                 break;
-            case NamespaceExportDeclarationNode export:
+            }
+                case K.NamespaceExportDeclaration:
+            {
+                var export = (NamespaceExportDeclarationNode)node;
                 Emit(export);
                 break;
-            case ImportAttributesNode attributes:
+            }
+                case K.ImportAttributes:
+            {
+                var attributes = (ImportAttributesNode)node;
                 Emit(attributes);
                 break;
-            case ImportAttributeNode attribute:
+            }
+                case K.ImportAttribute:
+            {
+                var attribute = (ImportAttributeNode)node;
                 Emit(attribute);
                 break;
-            case DecoratorNode decorator:
+            }
+                case K.Decorator:
+            {
+                var decorator = (DecoratorNode)node;
                 Emit(decorator);
                 break;
-            case TypeParameterDeclarationNode parameter:
+            }
+                case K.TypeParameter:
+            {
+                var parameter = (TypeParameterDeclarationNode)node;
                 Emit(parameter);
                 break;
-            case TypeReferenceNode reference:
+            }
+                case K.TypeReference:
+            {
+                var reference = (TypeReferenceNode)node;
                 Emit(reference);
                 break;
-            case TypeQueryNode query:
+            }
+                case K.TypeQuery:
+            {
+                var query = (TypeQueryNode)node;
                 Emit(query);
                 break;
-            case TypeLiteralNode literal:
+            }
+                case K.TypeLiteral:
+            {
+                var literal = (TypeLiteralNode)node;
                 Emit(literal);
                 break;
-            case NotEmittedTypeElementNode:
+            }
+                case K.NotEmittedTypeElement:
                 break;
-            case ArrayTypeNode array:
+                case K.ArrayType:
+            {
+                var array = (ArrayTypeNode)node;
                 Emit(array);
                 break;
-            case TupleTypeNode tuple:
+            }
+                case K.TupleType:
+            {
+                var tuple = (TupleTypeNode)node;
                 Emit(tuple);
                 break;
-            case NamedTupleMemberNode member:
+            }
+                case K.NamedTupleMember:
+            {
+                var member = (NamedTupleMemberNode)node;
                 Emit(member);
                 break;
-            case OptionalTypeNode optional:
+            }
+                case K.OptionalType:
+            {
+                var optional = (OptionalTypeNode)node;
                 Emit(optional);
                 break;
-            case RestTypeNode rest:
+            }
+                case K.RestType:
+            {
+                var rest = (RestTypeNode)node;
                 Emit(rest);
                 break;
-            case UnionTypeNode union:
+            }
+                case K.UnionType:
+            {
+                var union = (UnionTypeNode)node;
                 Emit(union);
                 break;
-            case IntersectionTypeNode intersection:
+            }
+                case K.IntersectionType:
+            {
+                var intersection = (IntersectionTypeNode)node;
                 Emit(intersection);
                 break;
-            case ConditionalTypeNode conditional:
+            }
+                case K.ConditionalType:
+            {
+                var conditional = (ConditionalTypeNode)node;
                 Emit(conditional);
                 break;
-            case InferTypeNode infer:
+            }
+                case K.InferType:
+            {
+                var infer = (InferTypeNode)node;
                 Emit(infer);
                 break;
-            case ParenthesizedTypeNode parenthesized:
+            }
+                case K.ParenthesizedType:
+            {
+                var parenthesized = (ParenthesizedTypeNode)node;
                 Emit(parenthesized);
                 break;
-            case TypeOperatorNode operation:
+            }
+                case K.TypeOperator:
+            {
+                var operation = (TypeOperatorNode)node;
                 Emit(operation);
                 break;
-            case IndexedAccessTypeNode indexed:
+            }
+                case K.IndexedAccessType:
+            {
+                var indexed = (IndexedAccessTypeNode)node;
                 Emit(indexed);
                 break;
-            case ImportTypeNode import:
+            }
+                case K.ImportType:
+            {
+                var import = (ImportTypeNode)node;
                 Emit(import);
                 break;
-            case MappedTypeNode mapped:
+            }
+                case K.MappedType:
+            {
+                var mapped = (MappedTypeNode)node;
                 Emit(mapped);
                 break;
-            case LiteralTypeNode literal:
+            }
+                case K.LiteralType:
+            {
+                var literal = (LiteralTypeNode)node;
                 Emit(literal);
                 break;
-            case TypePredicateNode predicate:
+            }
+                case K.TypePredicate:
+            {
+                var predicate = (TypePredicateNode)node;
                 Emit(predicate);
                 break;
-            case FunctionTypeNode function:
+            }
+                case K.FunctionType:
+            {
+                var function = (FunctionTypeNode)node;
                 Emit(function);
                 break;
-            case ConstructorTypeNode function:
+            }
+                case K.ConstructorType:
+            {
+                var function = (ConstructorTypeNode)node;
                 Emit(function);
                 break;
-            case PropertySignatureDeclarationNode property:
+            }
+                case K.PropertySignature:
+            {
+                var property = (PropertySignatureDeclarationNode)node;
                 Emit(property);
                 break;
-            case MethodSignatureDeclarationNode method:
+            }
+                case K.MethodSignature:
+            {
+                var method = (MethodSignatureDeclarationNode)node;
                 Emit(method);
                 break;
-            case CallSignatureDeclarationNode signature:
+            }
+                case K.CallSignature:
+            {
+                var signature = (CallSignatureDeclarationNode)node;
                 Emit(signature);
                 break;
-            case ConstructSignatureDeclarationNode signature:
+            }
+                case K.ConstructSignature:
+            {
+                var signature = (ConstructSignatureDeclarationNode)node;
                 Emit(signature);
                 break;
-            case IndexSignatureDeclarationNode signature:
+            }
+                case K.IndexSignature:
+            {
+                var signature = (IndexSignatureDeclarationNode)node;
                 Emit(signature);
                 break;
-            case TemplateLiteralTypeNode template:
+            }
+                case K.TemplateLiteralType:
+            {
+                var template = (TemplateLiteralTypeNode)node;
                 Emit(template);
                 break;
-            case TemplateLiteralTypeSpanNode span:
+            }
+                case K.TemplateLiteralTypeSpan:
+            {
+                var span = (TemplateLiteralTypeSpanNode)node;
                 Emit(span);
                 break;
-            case JsxElementNode jsx:
+            }
+                case K.JsxElement:
+            {
+                var jsx = (JsxElementNode)node;
                 Emit(jsx);
                 break;
-            case JsxSelfClosingElementNode jsx:
+            }
+                case K.JsxSelfClosingElement:
+            {
+                var jsx = (JsxSelfClosingElementNode)node;
                 Emit(jsx);
                 break;
-            case JsxOpeningElementNode jsx:
+            }
+                case K.JsxOpeningElement:
+            {
+                var jsx = (JsxOpeningElementNode)node;
                 Emit(jsx);
                 break;
-            case JsxClosingElementNode jsx:
+            }
+                case K.JsxClosingElement:
+            {
+                var jsx = (JsxClosingElementNode)node;
                 Emit(jsx);
                 break;
-            case JsxAttributesNode attributes:
+            }
+                case K.JsxAttributes:
+            {
+                var attributes = (JsxAttributesNode)node;
                 Emit(attributes);
                 break;
-            case JsxAttributeNode attribute:
+            }
+                case K.JsxAttribute:
+            {
+                var attribute = (JsxAttributeNode)node;
                 Emit(attribute);
                 break;
-            case JsxSpreadAttributeNode attribute:
+            }
+                case K.JsxSpreadAttribute:
+            {
+                var attribute = (JsxSpreadAttributeNode)node;
                 Emit(attribute);
                 break;
-            case JsxExpressionNode expression:
+            }
+                case K.JsxExpression:
+            {
+                var expression = (JsxExpressionNode)node;
                 Emit(expression);
                 break;
-            case JsxTextNode text:
+            }
+                case K.JsxText:
+            {
+                var text = (JsxTextNode)node;
                 Emit(text);
                 break;
-            case JsxFragmentNode fragment:
+            }
+                case K.JsxFragment:
+            {
+                var fragment = (JsxFragmentNode)node;
                 Emit(fragment);
                 break;
-            case JsxNamespacedNameNode name:
+            }
+                case K.JsxNamespacedName:
+            {
+                var name = (JsxNamespacedNameNode)node;
                 Emit(name);
                 break;
-            case JsxOpeningFragmentNode:
+            }
+                case K.JsxOpeningFragment:
                 Literal("<>"u8);
                 break;
-            case JsxClosingFragmentNode:
+                case K.JsxClosingFragment:
                 Literal("</>"u8);
                 break;
-            case PartiallyEmittedExpressionNode expression:
+                case K.PartiallyEmittedExpression:
+            {
+                var expression = (PartiallyEmittedExpressionNode)node;
                 var emitFlags = context.GetFlags(expression);
                 Push(!fastCode && expression.Pos != expression.Expression!.Pos && (emitFlags & EmitFlags.NoLeadingComments) == 0
                         ? new(CommentPosition: expression.Expression.Pos, ListComment: true) : default,
@@ -452,18 +881,20 @@ public sealed partial class SyntaxPrinter
                     !fastCode && expression.End != expression.Expression!.End && (emitFlags & EmitFlags.NoTrailingComments) == 0
                         ? new(CommentPosition: expression.Expression.End) : default);
                 break;
-            case NotEmittedStatementNode or NotEmittedTypeElementNode:
+            }
+                case K.NotEmittedStatement:
                 break;
-            case SyntaxNode when node.Kind == K.ThisType:
+                case K.ThisType:
                 Literal("this"u8);
                 break;
-            case SyntaxNode when node.Kind is K.EmptyStatement or K.SemicolonClassElement:
+                case K.EmptyStatement:
+                case K.SemicolonClassElement:
                 if (node.Kind == K.EmptyStatement && states.Count > 1 && ParentState()!.Node is IfStatementNode or WhileStatementNode or DoStatementNode or ForStatementNode or ForInOrOfStatementNode or WithStatementNode)
                     Literal((byte)';');
                 else
                     writer.WriteTrailingSemicolon();
                 break;
-            case SyntaxNode when node.Kind == K.DebuggerStatement:
+                case K.DebuggerStatement:
                 Literal("debugger"u8);
                 writer.WriteTrailingSemicolon();
                 break;
@@ -553,7 +984,7 @@ public sealed partial class SyntaxPrinter
         Push(IndirectTarget(tagged, tagged.Tag), N(tagged.QuestionDotToken), TypeArguments(tagged.TypeArguments), T(Utf8Literals.Space), N(tagged.Template));
 
     private Part IndirectTarget(SyntaxNode owner, SyntaxNode? expression) => (context.GetFlags(owner) & EmitFlags.IndirectCall) != 0
-        ? new(Parts: [T("(0, "u8), N(expression), T(")"u8)]) : N(expression);
+        ? new(Parts: new Part[] { T("(0, "u8), N(expression), T(")"u8) }) : N(expression);
 
     private void Emit(TemplateExpressionNode template) =>
         Push(N(template.Head), List(template.TemplateSpans, Utf8String.Empty, Utf8String.Empty, Utf8String.Empty));
@@ -771,10 +1202,11 @@ public sealed partial class SyntaxPrinter
 
     private void Emit(PropertyAssignmentNode property)
     {
-        Push(N(property.Initializer));
-        Push(T(Utf8Literals.ColonSpace));
+        pending.PushNode(property.Initializer);
+        pending.PushText(Utf8Literals.ColonSpace);
         PushAnnotation(property.Type);
-        Push(N(property.Name), N(property.PostfixToken));
+        pending.PushNode(property.PostfixToken);
+        pending.PushNode(property.Name);
         PushModifiers(property);
     }
 
@@ -921,8 +1353,8 @@ public sealed partial class SyntaxPrinter
 
     private void Emit(VariableStatementNode statement)
     {
-        Push(Semicolon());
-        Push(N(statement.DeclarationList));
+        pending.PushSimple(Part.TrailingSemicolonFlag);
+        pending.PushNode(statement.DeclarationList);
         PushModifiers(statement);
     }
 
@@ -1045,29 +1477,29 @@ public sealed partial class SyntaxPrinter
 
     private void Emit(TypeAliasDeclarationNode alias)
     {
-        pending.Push(Semicolon());
-        pending.Push(N(alias.Type));
-        pending.Push(T(Utf8Literals.AssignmentSeparator));
+        pending.PushSimple(Part.TrailingSemicolonFlag);
+        pending.PushNode(alias.Type);
+        pending.PushText(Utf8Literals.AssignmentSeparator);
         if (alias.TypeParameters is not null)
             PushList(alias.TypeParameters, Utf8Literals.LessThan, Utf8Literals.CommaSpace, Utf8Literals.GreaterThan);
-        pending.Push(N(alias.Name));
-        pending.Push(T(Utf8Literals.TypePrefix));
+        pending.PushNode(alias.Name);
+        pending.PushText(Utf8Literals.TypePrefix);
         PushModifiers(alias);
     }
 
     private void Emit(InterfaceDeclarationNode type)
     {
-        pending.Push(new(NameScopeChange: -1));
+        pending.PushNameScope(-1);
         PushBlockMembers(type.Members);
-        pending.Push(Generate(type.Members));
-        pending.Push(new(NameScopeChange: 1));
-        pending.Push(T(Utf8Literals.Space));
+        pending.PushGenerateList(type.Members);
+        pending.PushNameScope(1);
+        pending.PushText(Utf8Literals.Space);
         if (type.HeritageClauses is not null)
             PushList(type.HeritageClauses, default, default, default);
         if (type.TypeParameters is not null)
             PushList(type.TypeParameters, Utf8Literals.LessThan, Utf8Literals.CommaSpace, Utf8Literals.GreaterThan);
-        pending.Push(N(type.Name));
-        pending.Push(T(Utf8Literals.InterfacePrefix));
+        pending.PushNode(type.Name);
+        pending.PushText(Utf8Literals.InterfacePrefix);
         PushModifiers(type);
     }
 
@@ -1301,10 +1733,11 @@ public sealed partial class SyntaxPrinter
 
     private void Emit(PropertySignatureDeclarationNode property)
     {
-        Push(Semicolon());
+        pending.PushSimple(Part.TrailingSemicolonFlag);
         PushInitializer(property.Initializer);
         PushAnnotation(property.Type);
-        Push(N(property.Name), N(property.PostfixToken));
+        pending.PushNode(property.PostfixToken);
+        pending.PushNode(property.Name);
         PushModifiers(property);
     }
 
