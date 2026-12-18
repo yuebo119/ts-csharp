@@ -561,6 +561,174 @@ public sealed partial class Parser
     private readonly record struct ParserState(ScannerState Scanner, int Diagnostics, int ScannedDiagnostics,
         bool HasError, NodeFlags Context, NodeFlags SourceFlags, bool PossibleTopLevelAwait);
 
+    private static void SkipSimpleTrivia(byte[] bytes, ref int at)
+    {
+        while (at < bytes.Length && bytes[at] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+            at++;
+    }
+
+    private static bool IsAsciiIdentifierStart(byte b) =>
+        (uint)(b - (byte)'a') <= 25 || (uint)(b - (byte)'A') <= 25 || b is (byte)'_' or (byte)'$';
+
+    private static bool IsAsciiIdentifierPart(byte b) =>
+        (uint)(b - (byte)'a') <= 25 || (uint)(b - (byte)'A') <= 25 || (uint)(b - (byte)'0') <= 9
+        || b is (byte)'_' or (byte)'$';
+
+    private bool LooksLikeSimpleObjectLiteral(int minimum)
+    {
+        byte[] bytes = source.Buffer;
+        int at = scanner.Position;
+        SkipSimpleTrivia(bytes, ref at);
+        int count = 0;
+        while (true)
+        {
+            if (at >= bytes.Length || !IsAsciiIdentifierStart(bytes[at]))
+                return false;
+            at++;
+            while (at < bytes.Length && IsAsciiIdentifierPart(bytes[at]))
+                at++;
+            SkipSimpleTrivia(bytes, ref at);
+            if (at >= bytes.Length || bytes[at] != (byte)':')
+                return false;
+            at++;
+            SkipSimpleTrivia(bytes, ref at);
+            if (at >= bytes.Length)
+                return false;
+            byte c = bytes[at];
+            if (c is (byte)'\'' or (byte)'"')
+            {
+                byte quote = c;
+                at++;
+                while (at < bytes.Length && bytes[at] != quote)
+                {
+                    if (bytes[at] is (byte)'\\' or (byte)'\r' or (byte)'\n')
+                        return false;
+                    at++;
+                }
+                if (at >= bytes.Length)
+                    return false;
+                at++;
+            }
+            else if (c is >= (byte)'0' and <= (byte)'9')
+            {
+                at++;
+                while (at < bytes.Length && bytes[at] is >= (byte)'0' and <= (byte)'9')
+                    at++;
+            }
+            else if (IsAsciiIdentifierStart(c))
+            {
+                int wordStart = at;
+                at++;
+                while (at < bytes.Length && IsAsciiIdentifierPart(bytes[at]))
+                    at++;
+                ReadOnlySpan<byte> word = bytes.AsSpan(wordStart, at - wordStart);
+                if (!word.SequenceEqual("true"u8) && !word.SequenceEqual("false"u8) && !word.SequenceEqual("null"u8))
+                    return false;
+            }
+            else
+                return false;
+            count++;
+            SkipSimpleTrivia(bytes, ref at);
+            if (at >= bytes.Length)
+                return false;
+            c = bytes[at];
+            if (c == (byte)',')
+            {
+                at++;
+                SkipSimpleTrivia(bytes, ref at);
+                if (at < bytes.Length && bytes[at] == (byte)'}')
+                {
+                    at++;
+                    break;
+                }
+                continue;
+            }
+            if (c == (byte)'}')
+            {
+                at++;
+                break;
+            }
+            return false;
+        }
+        if (count == 0)
+            return false;
+        int beforeTrivia = at;
+        SkipSimpleTrivia(bytes, ref at);
+        if (at >= bytes.Length)
+            return true;
+        byte next = bytes[at];
+        if (at != beforeTrivia)
+            return next is (byte)';' or (byte)')' or (byte)']' or (byte)'}' or (byte)':'
+                || minimum > 1 && next == (byte)',';
+        return next is (byte)';' or (byte)')' or (byte)']' or (byte)'}' or (byte)':'
+            || minimum > 1 && next == (byte)',';
+    }
+
+    private bool LooksLikeSimpleTypeLiteral()
+    {
+        byte[] bytes = source.Buffer;
+        int at = scanner.Position;
+        SkipSimpleTrivia(bytes, ref at);
+        int count = 0;
+        while (true)
+        {
+            if (at >= bytes.Length || !IsAsciiIdentifierStart(bytes[at]))
+                return false;
+            at++;
+            while (at < bytes.Length && IsAsciiIdentifierPart(bytes[at]))
+                at++;
+            SkipSimpleTrivia(bytes, ref at);
+            if (at >= bytes.Length || bytes[at] != (byte)':')
+                return false;
+            at++;
+            SkipSimpleTrivia(bytes, ref at);
+            if (at >= bytes.Length || !IsAsciiIdentifierStart(bytes[at]))
+                return false;
+            int wordStart = at;
+            at++;
+            while (at < bytes.Length && IsAsciiIdentifierPart(bytes[at]))
+                at++;
+            ReadOnlySpan<byte> word = bytes.AsSpan(wordStart, at - wordStart);
+            if (!word.SequenceEqual("any"u8) && !word.SequenceEqual("unknown"u8) && !word.SequenceEqual("string"u8)
+                && !word.SequenceEqual("number"u8) && !word.SequenceEqual("bigint"u8) && !word.SequenceEqual("boolean"u8)
+                && !word.SequenceEqual("symbol"u8) && !word.SequenceEqual("undefined"u8) && !word.SequenceEqual("never"u8)
+                && !word.SequenceEqual("object"u8) && !word.SequenceEqual("void"u8))
+                return false;
+            count++;
+            SkipSimpleTrivia(bytes, ref at);
+            if (at >= bytes.Length)
+                return false;
+            byte c = bytes[at];
+            if (c is (byte)';' or (byte)',')
+            {
+                at++;
+                SkipSimpleTrivia(bytes, ref at);
+                if (at < bytes.Length && bytes[at] == (byte)'}')
+                {
+                    at++;
+                    break;
+                }
+                continue;
+            }
+            if (c == (byte)'}')
+            {
+                at++;
+                break;
+            }
+            return false;
+        }
+        if (count == 0)
+            return false;
+        int beforeTrivia = at;
+        SkipSimpleTrivia(bytes, ref at);
+        if (at >= bytes.Length)
+            return true;
+        byte next = bytes[at];
+        if (at != beforeTrivia)
+            return next is (byte)';' or (byte)',' or (byte)'}' or (byte)')' or (byte)']' or (byte)'>' or (byte)'=' or (byte)':';
+        return next is (byte)';' or (byte)',' or (byte)'}' or (byte)')' or (byte)']' or (byte)'>' or (byte)'=' or (byte)':';
+    }
+
     private int NextSignificantByte()
     {
         byte[] bytes = source.Buffer;
@@ -610,7 +778,29 @@ public sealed partial class Parser
         return false;
     }
 
-    private async ValueTask<NodeList?> ModifiersCore(bool allowConst = false, bool stopOnStaticBlock = false)
+    private ValueTask<NodeList?> ModifiersCore(bool allowConst = false, bool stopOnStaticBlock = false)
+    {
+        if (!System.Runtime.CompilerServices.RuntimeHelpers.TryEnsureSufficientExecutionStack())
+            return ModifiersCoreYieldedAsync(allowConst, stopOnStaticBlock);
+        int next = -1;
+        bool couldModifier = Token is K.AtToken or K.ExportKeyword or K.DefaultKeyword or K.DeclareKeyword or K.AbstractKeyword
+            or K.AsyncKeyword or K.PublicKeyword or K.PrivateKeyword or K.ProtectedKeyword or K.ReadonlyKeyword
+            or K.OverrideKeyword or K.StaticKeyword or K.AccessorKeyword
+            || allowConst && Token is K.ConstKeyword or K.InKeyword or K.OutKeyword
+            || Token == K.ConstKeyword
+                && (((next = NextSignificantByte()) >= 0 ? next == (byte)'e' : true) && NextIs(K.EnumKeyword));
+        if (!couldModifier)
+            return ValueTask.FromResult<NodeList?>(null);
+        return ModifiersCoreSlow(allowConst, stopOnStaticBlock);
+    }
+
+    private async ValueTask<NodeList?> ModifiersCoreYieldedAsync(bool allowConst, bool stopOnStaticBlock)
+    {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return await ModifiersCore(allowConst, stopOnStaticBlock).ConfigureAwait(false);
+    }
+
+    private async ValueTask<NodeList?> ModifiersCoreSlow(bool allowConst = false, bool stopOnStaticBlock = false)
     {
         await ParseStack;
         int start = Pos;

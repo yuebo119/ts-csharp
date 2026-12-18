@@ -25,6 +25,8 @@ internal interface IObjectLiteralHost
 
     void DeferExpression(SyntaxNode node);
 
+    bool ContextualDeprecationsImpossible(Type type);
+
     void ExpressionError(SyntaxNode node, DiagnosticCode code);
 
     ValueTask TypeExpressionErrorAsync(SyntaxNode node, DiagnosticCode code, Type type, CancellationToken cancellation);
@@ -117,10 +119,14 @@ internal sealed class ObjectLiterals(TypeContext context, CheckerLinks links, Ch
         CheckMode mode,
         CancellationToken cancellation)
     {
-        var symbol = symbols.Declaration(node);
-        if (node.Properties is null or { Count: 0 } && symbol?.Exports.Count > 0)
-            return await spreads.ObjectAsync(symbol, new(symbol.Exports), [], JsLiteral(node) ? ObjectFlags.JSLiteral : 0,
-                cancellation).ConfigureAwait(false);        host.DeferExpression(node);
+        Symbol? symbol = null;
+        if (node.Properties is null or { Count: 0 })
+        {
+            symbol = symbols.Declaration(node);
+            if (symbol?.Exports.Count > 0)
+                return await spreads.ObjectAsync(symbol, new(symbol.Exports), [], JsLiteral(node) ? ObjectFlags.JSLiteral : 0,
+                    cancellation).ConfigureAwait(false);
+        }
         bool destructuring = ReferenceSyntax.AssignmentTarget(node) is not null;
         // A plain literal whose exact property set and primitive literal values match an already
         // resolved object annotation would go through grammar, transient property symbols, a
@@ -131,16 +137,23 @@ internal sealed class ObjectLiterals(TypeContext context, CheckerLinks links, Ch
         if (contextual is not null && !destructuring && context.TraceRecorder is null
             && (node.Flags & NodeFlags.JavaScriptFile) == 0
             && contextual.GetType() == typeof(ObjectType)
-            && await TrySimpleContextualLiteralAsync(node, (ObjectType)contextual, cancellation).ConfigureAwait(false) is { } simple)
+            && TrySimpleContextualLiteral(node, (ObjectType)contextual, cancellation) is { } simple)
+        {
+            // The only deferred work for an object literal is the contextual @deprecated walk; a
+            // target that cannot carry deprecated members needs no deferred entry at all.
+            if (!host.ContextualDeprecationsImpossible(simple))
+                host.DeferExpression(node);
             return simple;
+        }
+        host.DeferExpression(node);
         await GrammarAsync(node, destructuring, cancellation).ConfigureAwait(false);
         // The frame is CachedAsync's non-delegate form: this method's own continuation plays the
         // action role, so no closure display class or delegate is created per literal.
         using var frame = await contexts.EnterCachedAsync(node, cancellation).ConfigureAwait(false);
-        return await CreateLiteralAsync(node, symbol, destructuring, mode, contextual, cancellation).ConfigureAwait(false);
+        return await CreateLiteralAsync(node, symbol ?? symbols.Declaration(node), destructuring, mode, contextual, cancellation).ConfigureAwait(false);
     }
 
-    private async ValueTask<Type?> TrySimpleContextualLiteralAsync(
+    private Type? TrySimpleContextualLiteral(
         ObjectLiteralExpressionNode node,
         ObjectType target,
         CancellationToken cancellation)
@@ -163,13 +176,15 @@ internal sealed class ObjectLiterals(TypeContext context, CheckerLinks links, Ch
                 || (targetProperties[i].Flags & SymbolFlags.Optional) != 0)
                 return null;
         }
-        if (await contexts.ConstAsync(node, cancellation).ConfigureAwait(false))
+        if (!contexts.TryConstNonGeneric(node, cancellation, out bool isConst))
+            return null;
+        if (isConst)
             return null;
         for (int i = 0; i < properties.Count; i++)
         {
             var expression = ((PropertyAssignmentNode)properties[i]).Initializer!;
-            var propertyType = links.Values.TryGet(targetProperties[i]) is { ResolvedType: { } resolvedTarget }
-                ? resolvedTarget : await values.GetAsync(targetProperties[i], cancellation).ConfigureAwait(false);
+            if (links.Values.TryGet(targetProperties[i]) is not { ResolvedType: { } propertyType })
+                return null;
             bool matches = expression switch
             {
                 NumericLiteralNode => propertyType == context.NumberType,

@@ -8,15 +8,61 @@ public sealed partial class Parser
 {
     private int classMemberBodyDepth;
 
-    private async ValueTask<SyntaxNode> ParseStatementCore()
+    private ValueTask<SyntaxNode> ParseStatementCore()
     {
-        await ParseStack;
+        if (!System.Runtime.CompilerServices.RuntimeHelpers.TryEnsureSufficientExecutionStack())
+            return ParseStatementCoreYieldedAsync();
         TokenFlags trivia = scanner.Flags;
         bool parenthesized = Token == K.OpenParenToken;
         NodeFlags saved = context;
+        var pending = ParseStatementWorkerCore();
+        if (pending.IsCompletedSuccessfully)
+        {
+            try
+            {
+                var node = pending.Result;
+                var document = WithJSDocCore(node, parenthesized && node is ExpressionStatementNode ? 0 : trivia);
+                if (document.IsCompletedSuccessfully)
+                {
+                    var result = document.Result;
+                    context = saved;
+                    return ValueTask.FromResult(result);
+                }
+                return AwaitStatementDocumentAsync(document, saved);
+            }
+            catch
+            {
+                context = saved;
+                throw;
+            }
+        }
+        return AwaitStatementCoreAsync(pending, parenthesized, trivia, saved);
+    }
+
+    private async ValueTask<SyntaxNode> ParseStatementCoreYieldedAsync()
+    {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return await ParseStatementCore().ConfigureAwait(false);
+    }
+
+    private async ValueTask<SyntaxNode> AwaitStatementDocumentAsync(ValueTask<SyntaxNode> pending, NodeFlags saved)
+    {
         try
         {
-            SyntaxNode node = await ParseStatementWorkerCore().ConfigureAwait(false);
+            return await pending.ConfigureAwait(false);
+        }
+        finally
+        {
+            context = saved;
+        }
+    }
+
+    private async ValueTask<SyntaxNode> AwaitStatementCoreAsync(ValueTask<SyntaxNode> pending, bool parenthesized,
+        TokenFlags trivia, NodeFlags saved)
+    {
+        try
+        {
+            var node = await pending.ConfigureAwait(false);
             return await WithJSDocCore(node, parenthesized && node is ExpressionStatementNode ? 0 : trivia).ConfigureAwait(false);
         }
         finally
@@ -1502,12 +1548,34 @@ public sealed partial class Parser
         return await DeclarationWithExportCore(leadingModifiers, start, exportStart, exportEnd).ConfigureAwait(false);
     }
 
-    private async ValueTask<SyntaxNode> DeclarationWithExportCore(NodeList? leadingModifiers, int start, int exportStart, int exportEnd)
+    private ValueTask<SyntaxNode> DeclarationWithExportCore(NodeList? leadingModifiers, int start, int exportStart, int exportEnd)
     {
-        await ParseStack;
+        if (!System.Runtime.CompilerServices.RuntimeHelpers.TryEnsureSufficientExecutionStack())
+            return DeclarationWithExportCoreYieldedAsync(leadingModifiers, start, exportStart, exportEnd);
         // Continue through the same declaration parser with the export token already consumed.
         var exportToken = Finish(factory.NewToken(K.ExportKeyword), exportStart, exportEnd);
-        var trailingModifiers = await ModifiersCore().ConfigureAwait(false);
+        var pending = ModifiersCore();
+        if (!pending.IsCompletedSuccessfully)
+            return ContinueDeclarationWithExportAsync(pending, exportToken, leadingModifiers, start);
+        return ContinueDeclarationWithExport(exportToken, leadingModifiers, pending.Result, start);
+    }
+
+    private async ValueTask<SyntaxNode> DeclarationWithExportCoreYieldedAsync(NodeList? leadingModifiers, int start, int exportStart, int exportEnd)
+    {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return await DeclarationWithExportCore(leadingModifiers, start, exportStart, exportEnd).ConfigureAwait(false);
+    }
+
+    private async ValueTask<SyntaxNode> ContinueDeclarationWithExportAsync(ValueTask<NodeList?> pending,
+        SyntaxNode exportToken, NodeList? leadingModifiers, int start)
+    {
+        var trailingModifiers = await pending.ConfigureAwait(false);
+        return await ContinueDeclarationWithExport(exportToken, leadingModifiers, trailingModifiers, start).ConfigureAwait(false);
+    }
+
+    private ValueTask<SyntaxNode> ContinueDeclarationWithExport(SyntaxNode exportToken, NodeList? leadingModifiers,
+        NodeList? trailingModifiers, int start)
+    {
         var nodes = new SyntaxNode[(leadingModifiers?.Count ?? 0) + 1 + (trailingModifiers?.Count ?? 0)];
         int index = 0;
         if (leadingModifiers is not null)
@@ -1517,6 +1585,6 @@ public sealed partial class Parser
         if (trailingModifiers is not null)
             foreach (var modifier in trailingModifiers)
                 nodes[index++] = modifier;
-        return await ParseStatementWorkerCore(new(nodes, start, Pos), start).ConfigureAwait(false);
+        return ParseStatementWorkerCore(new(nodes, start, Pos), start);
     }
 }

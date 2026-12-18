@@ -205,9 +205,9 @@ public readonly struct NodeBinding
 public sealed class BoundSourceFile
 {
     // Validate ownership without another GC reference from every syntax node.
-    private static long nextId;
-    private readonly long id = Interlocked.Increment(ref nextId);
-    internal long Id => id;
+    private static int nextId;
+    private readonly int id = Interlocked.Increment(ref nextId);
+    internal int Id => id;
     public SourceFileNode SourceFile { get; }
     public Symbol? Symbol => Get(SourceFile)?.Symbol;
     public IReadOnlyDictionary<Utf8String, Symbol> Locals => Get(SourceFile)!.Value.Locals;

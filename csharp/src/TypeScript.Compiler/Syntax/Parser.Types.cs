@@ -12,7 +12,80 @@ public sealed partial class Parser
             return TypeCoreYieldedAsync();
         if (TryKeywordTypeCore(out var keywordNode))
             return ValueTask.FromResult(keywordNode);
+        if (Token == K.OpenBraceToken && LooksLikeSimpleTypeLiteral() && TryParseSimpleTypeLiteral(out var typeLiteral))
+            return ValueTask.FromResult(typeLiteral);
         return TypeCoreSlowAsync();
+    }
+
+    private bool TryParseSimpleTypeLiteral(out SyntaxNode node)
+    {
+        node = null!;
+        var state = SaveState();
+        NodeFlags savedContext = context;
+        context &= ~NodeFlags.TypeExcludesFlags;
+        if (Token is not (K.KeyOfKeyword or K.ReadonlyKeyword or K.UniqueKeyword or K.InferKeyword))
+            context &= ~NodeFlags.DisallowConditionalTypesContext;
+        int start = Pos;
+        Next();
+        int membersStart = Pos;
+        var builder = RentNodeBuilder();
+        try
+        {
+            while (Token == K.Identifier)
+            {
+                if ((scanner.Flags & (TokenFlags.PrecedingJSDocComment | TokenFlags.PrecedingJSDocWithDeprecated)) != 0)
+                {
+                    RestoreState(state);
+                    return false;
+                }
+                int memberStart = Pos;
+                SyntaxNode name = Identifier();
+                if (Token != K.ColonToken)
+                {
+                    RestoreState(state);
+                    return false;
+                }
+                Next();
+                if (!TryKeywordTypeCore(out var type))
+                {
+                    RestoreState(state);
+                    return false;
+                }
+                if (!(Token is K.SemicolonToken or K.CommaToken or K.CloseBraceToken or K.EndOfFile) && !LineBreak)
+                {
+                    RestoreState(state);
+                    return false;
+                }
+                bool consume = Token is K.SemicolonToken or K.CommaToken;
+                if (consume)
+                    Next();
+                builder.Add(Finish(factory.NewPropertySignatureDeclaration(null, name, null, type, null), memberStart));
+            }
+            if (Token != K.CloseBraceToken || builder.Count == 0)
+            {
+                RestoreState(state);
+                return false;
+            }
+            int membersEnd = Pos;
+            var members = new NodeList(builder.Detach(out int count), membersStart, membersEnd, count: count);
+            Next();
+            bool safeSuffix = Token is K.SemicolonToken or K.CommaToken or K.CloseBraceToken or K.CloseParenToken
+                or K.CloseBracketToken or K.GreaterThanToken or K.EqualsToken or K.EqualsGreaterThanToken
+                or K.ColonToken or K.QuestionToken or K.EndOfFile
+                || LineBreak && Token is not (K.BarToken or K.AmpersandToken);
+            if (!safeSuffix)
+            {
+                RestoreState(state);
+                return false;
+            }
+            node = Finish(factory.NewTypeLiteralNode(members), start);
+            context = savedContext;
+            return true;
+        }
+        finally
+        {
+            ReturnNodeBuilder(builder);
+        }
     }
 
     private bool TryKeywordTypeCore(out SyntaxNode node)

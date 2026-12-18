@@ -88,7 +88,89 @@ public sealed partial class Parser
                 return ValueTask.FromResult(literalExpression);
             RestoreState(state);
         }
+        if (Token == K.OpenBraceToken && LooksLikeSimpleObjectLiteral(minimum)
+            && TryParseSimpleObjectLiteral(minimum, out var objectLiteral))
+            return ValueTask.FromResult(objectLiteral);
         return ExpressionCoreSlow(minimum, allowArrowReturnType);
+    }
+
+    private bool TryParseSimpleObjectLiteral(int minimum, out SyntaxNode node)
+    {
+        node = null!;
+        var state = SaveState();
+        int start = Pos;
+        Next();
+        bool objectLines = LineBreak;
+        objectLiteralDepth++;
+        var builder = RentNodeBuilder();
+        try
+        {
+            int propertiesStart = Pos;
+            while (Token == K.Identifier)
+            {
+                if ((scanner.Flags & (TokenFlags.PrecedingJSDocComment | TokenFlags.PrecedingJSDocWithDeprecated)) != 0)
+                {
+                    RestoreState(state);
+                    return false;
+                }
+                int propertyStart = Pos;
+                SyntaxNode name = Identifier();
+                if (Token != K.ColonToken)
+                {
+                    RestoreState(state);
+                    return false;
+                }
+                Next();
+                int expressionStart = Pos;
+                SyntaxNode initializer;
+                if (Token is K.StringLiteral or K.NumericLiteral or K.BigIntLiteral)
+                    initializer = Literal();
+                else if (Token is K.TrueKeyword or K.FalseKeyword or K.NullKeyword)
+                {
+                    var keyword = factory.NewKeywordExpression(Token);
+                    Next();
+                    initializer = Finish(keyword, expressionStart);
+                }
+                else
+                {
+                    RestoreState(state);
+                    return false;
+                }
+                if (Token is not (K.CommaToken or K.CloseBraceToken))
+                {
+                    RestoreState(state);
+                    return false;
+                }
+                builder.Add(Finish(factory.NewPropertyAssignment(null, name, null, null, initializer), propertyStart));
+                if (Token == K.CommaToken)
+                {
+                    Next();
+                    continue;
+                }
+                break;
+            }
+            if (Token != K.CloseBraceToken || builder.Count == 0)
+            {
+                RestoreState(state);
+                return false;
+            }
+            int propertiesEnd = Pos;
+            var properties = new NodeList(builder.Detach(out int count), propertiesStart, propertiesEnd, count: count);
+            Next();
+            if (!(Token is K.SemicolonToken or K.CloseBraceToken or K.CloseParenToken or K.CloseBracketToken
+                or K.ColonToken or K.EndOfFile || minimum > 1 && Token == K.CommaToken))
+            {
+                RestoreState(state);
+                return false;
+            }
+            node = Finish(factory.NewObjectLiteralExpression(properties, objectLines), start);
+            return true;
+        }
+        finally
+        {
+            ReturnNodeBuilder(builder);
+            objectLiteralDepth--;
+        }
     }
 
     private async ValueTask<SyntaxNode> ExpressionCoreYieldedAsync(int minimum, bool allowArrowReturnType)

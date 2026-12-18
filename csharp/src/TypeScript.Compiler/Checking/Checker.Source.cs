@@ -785,6 +785,8 @@ internal sealed partial class Checker
         }
     }
 
+    public bool ContextualDeprecationsImpossible(Type type) => ContextualTypeCannotHaveDeprecatedMembers(type);
+
     private static bool ContextualTypeCannotHaveDeprecatedMembers(Type contextual)
     {
         // A structured contextual type whose every declaration carries no `@deprecated` JSDoc flag

@@ -57,7 +57,7 @@ public abstract class SyntaxNode(SyntaxKind kind)
     internal virtual void SetChildParents() { }
     internal virtual void GetChildGroups(List<SyntaxChild> result) { }
     internal virtual NodeList? DocumentationComment => null;
-    internal long BindingId;
+    internal int BindingId;
     internal NodeFlags BindingFlags;
     internal virtual Symbol? BindingSymbol
     {

@@ -159,11 +159,19 @@ public sealed partial class Binder
         cancellation.ThrowIfCancellationRequested();
         if (node.Kind <= K.LastToken)
         {
-            // Tokens cannot recurse. Keep them out of the container and async
-            // traversal machinery, while preserving their flow and error state.
+            // Tokens cannot recurse. Most punctuation/literal tokens only propagate a parse error;
+            // skip the general switch for them.
+            if (node.Kind is not (K.Identifier or K.PrivateIdentifier or K.ThisKeyword or K.SuperKeyword))
+            {
+                if ((node.Flags & NodeFlags.ThisNodeHasError) != 0)
+                    RecordParseError(node, true);
+                return default;
+            }
             switch (node.Kind)
             {
-                case K.Identifier when node is IdentifierNode:
+                case K.Identifier when node is IdentifierNode identifier:
+                    if (identifier.Parent is PropertyAssignmentNode property && ReferenceEquals(property.Name, identifier))
+                        break;
                     Data(node).Flow = currentFlow;
                     CheckIdentifier(node);
                     break;
@@ -179,7 +187,8 @@ public sealed partial class Binder
                     Data(node).Flow = currentFlow;
                     break;
             }
-            RecordParseError(node, (node.Flags & NodeFlags.ThisNodeHasError) != 0);
+            if ((node.Flags & NodeFlags.ThisNodeHasError) != 0)
+                RecordParseError(node, true);
             return default;
         }
         if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
@@ -187,6 +196,12 @@ public sealed partial class Binder
         // Simple keyword type literals carry no symbols, flow or diagnostics; binding their
         // members only to have the checker discard the per-node member tables was pure overhead.
         if (node is TypeLiteralNode simpleLiteral && SemanticSyntax.IsSimpleKeywordTypeLiteral(simpleLiteral))
+            return default;
+        // An object literal whose declared annotation is a simple keyword type literal and whose
+        // members are all identifier:literal assignments has no flow effect and no symbol consumer
+        // unless the checker falls back from its direct contextual-shape path; CheckerSymbols
+        // synthesizes the same symbol shape on demand in that case.
+        if (node is ObjectLiteralExpressionNode simpleObject && CanSkipSimpleObjectLiteral(simpleObject))
             return default;
         DeclareNode(node);
         bool hasError = (node.Flags & NodeFlags.ThisNodeHasError) != 0;
@@ -266,6 +281,36 @@ public sealed partial class Binder
     internal static bool IsContainer(SyntaxNode n) => FunctionLike(n) || n.Kind is K.SourceFile or K.ClassDeclaration or K.ClassExpression
         or K.EnumDeclaration or K.ObjectLiteralExpression or K.TypeLiteral or K.JsxAttributes or K.InterfaceDeclaration
         or K.ModuleDeclaration or K.TypeAliasDeclaration or K.JSTypeAliasDeclaration or K.MappedType or K.ClassStaticBlockDeclaration or K.IndexSignature;
+
+    internal static bool CanSkipSimpleObjectLiteral(ObjectLiteralExpressionNode literal)
+    {
+        if ((literal.Flags & (NodeFlags.ThisNodeHasError | NodeFlags.ThisNodeOrAnySubNodesHasError)) != 0)
+            return false;
+        if (literal.Parent is not VariableDeclarationNode { Type: TypeLiteralNode annotation } declaration
+            || declaration.Initializer != literal || !SemanticSyntax.IsSimpleKeywordTypeLiteral(annotation))
+            return false;
+        if (literal.Properties is not { Count: > 0 } properties)
+            return false;
+        for (int i = 0; i < properties.Count; i++)
+        {
+            if (properties[i] is not PropertyAssignmentNode
+                {
+                    Name: IdentifierNode name,
+                    Modifiers: null,
+                    PostfixToken: null,
+                    Type: null,
+                    Initializer: { } initializer
+                } property)
+                return false;
+            if (initializer is not (NumericLiteralNode or StringLiteralNode or BigIntLiteralNode)
+                && initializer.Kind is not (K.TrueKeyword or K.FalseKeyword or K.NullKeyword))
+                return false;
+            if (((property.Flags | name.Flags | initializer.Flags)
+                & (NodeFlags.ThisNodeHasError | NodeFlags.ThisNodeOrAnySubNodesHasError)) != 0)
+                return false;
+        }
+        return true;
+    }
 
     private static bool BlockScope(SyntaxNode n) => n.Kind is K.CatchClause or K.ForStatement or K.ForInStatement or K.ForOfStatement
         or K.CaseBlock
@@ -434,6 +479,10 @@ public sealed partial class Binder
                 Property(node, (Has(node, K.AccessorKeyword) ? S.Accessor : S.Property) | OptionalMember(node),
                     Has(node, K.AccessorKeyword) ? S.AccessorExcludes : S.PropertyExcludes);
                 break;
+            case K.PropertyAssignment when node is PropertyAssignmentNode { Modifiers: null, PostfixToken: null, Type: null, Name: IdentifierNode identifier } property
+                && container is ObjectLiteralExpressionNode:
+                FastObjectProperty(property, identifier);
+                break;
             case K.PropertySignature or K.PropertyAssignment or K.ShorthandPropertyAssignment when node is (PropertySignatureDeclarationNode or PropertyAssignmentNode or ShorthandPropertyAssignmentNode):
                 Property(node, S.Property | OptionalMember(node), S.PropertyExcludes);
                 break;
@@ -463,8 +512,11 @@ public sealed partial class Binder
             case K.TypeLiteral or K.MappedType when node is (TypeLiteralNode or MappedTypeNode):
                 Anonymous(node, S.TypeLiteral, Symbol.InternalType);
                 break;
-            case K.ObjectLiteralExpression when node is ObjectLiteralExpressionNode:
-                Anonymous(node, S.ObjectLiteral, Symbol.InternalObject);
+            case K.ObjectLiteralExpression when node is ObjectLiteralExpressionNode literalObject:
+                var literalSymbol = NewSymbol(S.ObjectLiteral, Symbol.InternalObject);
+                literalSymbol.DeclarationList = new SymbolDeclarations(literalObject);
+                Data(literalObject).Symbol = literalSymbol;
+                literalSymbol.ValueDeclaration = literalObject;
                 break;
             case K.JsxAttributes when node is JsxAttributesNode:
                 Anonymous(node, S.ObjectLiteral, Symbol.InternalJsxAttributes);
@@ -721,6 +773,24 @@ public sealed partial class Binder
             ModuleMember(node, flags, excludes);
         else
             Declare(Data(blockContainer).LocalTable, null, node, flags, excludes);
+    }
+
+    private void FastObjectProperty(PropertyAssignmentNode node, IdentifierNode nameNode)
+    {
+        var owner = SymbolOf(container)!;
+        var table = owner.MemberTable;
+        var name = nameNode.Text;
+        ref var entry = ref table.GetValueRefOrAddDefault(name, out bool exists);
+        if (exists)
+        {
+            Declare(table, owner, node, S.Property, S.PropertyExcludes);
+            return;
+        }
+        var symbol = NewSymbol(S.Property, name, owner);
+        symbol.DeclarationList = new SymbolDeclarations(node);
+        Data(node).Symbol = symbol;
+        symbol.ValueDeclaration = node;
+        entry = symbol;
     }
 
     private void Property(SyntaxNode node, S flags, S excludes)

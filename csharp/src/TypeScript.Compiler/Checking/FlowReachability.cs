@@ -19,15 +19,33 @@ internal sealed class FlowReachability(IFlowGraphHost host)
         cancellation.ThrowIfCancellationRequested();
         if (flow == lastFlow)
             return ValueTask.FromResult(lastReachable);
-        var flags = flow.Flags;
-        if ((flags & (FlowFlags.Shared | FlowFlags.Assignment | FlowFlags.Condition | FlowFlags.ArrayMutation
-            | FlowFlags.Call | FlowFlags.BranchLabel | FlowFlags.LoopLabel | FlowFlags.SwitchClause | FlowFlags.ReduceLabel)) == 0)
+        var start = flow;
+        while (true)
         {
-            lastFlow = flow;
-            lastReachable = (flags & FlowFlags.Unreachable) == 0;
-            return ValueTask.FromResult(lastReachable);
+            if (flow == lastFlow)
+            {
+                bool cached = lastReachable;
+                lastFlow = start;
+                lastReachable = cached;
+                return ValueTask.FromResult(cached);
+            }
+            var flags = flow.Flags;
+            if ((flags & (FlowFlags.Shared | FlowFlags.Call | FlowFlags.BranchLabel | FlowFlags.LoopLabel
+                | FlowFlags.SwitchClause | FlowFlags.ReduceLabel)) == 0)
+            {
+                if ((flags & (FlowFlags.Assignment | FlowFlags.Condition | FlowFlags.ArrayMutation)) != 0)
+                {
+                    flow = flow.Antecedent!;
+                    continue;
+                }
+                bool reachable = (flags & FlowFlags.Unreachable) == 0;
+                lastFlow = start;
+                lastReachable = reachable;
+                return ValueTask.FromResult(reachable);
+            }
+            break;
         }
-        return ReachableSlowAsync(flow, cancellation);
+        return ReachableSlowAsync(start, cancellation);
     }
 
     private async ValueTask<bool> ReachableSlowAsync(FlowNode flow, CancellationToken cancellation)

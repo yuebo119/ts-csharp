@@ -245,6 +245,10 @@ internal sealed class ExpressionContexts(TypeContext context, TypeAlgebra algebr
                     continue;
                 case PropertyAssignmentNode or ShorthandPropertyAssignmentNode:
                     return host.ObjectElementContextAsync(node.Parent, flags, cancellation);
+                case VariableDeclarationNode or ParameterDeclarationNode or PropertyDeclarationNode or PropertySignatureDeclarationNode
+                    when node.Parent is ITypedNode { Type: { } typedAnnotation }
+                        && node.Parent is IInitializedNode { Initializer: { } initialized } && initialized == node:
+                    return TypeFromNodeNullableAsync(typedAnnotation, cancellation);
                 default:
                     return GetSlowAsync(node, flags, cancellation);
             }
@@ -620,12 +624,28 @@ internal sealed class ExpressionContexts(TypeContext context, TypeAlgebra algebr
                 && predicates.Maybe(candidate, TypeFlags.UniqueESSymbol, cancellation);
     }
 
-    internal async ValueTask<bool> ConstAsync(SyntaxNode node, CancellationToken cancellation = default)
+    internal ValueTask<bool> ConstAsync(SyntaxNode node, CancellationToken cancellation = default)
     {
-        // The middle branch below resolves the contextual type and then runs const-parameter
-        // inference on it. That query is skipped when it provably cannot find a const type parameter:
-        // see TypeParameterQueryPossible.
-        bool typeParameterPossible = TypeParameterQueryPossible(node);
+        cancellation.ThrowIfCancellationRequested();
+        if (!TypeParameterQueryPossible(node))
+            return ValueTask.FromResult(ConstAssertionChain(node, cancellation));
+        return ConstAsyncSlow(node, cancellation);
+    }
+
+    internal bool TryConstNonGeneric(SyntaxNode node, CancellationToken cancellation, out bool result)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        if (TypeParameterQueryPossible(node))
+        {
+            result = false;
+            return false;
+        }
+        result = ConstAssertionChain(node, cancellation);
+        return true;
+    }
+
+    private bool ConstAssertionChain(SyntaxNode node, CancellationToken cancellation)
+    {
         while (true)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -633,8 +653,28 @@ internal sealed class ExpressionContexts(TypeContext context, TypeAlgebra algebr
             if (parent is not null && SemanticSyntax.ConstAssertion(parent)
                 || node is ObjectLiteralExpressionNode && host.InlineImportAttributes(node))
                 return true;
-            if (typeParameterPossible
-                && await host.ConstArgumentAsync(node, cancellation).ConfigureAwait(false)
+            if (parent is ParenthesizedExpressionNode or ArrayLiteralExpressionNode or SpreadElementNode)
+                node = parent;
+            else if (parent is PropertyAssignmentNode or ShorthandPropertyAssignmentNode or TemplateSpanNode)
+                node = parent.Parent!;
+            else
+                return false;
+        }
+    }
+
+    private async ValueTask<bool> ConstAsyncSlow(SyntaxNode node, CancellationToken cancellation)
+    {
+        // The middle branch below resolves the contextual type and then runs const-parameter
+        // inference on it; the caller only takes this path once TypeParameterQueryPossible proved it
+        // can find a const type parameter.
+        while (true)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var parent = node.Parent;
+            if (parent is not null && SemanticSyntax.ConstAssertion(parent)
+                || node is ObjectLiteralExpressionNode && host.InlineImportAttributes(node))
+                return true;
+            if (await host.ConstArgumentAsync(node, cancellation).ConfigureAwait(false)
                 && await GetAsync(node, cancellation: cancellation).ConfigureAwait(false) is { } type
                 && await inference.ConstVariableAsync(type, cancellation).ConfigureAwait(false))
                 return true;
