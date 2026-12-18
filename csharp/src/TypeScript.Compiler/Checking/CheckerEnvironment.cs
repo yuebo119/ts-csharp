@@ -88,11 +88,12 @@ internal sealed partial class CheckerEnvironment(TypeContext context, CheckerLin
         => Aliases.SymbolAsync(symbol).GetAwaiter().GetResult()!;
 
     public Symbol LateBoundSymbol(Symbol symbol)
-        =>
-            LateMemberSymbol is { } resolve ? resolve(symbol)
-                : (symbol.Flags & SymbolFlags.ClassMember) == 0 || symbol.Name != Symbol.InternalComputed
-                ? symbol
-                : throw new InvalidOperationException("Checker requires computed member binding");
+    {
+        if ((symbol.Flags & SymbolFlags.ClassMember) == 0 || symbol.Name != Symbol.InternalComputed)
+            return symbol;
+        return LateMemberSymbol is { } resolve ? resolve(symbol)
+            : throw new InvalidOperationException("Checker requires computed member binding");
+    }
 
     public SymbolFlags GetSymbolFlags(Symbol symbol) => Aliases.FlagsAsync(symbol).GetAwaiter().GetResult();
 

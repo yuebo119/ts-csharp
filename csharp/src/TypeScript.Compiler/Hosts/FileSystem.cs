@@ -99,9 +99,11 @@ public sealed class PhysicalFileSystem : IFileSystem
         {
             foreach (FileSystemInfo info in new DirectoryInfo(path.ToString()).EnumerateFileSystemInfos())
             {
-                if ((info.Attributes & FileAttributes.ReparsePoint) != 0)
-                    symlinks.Add(Utf8String.FromString(info.Name));
-                ((info.Attributes & FileAttributes.Directory) != 0 ? directories : files).Add(Utf8String.FromString(info.Name));
+                FileAttributes attributes = info.Attributes;
+                Utf8String name = Utf8String.FromString(info.Name);
+                if ((attributes & FileAttributes.ReparsePoint) != 0)
+                    symlinks.Add(name);
+                ((attributes & FileAttributes.Directory) != 0 ? directories : files).Add(name);
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { }

@@ -98,7 +98,14 @@ internal sealed class EsModuleTransformer(EmitContext context, CompilerOptions o
                 updatedCall.TypeArguments = null;
                 updatedCall.Arguments = new(arguments.ToArray(), call.Arguments.Pos, call.Arguments.End);
                 return updatedCall;
-            default: return await VisitEachChildAsync(node);
+            default:
+                // Without relative-import rewriting the ESM pass only acts on module declarations
+                // and their statement containers; descending into every expression and member just
+                // to return it unchanged was a full second tree walk over every emitted file.
+                if (options.RewriteRelativeImportExtensions != true
+                    && node is not (ModuleDeclarationNode or ModuleBlockNode))
+                    return node;
+                return await VisitEachChildAsync(node);
         }
     }
 

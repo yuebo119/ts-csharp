@@ -6,7 +6,7 @@ using TypeScript.Compiler.Syntax;
 
 namespace TypeScript.Compiler.Binding;
 
-public sealed class Symbol
+public class Symbol
 {
     private static long nextId;
     // Assigned once at construction instead of lazily through an Interlocked compare-exchange on
@@ -57,7 +57,12 @@ public sealed class Symbol
         {
             if (exports is null)
             {
-                exports = new(DeclarationList is [EnumDeclarationNode { Members: { } list }, ..] ? list.Count : 0);
+                exports = new(DeclarationList is [var declaration, ..] ? declaration switch
+                {
+                    EnumDeclarationNode { Members: { } list } => list.Count,
+                    SourceFileNode file => file.Statements?.Count ?? 0,
+                    _ => 0
+                } : 0);
             }
             return exports;
         }

@@ -106,10 +106,24 @@ public sealed partial class Parser
         }
     }
 
-    // BCL continuation scheduling provides a fresh stack only when the runtime's
-    // stack-space check requires one. The common path completes synchronously.
-    private ConfiguredTaskAwaitable ParseStack => Task.CompletedTask.ConfigureAwait(
-        RuntimeHelpers.TryEnsureSufficientExecutionStack() ? ConfigureAwaitOptions.None : ConfigureAwaitOptions.ForceYielding);
+    // Every recursive parser production starts with `await ParseStack`. The common path only needs
+    // the stack probe and completes synchronously; a custom awaitable avoids materializing a
+    // ConfiguredTaskAwaitable/TaskAwaiter for each of the hundreds of thousands of parse calls, and
+    // schedules a force-yield continuation only when the stack-space check actually fails.
+    private ParseStackAwaitable ParseStack => default;
+
+    private readonly struct ParseStackAwaitable
+    {
+        public Awaiter GetAwaiter() => default;
+
+        internal readonly struct Awaiter : INotifyCompletion
+        {
+            public bool IsCompleted => RuntimeHelpers.TryEnsureSufficientExecutionStack();
+            public void GetResult() { }
+            public void OnCompleted(Action continuation) =>
+                Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding).GetAwaiter().OnCompleted(continuation);
+        }
+    }
 
     // Every suspended production uses ConfigureAwait(false), so this facade also
     // works when its caller owns a single-threaded SynchronizationContext.

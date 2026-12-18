@@ -1381,9 +1381,14 @@ public sealed partial class SyntaxPrinter
 
     private void Emit(VariableDeclarationNode variable)
     {
-        PushInitializer(variable.Initializer);
-        PushAnnotation(variable.Type);
-        pending.PushNode(variable.ExclamationToken);
+        var overrides = context.Overrides(variable);
+        if ((overrides & EmitContext.OmitInitializerBit) == 0)
+            PushInitializer(variable.Initializer);
+        if ((overrides & EmitContext.OmitTypeBit) == 0)
+        {
+            PushAnnotation(variable.Type);
+            pending.PushNode(variable.ExclamationToken);
+        }
         pending.PushNode(variable.Name);
     }
 

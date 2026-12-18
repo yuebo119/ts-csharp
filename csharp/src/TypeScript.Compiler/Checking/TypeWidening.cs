@@ -221,47 +221,67 @@ internal sealed class TypeWidening(TypeContext context, TypeAlgebra algebra, Typ
         return result;
     }
 
-    internal async ValueTask<Type> LiteralBaseAsync(Type type, CancellationToken cancellation = default)
+    internal ValueTask<Type> LiteralBaseAsync(Type type, CancellationToken cancellation = default)
     {
-        await Task.CompletedTask.ConfigureAwait(RuntimeHelpers.TryEnsureSufficientExecutionStack()
-            ? ConfigureAwaitOptions.None : ConfigureAwaitOptions.ForceYielding);
+        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
+            return LiteralBaseYieldedAsync(type, cancellation);
         cancellation.ThrowIfCancellationRequested();
         context.RequireOwned(type);
         if ((type.Flags & TypeFlags.EnumLike) != 0)
-            return await host.EnumBaseAsync(type, cancellation).ConfigureAwait(false);
+            return host.EnumBaseAsync(type, cancellation);
         if ((type.Flags & (TypeFlags.StringLiteral | TypeFlags.TemplateLiteral | TypeFlags.StringMapping)) != 0)
-            return context.StringType;
+            return ValueTask.FromResult<Type>(context.StringType);
         if ((type.Flags & TypeFlags.NumberLiteral) != 0)
-            return context.NumberType;
+            return ValueTask.FromResult<Type>(context.NumberType);
         if ((type.Flags & TypeFlags.BigIntLiteral) != 0)
-            return context.BigIntType;
+            return ValueTask.FromResult<Type>(context.BigIntType);
         if ((type.Flags & TypeFlags.BooleanLiteral) != 0)
-            return context.BooleanType;
+            return ValueTask.FromResult<Type>(context.BooleanType);
         if (type is not UnionType union)
-            return type;
+            return ValueTask.FromResult(type);
         if (literalBases.TryGetValue(type, out var cached))
-            return cached;
+            return ValueTask.FromResult(cached);
+        return LiteralBaseUnionAsync(union, cancellation);
+    }
+
+    private async ValueTask<Type> LiteralBaseYieldedAsync(Type type, CancellationToken cancellation)
+    {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return await LiteralBaseAsync(type, cancellation).ConfigureAwait(false);
+    }
+
+    private async ValueTask<Type> LiteralBaseUnionAsync(UnionType union, CancellationToken cancellation)
+    {
         var parts = new Type[union.Types.Count];
         for (int i = 0; i < parts.Length; i++)
             parts[i] = await LiteralBaseAsync(union.Types[i], cancellation).ConfigureAwait(false);
         var result = await algebra.UnionAsync(parts, cancellation: cancellation).ConfigureAwait(false);
         cancellation.ThrowIfCancellationRequested();
-        return literalBases[type] = result;
+        return literalBases[union] = result;
     }
 
-    internal async ValueTask<Type> LiteralAsync(Type type, CancellationToken cancellation = default)
+    internal ValueTask<Type> LiteralAsync(Type type, CancellationToken cancellation = default, bool regularLiteral = false)
     {
-        await Task.CompletedTask.ConfigureAwait(RuntimeHelpers.TryEnsureSufficientExecutionStack()
-            ? ConfigureAwaitOptions.None : ConfigureAwaitOptions.ForceYielding);
+        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
+            return LiteralYieldedAsync(type, cancellation, regularLiteral);
         cancellation.ThrowIfCancellationRequested();
         context.RequireOwned(type);
-        if (type is LiteralType literal && literal.IsFreshLiteral && (type.Flags & (TypeFlags.EnumLike | TypeFlags.Literal)) != 0)
-            return await LiteralBaseAsync(type, cancellation).ConfigureAwait(false);
-        return type is UnionType
-            ? await algebra.MapAsync(
-                type,
-                async t => await LiteralAsync(t, cancellation).ConfigureAwait(false),
-                cancellation: cancellation).ConfigureAwait(false) ?? context.NeverType
-            : type;
+        if (type is LiteralType literal && (literal.IsFreshLiteral || regularLiteral) && (type.Flags & (TypeFlags.EnumLike | TypeFlags.Literal)) != 0)
+            return LiteralBaseAsync(type, cancellation);
+        if (type is not UnionType union)
+            return ValueTask.FromResult(type);
+        return LiteralUnionAsync(union, cancellation, regularLiteral);
     }
+
+    private async ValueTask<Type> LiteralYieldedAsync(Type type, CancellationToken cancellation, bool regularLiteral = false)
+    {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return await LiteralAsync(type, cancellation, regularLiteral).ConfigureAwait(false);
+    }
+
+    private async ValueTask<Type> LiteralUnionAsync(UnionType union, CancellationToken cancellation, bool regularLiteral = false)
+        => await algebra.MapAsync(
+            union,
+            async t => await LiteralAsync(t, cancellation, regularLiteral).ConfigureAwait(false),
+            cancellation: cancellation).ConfigureAwait(false) ?? context.NeverType;
 }

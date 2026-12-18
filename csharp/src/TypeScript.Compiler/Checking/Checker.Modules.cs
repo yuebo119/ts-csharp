@@ -12,11 +12,17 @@ internal sealed partial class Checker
     private readonly HashSet<Symbol> checkedModuleExports = [];
     internal int ModuleKind => program.Symbols.Program.Configuration.Options.EmitModuleKind;
 
+    private Dictionary<SourceFileNode, int>? emitModuleKinds;
+
     private int EmitModuleKind(SyntaxNode node)
     {
         var file = SemanticSyntax.Source(node)!;
+        if (emitModuleKinds is not null && emitModuleKinds.TryGetValue(file, out int cached))
+            return cached;
         var format = ModuleTargetMode(file);
-        return format == ReferenceResolutionMode.Unspecified ? ModuleKind : format == ReferenceResolutionMode.Require ? 1 : 99;
+        int kind = format == ReferenceResolutionMode.Unspecified ? ModuleKind : format == ReferenceResolutionMode.Require ? 1 : 99;
+        (emitModuleKinds ??= []).Add(file, kind);
+        return kind;
     }
 
     private static bool AmbientModule(SyntaxNode? node) =>

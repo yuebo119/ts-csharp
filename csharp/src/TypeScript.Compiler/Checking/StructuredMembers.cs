@@ -482,14 +482,20 @@ internal sealed class StructuredMembers(TypeContext context, CheckerSymbols symb
         return result;
     }
 
-    internal async ValueTask<bool> NamedAsync(Utf8String name, Symbol symbol, CancellationToken cancellation)
+    internal ValueTask<bool> NamedAsync(Utf8String name, Symbol symbol, CancellationToken cancellation)
     {
         if (name.Span.StartsWith(Symbol.InternalPrefix, StringComparison.Ordinal)
             && name.Length >= 2 && name[1] is not ((byte)'@' or (byte)'#'))
-            return false;
-        return (symbol.Flags & S.Value) != 0 || (symbol.Flags & S.Alias) != 0
-            && (await aliases.FlagsAsync(symbol, excludeTypeOnly: true, cancellation: cancellation).ConfigureAwait(false) & S.Value) != 0;
+            return ValueTask.FromResult(false);
+        if ((symbol.Flags & S.Value) != 0)
+            return ValueTask.FromResult(true);
+        if ((symbol.Flags & S.Alias) == 0)
+            return ValueTask.FromResult(false);
+        return NamedAliasAsync(symbol, cancellation);
     }
+
+    private async ValueTask<bool> NamedAliasAsync(Symbol symbol, CancellationToken cancellation)
+        => (await aliases.FlagsAsync(symbol, excludeTypeOnly: true, cancellation: cancellation).ConfigureAwait(false) & S.Value) != 0;
 
     private static void Inherit(SymbolTable members, IReadOnlyList<Symbol> source)
     {

@@ -164,22 +164,61 @@ public sealed partial class Binder
         return target.Parent is CallExpressionNode call && call.Expression == target;
     }
 
-    private async ValueTask Each(NodeList? list, bool functionsFirst = false)
+    private ValueTask Each(NodeList? list, bool functionsFirst = false)
     {
         if (list is null)
-            return;
+            return default;
         if (functionsFirst)
             for (int i = 0; i < list.Count; i++)
                 if (list[i].Kind == K.FunctionDeclaration)
-                    await Visit(list[i]).ConfigureAwait(false);
+                {
+                    var pending = Visit(list[i]);
+                    if (!pending.IsCompletedSuccessfully) return ContinueEach(list, i, true, pending);
+                    pending.GetAwaiter().GetResult();
+                }
         for (int i = 0; i < list.Count; i++)
             if (!functionsFirst || list[i].Kind != K.FunctionDeclaration)
-                await Visit(list[i]).ConfigureAwait(false);
+            {
+                var pending = Visit(list[i]);
+                if (!pending.IsCompletedSuccessfully) return ContinueEach(list, i, functionsFirst, pending);
+                pending.GetAwaiter().GetResult();
+            }
+        return default;
     }
 
-    private async ValueTask EachChild(SyntaxNode node)
+    private async ValueTask ContinueEach(NodeList list, int index, bool functionsFirst, ValueTask pending)
+    {
+        await pending.ConfigureAwait(false);
+        if (functionsFirst && list[index].Kind == K.FunctionDeclaration)
+        {
+            for (int i = index + 1; i < list.Count; i++)
+                if (list[i].Kind == K.FunctionDeclaration)
+                    await Visit(list[i]).ConfigureAwait(false);
+            for (int i = 0; i < list.Count; i++)
+                if (list[i].Kind != K.FunctionDeclaration)
+                    await Visit(list[i]).ConfigureAwait(false);
+        }
+        else
+            for (int i = index + 1; i < list.Count; i++)
+                if (!functionsFirst || list[i].Kind != K.FunctionDeclaration)
+                    await Visit(list[i]).ConfigureAwait(false);
+    }
+
+    private ValueTask EachChild(SyntaxNode node)
     {
         for (int i = 0, count = node.ChildCount; i < count; i++)
+        {
+            var pending = Visit(node.GetChild(i));
+            if (!pending.IsCompletedSuccessfully) return ContinueEachChild(node, i, count, pending);
+            pending.GetAwaiter().GetResult();
+        }
+        return default;
+    }
+
+    private async ValueTask ContinueEachChild(SyntaxNode node, int index, int count, ValueTask pending)
+    {
+        await pending.ConfigureAwait(false);
+        for (int i = index + 1; i < count; i++)
             await Visit(node.GetChild(i)).ConfigureAwait(false);
     }
 

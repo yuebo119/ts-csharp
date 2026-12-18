@@ -57,9 +57,14 @@ internal sealed class TypeProperties(TypeContext context, CheckerLinks links, Ch
             return cached;
         var names = new HashSet<Utf8String>();
         var result = new List<Symbol>();
-        foreach (var part in type.Types)
+        var parts = type.TypesSpan;
+        for (int i = 0; i < parts.Length; i++)
         {
-            foreach (var property in await GetAsync(part, cancellation).ConfigureAwait(false))
+            var part = parts[i];
+            var partProperties = await GetAsync(part, cancellation).ConfigureAwait(false);
+            for (int p = 0; p < partProperties.Count; p++)
+            {
+                var property = partProperties[p];
                 if (names.Add(property.Name)
                     && await CompositePropertyAsync(
                         type,
@@ -67,6 +72,7 @@ internal sealed class TypeProperties(TypeContext context, CheckerLinks links, Ch
                         type is IntersectionType,
                         cancellation).ConfigureAwait(false) is { } combined)
                     result.Add(combined);
+            }
             if (type is UnionType && (await host.IndexesAsync(part, cancellation).ConfigureAwait(false)).Count == 0)
                 break;
         }
@@ -84,7 +90,8 @@ internal sealed class TypeProperties(TypeContext context, CheckerLinks links, Ch
         // Aliases fall through because their value flags need the resolver, and the module check reads
         // its link without creating one.
         if (type is ObjectType obj && (obj.ObjectFlags & ObjectFlags.MembersResolved) != 0
-            && (type.Flags & TypeFlags.Instantiable) == 0 && type is not (TypeReference or MappedType or UnionOrIntersectionType)
+            && (type.Flags & TypeFlags.Instantiable) == 0 && type is not (MappedType or UnionOrIntersectionType)
+            && (type is not TypeReference || type is InterfaceType)
             && obj.Members is { } members && members.GetValueOrDefault(name) is { } symbol
             && (symbol.Flags & S.Value) != 0
             && (includeTypeOnly || !(type.Symbol is { } owner && (owner.Flags & S.ValueModule) != 0
@@ -201,9 +208,10 @@ internal sealed class TypeProperties(TypeContext context, CheckerLinks links, Ch
         C checks = isUnion ? 0 : C.Readonly;
         S optional = isUnion ? 0 : S.Optional;
         C synthetic = C.SyntheticMethod;
-        foreach (var current in containingType.Types)
+        var containingParts = containingType.TypesSpan;
+        for (int c = 0; c < containingParts.Length; c++)
         {
-            var type = await host.ApparentAsync(current, cancellation).ConfigureAwait(false);
+            var type = await host.ApparentAsync(containingParts[c], cancellation).ConfigureAwait(false);
             if (type == context.ErrorType || (type.Flags & F.Any) != 0 && type.Alias is not null || (type.Flags & F.Never) != 0)
                 continue;
             var property = await PropertyAsync(type, name, skipAugment, cancellation: cancellation).ConfigureAwait(false);
@@ -307,8 +315,9 @@ internal sealed class TypeProperties(TypeContext context, CheckerLinks links, Ch
         List<Type>? writes = null;
         SyntaxNode? firstDeclaration = null;
         bool nonUniform = false;
-        foreach (var property in properties)
+        for (int p = 0; p < properties.Count; p++)
         {
+            var property = properties[p];
             if (firstDeclaration is null)
                 firstDeclaration = property.ValueDeclaration;
             else if (property.ValueDeclaration is not null && property.ValueDeclaration != firstDeclaration)
@@ -408,9 +417,9 @@ internal sealed class TypeProperties(TypeContext context, CheckerLinks links, Ch
     private static bool CommonDeclaration(IReadOnlyList<Symbol> symbols)
     {
         var common = new HashSet<SyntaxNode>(symbols[0].Declarations);
-        foreach (var symbol in symbols.Skip(1))
+        for (int i = 1; i < symbols.Count; i++)
         {
-            common.IntersectWith(symbol.Declarations);
+            common.IntersectWith(symbols[i].Declarations);
             if (common.Count == 0)
                 return false;
         }

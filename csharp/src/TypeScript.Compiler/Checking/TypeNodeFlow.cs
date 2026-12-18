@@ -9,7 +9,23 @@ namespace TypeScript.Compiler.Checking;
 // Resolve the surrounding true branches and homomorphic key constraints lazily.
 internal sealed class TypeNodeFlow(TypeContext context, TypeAlgebra algebra, MappedTypes mapped, IMappedTypeHost host)
 {
-    internal async ValueTask<Type> ApplyAsync(Type type, SyntaxNode? node, CancellationToken cancellation = default)
+    internal ValueTask<Type> ApplyAsync(Type type, SyntaxNode? node, CancellationToken cancellation = default)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        context.RequireOwned(type);
+        var current = node;
+        while (current is not null && !Statement(current) && current.Kind != K.JSDoc)
+        {
+            var parent = current.Parent;
+            if (parent is ConditionalTypeNode conditional && current == conditional.TrueType
+                || type is TypeParameter && parent is MappedTypeNode { NameType: null } mappedNode && current == mappedNode.Type)
+                return ApplySlowAsync(type, node, cancellation);
+            current = parent;
+        }
+        return ValueTask.FromResult(type);
+    }
+
+    private async ValueTask<Type> ApplySlowAsync(Type type, SyntaxNode? node, CancellationToken cancellation)
     {
         await Task.CompletedTask.ConfigureAwait(RuntimeHelpers.TryEnsureSufficientExecutionStack()
             ? ConfigureAwaitOptions.None : ConfigureAwaitOptions.ForceYielding);

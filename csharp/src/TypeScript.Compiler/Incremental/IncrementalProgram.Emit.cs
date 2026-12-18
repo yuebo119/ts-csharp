@@ -97,85 +97,115 @@ public sealed partial class IncrementalProgram
                     pool = checkerPool ??= await Program.CreateCheckerPoolAsync(false, cancellation).ConfigureAwait(false);
                     workers = Math.Max(1, Math.Min(requested > 1 ? requested : pool.Count, work.Count));
                 }
-                if (workers > 1 && Environment.GetEnvironmentVariable("TSHARP_EMIT_ORDER") != "queue")
+                EmitPrintScheduler? scheduler = null;
+                DeferredEmitResult[]? deferredSlots = null;
+                // With few checkers the owner loop serializes print/write behind the checker; the
+                // print pool recovers that parallelism (ck1 −18%, ck2 −6% paired). With many owners
+                // the emit phase is already parallel across them and extra jobs only add overhead
+                // (tiny-files +5% at 8 workers, CI excluded 1.0), so the default cut-off is two.
+                int pipelineMaxWorkers = int.TryParse(Environment.GetEnvironmentVariable("TSHARP_EMIT_PIPELINE_MAX_WORKERS"), out var parsedMaxWorkers) && parsedMaxWorkers >= 0
+                    ? parsedMaxWorkers : 2;
+                if (work.Count > 1 && workers <= pipelineMaxWorkers && Options.SingleThreaded != true
+                    && Environment.GetEnvironmentVariable("TSHARP_EMIT_PIPELINE") != "0")
                 {
-                    // One task per owner checker. A file can only be emitted by the checker that owns
-                    // it, so on a shared queue a worker that takes a file whose owner is busy can do
-                    // nothing until that owner releases: measured on the real-world fixture, 113
-                    // files spent 364-395 ms of worker time blocked against 876-926 ms of work, and
-                    // the phase ended ~30 ms after the last owner task could have. Giving every owner
-                    // its own task removes the blocking entirely (blocked time 0.0 ms) and ends the
-                    // phase at the heaviest owner's load instead. Each owner walks its own files in
-                    // the order its checker already visited them while checking, which is the order
-                    // its caches are warm in; sorting them by cost instead measured 15% more emit
-                    // work. Results are stored by their original index, so publication order does not
-                    // change. TSHARP_EMIT_ORDER=queue selects the shared queue again for an A/B run.
-                    var byOwner = new List<int>[pool!.Count];
-                    for (int owner = 0; owner < byOwner.Length; owner++) byOwner[owner] = [];
-                    for (int index = 0; index < work.Count; index++)
-                        byOwner[pool.OwnerOf(work[index].File.Syntax)].Add(index);
-                    async Task EmitOwnerAsync(int owner)
+                    int pipelineConfigured = int.TryParse(Environment.GetEnvironmentVariable("TSHARP_EMIT_PIPELINE_WORKERS"), out var parsedWorkers) && parsedWorkers > 0
+                        ? parsedWorkers : Math.Clamp(Environment.ProcessorCount / 4, 2, 8);
+                    scheduler = new EmitPrintScheduler(pipelineConfigured);
+                    deferredSlots = new DeferredEmitResult[work.Count];
+                }
+                bool pipelineTransform = workers <= 1;
+                async ValueTask EmitOneAsync(int index, Checker targetChecker, CancellationToken token)
+                {
+                    var (file, _, pending) = work[index];
+                    bool javascript = (pending & FileEmitKind.AllJavaScript) != 0;
+                    bool declarations = (pending & FileEmitKind.AllDeclarations) != 0;
+                    EmitOptions fileOptions = new()
                     {
-                        var indices = byOwner[owner];
-                        if (indices.Count == 0) return;
-                        using var lease = await pool.AcquireAsync(work[indices[0]].File.Syntax, cancellation).ConfigureAwait(false);
-                        foreach (int index in indices)
+                        SourceFiles = [file.Syntax], WriteFile = Write,
+                        Only = javascript && declarations ? EmitOnly.All : javascript ? EmitOnly.JavaScript : EmitOnly.Declarations,
+                        CachedDeclaration = CachedDeclarationFor(file.Syntax.FileName, declarations),
+                        PipelineDeclarationTransform = pipelineTransform
+                    };
+                    if (scheduler is null)
+                    {
+                        results[index] = await Program.EmitWithCheckerAsync(fileOptions, targetChecker, token).ConfigureAwait(false);
+                        return;
+                    }
+                    var slot = new DeferredEmitResult();
+                    deferredSlots![index] = slot;
+                    await Program.EmitWithCheckerDeferredAsync(fileOptions with { PrintScheduler = scheduler }, targetChecker, slot, token).ConfigureAwait(false);
+                }
+                try
+                {
+                    if (workers > 1 && Environment.GetEnvironmentVariable("TSHARP_EMIT_ORDER") != "queue")
+                    {
+                        // One task per owner checker. A file can only be emitted by the checker that owns
+                        // it, so on a shared queue a worker that takes a file whose owner is busy can do
+                        // nothing until that owner releases: measured on the real-world fixture, 113
+                        // files spent 364-395 ms of worker time blocked against 876-926 ms of work, and
+                        // the phase ended ~30 ms after the last owner task could have. Giving every owner
+                        // its own task removes the blocking entirely (blocked time 0.0 ms) and ends the
+                        // phase at the heaviest owner's load instead. Each owner walks its own files in
+                        // the order its checker already visited them while checking, which is the order
+                        // its caches are warm in; sorting them by cost instead measured 15% more emit
+                        // work. Results are stored by their original index, so publication order does not
+                        // change. TSHARP_EMIT_ORDER=queue selects the shared queue again for an A/B run.
+                        var byOwner = new List<int>[pool!.Count];
+                        for (int owner = 0; owner < byOwner.Length; owner++) byOwner[owner] = [];
+                        for (int index = 0; index < work.Count; index++)
+                            byOwner[pool.OwnerOf(work[index].File.Syntax)].Add(index);
+                        async Task EmitOwnerAsync(int owner)
                         {
-                            var (file, _, pending) = work[index];
-                            bool javascript = (pending & FileEmitKind.AllJavaScript) != 0;
-                            bool declarations = (pending & FileEmitKind.AllDeclarations) != 0;
-                            results[index] = await Program.EmitWithCheckerAsync(new()
+                            var indices = byOwner[owner];
+                            if (indices.Count == 0) return;
+                            using var lease = await pool.AcquireAsync(work[indices[0]].File.Syntax, cancellation).ConfigureAwait(false);
+                            foreach (int index in indices)
+                                await EmitOneAsync(index, lease.Checker, cancellation).ConfigureAwait(false);
+                        }
+                        await Task.WhenAll(Enumerable.Range(0, byOwner.Length)
+                            .Select(owner => Task.Run(() => EmitOwnerAsync(owner), cancellation))).ConfigureAwait(false);
+                    }
+                    else if (workers > 1)
+                    {
+                        await Parallel.ForAsync(0, work.Count, new ParallelOptions { MaxDegreeOfParallelism = workers, CancellationToken = cancellation }, async (index, token) =>
+                        {
+                            var file = work[index].File;
+                            using var lease = await pool!.AcquireAsync(file.Syntax, token).ConfigureAwait(false);
+                            await EmitOneAsync(index, lease.Checker, token).ConfigureAwait(false);
+                        }).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        Checker? emitChecker = null;
+                        for (int index = 0; index < work.Count; index++)
+                        {
+                            var file = work[index].File;
+                            if (checkerPool is { } cached)
                             {
-                                SourceFiles = [file.Syntax], WriteFile = Write,
-                                Only = javascript && declarations ? EmitOnly.All : javascript ? EmitOnly.JavaScript : EmitOnly.Declarations,
-                                CachedDeclaration = CachedDeclarationFor(file.Syntax.FileName, declarations)
-                            }, lease.Checker, cancellation).ConfigureAwait(false);
+                                // Borrow the checker that checked this file; see the concurrent branch.
+                                using var lease = await cached.AcquireAsync(file.Syntax, cancellation).ConfigureAwait(false);
+                                await EmitOneAsync(index, lease.Checker, cancellation).ConfigureAwait(false);
+                            }
+                            else
+                            {
+                                emitChecker ??= await Program.CreateCheckerAsync(cancellation).ConfigureAwait(false);
+                                await EmitOneAsync(index, emitChecker, cancellation).ConfigureAwait(false);
+                            }
                         }
                     }
-                    await Task.WhenAll(Enumerable.Range(0, byOwner.Length)
-                        .Select(owner => Task.Run(() => EmitOwnerAsync(owner), cancellation))).ConfigureAwait(false);
-                }
-                else if (workers > 1)
-                {
-                    await Parallel.ForAsync(0, work.Count, new ParallelOptions { MaxDegreeOfParallelism = workers, CancellationToken = cancellation }, async (index, token) =>
+                    if (scheduler is not null)
                     {
-                        var (file, _, pending) = work[index];
-                        bool javascript = (pending & FileEmitKind.AllJavaScript) != 0;
-                        bool declarations = (pending & FileEmitKind.AllDeclarations) != 0;
-                        using var lease = await pool!.AcquireAsync(file.Syntax, token).ConfigureAwait(false);
-                        results[index] = await Program.EmitWithCheckerAsync(new()
-                        {
-                            SourceFiles = [file.Syntax], WriteFile = Write,
-                            Only = javascript && declarations ? EmitOnly.All : javascript ? EmitOnly.JavaScript : EmitOnly.Declarations,
-                            CachedDeclaration = CachedDeclarationFor(file.Syntax.FileName, declarations)
-                        }, lease.Checker, token).ConfigureAwait(false);
-                    }).ConfigureAwait(false);
+                        await scheduler.FlushAsync().ConfigureAwait(false);
+                        for (int index = 0; index < work.Count; index++)
+                            results[index] = await deferredSlots![index].CompleteAsync().ConfigureAwait(false);
+                    }
                 }
-                else
+                finally
                 {
-                    Checker? emitChecker = null;
-                    for (int index = 0; index < work.Count; index++)
+                    if (scheduler is not null)
                     {
-                        var (file, _, pending) = work[index];
-                        bool javascript = (pending & FileEmitKind.AllJavaScript) != 0;
-                        bool declarations = (pending & FileEmitKind.AllDeclarations) != 0;
-                        EmitOptions fileOptions = new()
-                        {
-                            SourceFiles = [file.Syntax], WriteFile = Write, PipelineDeclarationTransform = true,
-                            Only = javascript && declarations ? EmitOnly.All : javascript ? EmitOnly.JavaScript : EmitOnly.Declarations,
-                            CachedDeclaration = CachedDeclarationFor(file.Syntax.FileName, declarations)
-                        };
-                        if (checkerPool is { } cached)
-                        {
-                            // Borrow the checker that checked this file; see the concurrent branch.
-                            using var lease = await cached.AcquireAsync(file.Syntax, cancellation).ConfigureAwait(false);
-                            results[index] = await Program.EmitWithCheckerAsync(fileOptions, lease.Checker, cancellation).ConfigureAwait(false);
-                        }
-                        else
-                        {
-                            emitChecker ??= await Program.CreateCheckerAsync(cancellation).ConfigureAwait(false);
-                            results[index] = await Program.EmitWithCheckerAsync(fileOptions, emitChecker, cancellation).ConfigureAwait(false);
-                        }
+                        await scheduler.DrainAsync().ConfigureAwait(false);
+                        scheduler.Dispose();
                     }
                 }
                 for (int index = 0; index < work.Count; index++)

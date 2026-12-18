@@ -173,12 +173,24 @@ internal sealed partial class Checker : IExpressionTypeHost, IExpressionCheckHos
                     true,
                     cancellation: cancellation) == program.Symbols.UndefinedSymbol;
 
-    public async ValueTask<Type> FinishExpressionAsync(SyntaxNode node, Type type, CheckMode mode, CancellationToken cancellation)
+    public ValueTask<Type> FinishExpressionAsync(SyntaxNode node, Type type, CheckMode mode, CancellationToken cancellation)
     {
         BeforeExpressionFinish?.Invoke();
-        type = await GenericExpressions.FinishAsync(node, type, mode, cancellation);
-        ValueExpressions.ConstEnum(node, type, cancellation);
-        return type;
+        var pending = GenericExpressions.FinishAsync(node, type, mode, cancellation);
+        if (pending.IsCompletedSuccessfully)
+        {
+            var result = pending.Result;
+            ValueExpressions.ConstEnum(node, result, cancellation);
+            return ValueTask.FromResult(result);
+        }
+        return FinishExpressionSlowAsync(pending, node, cancellation);
+    }
+
+    private async ValueTask<Type> FinishExpressionSlowAsync(ValueTask<Type> pending, SyntaxNode node, CancellationToken cancellation)
+    {
+        var result = await pending.ConfigureAwait(false);
+        ValueExpressions.ConstEnum(node, result, cancellation);
+        return result;
     }
 
     public async ValueTask<Type> OtherExpressionAsync(SyntaxNode node, CheckMode mode, CancellationToken cancellation)
@@ -317,11 +329,6 @@ internal sealed partial class Checker : IExpressionTypeHost, IExpressionCheckHos
             DiagnosticCode.TheOperandOfAnIncrementOrDecrementOperatorMayNotBeAnOptionalPropertyAccess);
     }
 
-    // One scanner serves every numeric-literal grammar check: the check re-scans the literal's own
-    // token, and a fresh Scanner per literal would allocate the scanner and its two lists each time.
-    // LiteralGrammar never recurses, so a single cached instance is safe.
-    private Scanner? literalScanner;
-
     public void LiteralGrammar(SyntaxNode node)
     {
         var file = SemanticSyntax.Source(node);
@@ -329,11 +336,13 @@ internal sealed partial class Checker : IExpressionTypeHost, IExpressionCheckHos
             return;
         if (node is NumericLiteralNode number)
         {
-            var scanner = literalScanner ??= new Scanner(file.Source);
-            scanner.Reset(file.Source);
-            scanner.ResetPosition(node.Pos);
-            scanner.Scan();
-            if (!scanner.TokenText.Contains((byte)'.') && (number.TokenFlags & TokenFlags.Scientific) == 0
+            // The raw literal token is already delimited by the node span; slicing the source avoids
+            // re-scanning the token through Scanner (which also allocated a normalized number text).
+            var source = file.Source.Bytes.Span;
+            bool hasDot = number.End > number.Pos && number.End <= source.Length
+                ? source[number.Pos..number.End].Contains((byte)'.')
+                : false;
+            if (!hasDot && (number.TokenFlags & TokenFlags.Scientific) == 0
                 && JsNumber.FromString(number.Text) > JsNumber.MaxSafeInteger)
                 ExpressionSuggestion(node,
                     DiagnosticCode.NumericLiteralsWithAbsoluteValuesEqualTo253OrGreaterAreTooLargeToBeRepresentedAccuratelyAsIntegers);

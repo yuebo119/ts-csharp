@@ -13,14 +13,23 @@ internal sealed partial class Checker
     // CheckSourceElementAsync. A checker is leased to one file at a time, so a plain list is safe.
     private readonly List<long> checkAllocationStack = [];
 
-    private async ValueTask<bool> CheckUnreachableAsync(SyntaxNode node, CancellationToken cancellation)
+    private ValueTask<bool> CheckUnreachableAsync(SyntaxNode node, CancellationToken cancellation)
     {
         if (!Executable(node))
-            return false;
+            return ValueTask.FromResult(false);
         if (reportedUnreachable.Contains(node))
-            return true;
-        if (!await UnreachableAsync(node, cancellation).ConfigureAwait(false))
-            return false;
+            return ValueTask.FromResult(true);
+        var pending = UnreachableAsync(node, cancellation);
+        if (pending.IsCompletedSuccessfully)
+            return pending.Result ? FinishUnreachableAsync(node, cancellation) : ValueTask.FromResult(false);
+        return AwaitUnreachableAsync(node, pending, cancellation);
+    }
+
+    private async ValueTask<bool> AwaitUnreachableAsync(SyntaxNode node, ValueTask<bool> pending, CancellationToken cancellation)
+        => await pending.ConfigureAwait(false) && await FinishUnreachableAsync(node, cancellation).ConfigureAwait(false);
+
+    private async ValueTask<bool> FinishUnreachableAsync(SyntaxNode node, CancellationToken cancellation)
+    {
         reportedUnreachable.Add(node);
         var endNode = node;
         var statements = Statements(node.Parent);
@@ -45,30 +54,47 @@ internal sealed partial class Checker
         return true;
     }
 
-    private async ValueTask<bool> UnreachableAsync(SyntaxNode node, CancellationToken cancellation)
+    private ValueTask<bool> UnreachableAsync(SyntaxNode node, CancellationToken cancellation)
     {
         var data = program.Symbols.Binding(node)?.Get(node);
         if (((node.Flags | (data?.Flags ?? 0)) & NodeFlags.Unreachable) != 0)
         {
             if (node is EnumDeclarationNode && SemanticSyntax.HasModifier(node, SyntaxKind.ConstKeyword))
-                return program.Symbols.Program.Configuration.Options.PreserveConstEnums == true || IsolatedModules;
+                return ValueTask.FromResult(program.Symbols.Program.Configuration.Options.PreserveConstEnums == true || IsolatedModules);
             if (node is ModuleDeclarationNode module)
             {
                 int state = Binder.ModuleState(module);
-                return state == 2
+                return ValueTask.FromResult(state == 2
                     || state == 1
-                        && (program.Symbols.Program.Configuration.Options.PreserveConstEnums == true || IsolatedModules);
+                        && (program.Symbols.Program.Configuration.Options.PreserveConstEnums == true || IsolatedModules));
             }
-            return true;
+            return ValueTask.FromResult(true);
         }
-        return data?.Flow is { } flow && !await FlowTypes.Reachability.ReachableAsync(flow, cancellation).ConfigureAwait(false);
+        if (data?.Flow is not { } flow)
+            return ValueTask.FromResult(false);
+        var pending = FlowTypes.Reachability.ReachableAsync(flow, cancellation);
+        if (pending.IsCompletedSuccessfully)
+            return ValueTask.FromResult(!pending.Result);
+        return WaitUnreachableAsync(pending);
     }
 
-    private static bool Executable(SyntaxNode node) => node is VariableStatementNode { DeclarationList: { } list }
-        ? (list.Flags & NodeFlags.BlockScoped) != 0
-            || list.Declarations!.OfType<VariableDeclarationNode>().Any(d => d.Initializer is not null)
-        : node.Kind is >= SyntaxKind.FirstStatement and <= SyntaxKind.LastStatement
+    private static async ValueTask<bool> WaitUnreachableAsync(ValueTask<bool> pending)
+        => !await pending.ConfigureAwait(false);
+
+    private static bool Executable(SyntaxNode node)
+    {
+        if (node is VariableStatementNode { DeclarationList: { } list })
+        {
+            if ((list.Flags & NodeFlags.BlockScoped) != 0) return true;
+            var declarations = list.Declarations;
+            if (declarations is not null)
+                for (int i = 0; i < declarations.Count; i++)
+                    if (declarations[i] is VariableDeclarationNode { Initializer: not null }) return true;
+            return false;
+        }
+        return node.Kind is >= SyntaxKind.FirstStatement and <= SyntaxKind.LastStatement
             or SyntaxKind.ClassDeclaration or SyntaxKind.EnumDeclaration or SyntaxKind.ModuleDeclaration;
+    }
 
     private static NodeList? Statements(SyntaxNode? node) => node switch
     {

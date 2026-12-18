@@ -38,21 +38,29 @@ public sealed partial class Scanner(SourceText source, bool skipTrivia = true, b
     public ReadOnlySpan<byte> TokenText => input.AsSpan().Slice(TokenStart, pos - TokenStart);
     public bool HasPrecedingLineBreak => (Flags & TokenFlags.PrecedingLineBreak) != 0;
 
-    private int Char(int offset = 0) => pos + offset < end ? input.AsSpan()[pos + offset] : -1;
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    private int Char(int offset = 0)
+    {
+        int index = pos + offset;
+        return index < end ? input[index] : -1;
+    }
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     private int CodePoint(out int width)
     {
-        if (pos >= end)
+        int index = pos;
+        if (index >= end)
         {
             width = 0;
             return -1;
         }
-        if (input[pos] < 128)
+        int lead = input[index];
+        if (lead < 128)
         {
             width = 1;
-            return input[pos];
+            return lead;
         }
-        if (Rune.DecodeFromUtf8(input.AsSpan(pos, end - pos), out var rune, out width) == OperationStatus.Done)
+        if (Rune.DecodeFromUtf8(input.AsSpan(index, end - index), out var rune, out width) == OperationStatus.Done)
             return rune.Value;
         width = 1;
         return 0xFFFD;

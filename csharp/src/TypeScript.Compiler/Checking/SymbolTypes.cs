@@ -33,53 +33,90 @@ internal sealed class SymbolTypes(TypeContext context, CheckerLinks links, Check
     DeclaredTypes declared, AliasResolver aliases, AliasTargets targets, TypeAlgebra algebra,
     TypeInstantiation instantiation, MappedMembers mapped, TypeResolutionStack resolutions, ISymbolTypeHost host)
 {
-    internal async ValueTask<Type> GetAsync(Symbol symbol, CancellationToken cancellation = default)
+    internal ValueTask<Type> GetAsync(Symbol symbol, CancellationToken cancellation = default)
     {
-        await Task.CompletedTask.ConfigureAwait(Diagnostics.CompilationCapture.StackGuard());
+        if (Diagnostics.CompilationCapture.StackGuard() != ConfigureAwaitOptions.None)
+            return GetYieldedAsync(symbol, cancellation);
         cancellation.ThrowIfCancellationRequested();
         Diagnostics.CompilationCapture.ProbeMark symbolMark = Diagnostics.CompilationCapture.Mark();
         try
         {
-            return await GetCoreAsync(symbol, cancellation).ConfigureAwait(false);
+            var pending = GetCoreAsync(symbol, cancellation);
+            if (pending.IsCompletedSuccessfully)
+            {
+                var result = pending.Result;
+                Diagnostics.CompilationCapture.Report(Diagnostics.AllocationProbes.SymbolTypesGet, symbolMark);
+                return ValueTask.FromResult(result);
+            }
+            return AwaitGetAsync(pending, symbolMark);
         }
-        finally
+        catch
         {
             Diagnostics.CompilationCapture.Report(Diagnostics.AllocationProbes.SymbolTypesGet, symbolMark);
+            throw;
         }
     }
 
-    private async ValueTask<Type> GetCoreAsync(Symbol symbol, CancellationToken cancellation)
+    private async ValueTask<Type> GetYieldedAsync(Symbol symbol, CancellationToken cancellation)
+    {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return await GetAsync(symbol, cancellation).ConfigureAwait(false);
+    }
+
+    private static async ValueTask<Type> AwaitGetAsync(ValueTask<Type> pending, Diagnostics.CompilationCapture.ProbeMark mark)
+    {
+        try
+        {
+            return await pending.ConfigureAwait(false);
+        }
+        finally
+        {
+            Diagnostics.CompilationCapture.Report(Diagnostics.AllocationProbes.SymbolTypesGet, mark);
+        }
+    }
+
+    private ValueTask<Type> GetCoreAsync(Symbol symbol, CancellationToken cancellation)
     {
         if ((symbol.CheckFlags & CheckFlags.DeferredType) != 0)
-            return await DeferredAsync(symbol, false, cancellation).ConfigureAwait(false);
+            return DeferredAsync(symbol, false, cancellation);
         if ((symbol.CheckFlags & CheckFlags.Instantiated) != 0)
-            return await InstantiatedAsync(symbol, false, cancellation).ConfigureAwait(false);
+            return InstantiatedAsync(symbol, false, cancellation);
         if ((symbol.CheckFlags & CheckFlags.Mapped) != 0)
-            return await mapped.SymbolTypeAsync(symbol, cancellation).ConfigureAwait(false);
+            return mapped.SymbolTypeAsync(symbol, cancellation);
         if ((symbol.CheckFlags & CheckFlags.ReverseMapped) != 0)
-            return await host.ReverseMappedAsync(symbol, cancellation).ConfigureAwait(false);
+            return host.ReverseMappedAsync(symbol, cancellation);
         if ((symbol.Flags & S.Accessor) != 0)
-            return await AccessorAsync(symbol, false, cancellation).ConfigureAwait(false);
+            return AccessorAsync(symbol, false, cancellation);
         if ((symbol.Flags & (S.Variable | S.Property)) != 0)
-            return await VariableAsync(symbol, cancellation).ConfigureAwait(false);
+            return VariableAsync(symbol, cancellation);
         var data = ValueLinks(symbol);
         if ((symbol.Flags & (S.Function | S.Method | S.Class | S.Enum | S.ValueModule)) != 0)
         {
             if (data.ResolvedType is { } cached)
-                return cached;
-            var result = await FunctionClassModuleAsync(symbol, cancellation).ConfigureAwait(false);
-            cancellation.ThrowIfCancellationRequested();
-            return data.ResolvedType = result;
+                return ValueTask.FromResult(cached);
+            return ResolveFunctionClassModuleAsync(symbol, data, cancellation);
         }
         if ((symbol.Flags & S.EnumMember) != 0)
         {
             if (data.ResolvedType is { } cached)
-                return cached;
-            var result = await declared.GetAsync(symbol, cancellation).ConfigureAwait(false);
-            cancellation.ThrowIfCancellationRequested();
-            return data.ResolvedType = result;
+                return ValueTask.FromResult(cached);
+            return ResolveEnumMemberAsync(symbol, data, cancellation);
         }
-        return (symbol.Flags & S.Alias) != 0 ? await AliasAsync(symbol, cancellation).ConfigureAwait(false) : context.ErrorType;
+        return (symbol.Flags & S.Alias) != 0 ? AliasAsync(symbol, cancellation) : ValueTask.FromResult<Type>(context.ErrorType);
+    }
+
+    private async ValueTask<Type> ResolveFunctionClassModuleAsync(Symbol symbol, ValueSymbolLinks data, CancellationToken cancellation)
+    {
+        var result = await FunctionClassModuleAsync(symbol, cancellation).ConfigureAwait(false);
+        cancellation.ThrowIfCancellationRequested();
+        return data.ResolvedType = result;
+    }
+
+    private async ValueTask<Type> ResolveEnumMemberAsync(Symbol symbol, ValueSymbolLinks data, CancellationToken cancellation)
+    {
+        var result = await declared.GetAsync(symbol, cancellation).ConfigureAwait(false);
+        cancellation.ThrowIfCancellationRequested();
+        return data.ResolvedType = result;
     }
 
     // Probe frame for the symbol's value-link record: first access allocates it, and this frame
@@ -155,11 +192,16 @@ internal sealed class SymbolTypes(TypeContext context, CheckerLinks links, Check
         return result;
     }
 
-    private async ValueTask<Type> VariableAsync(Symbol symbol, CancellationToken cancellation)
+    private ValueTask<Type> VariableAsync(Symbol symbol, CancellationToken cancellation)
     {
         var data = links.Values.Get(symbol);
         if (data.ResolvedType is { } cached)
-            return cached;
+            return ValueTask.FromResult(cached);
+        return VariableSlowAsync(symbol, data, cancellation);
+    }
+
+    private async ValueTask<Type> VariableSlowAsync(Symbol symbol, ValueSymbolLinks data, CancellationToken cancellation)
+    {
         Type result;
         if ((symbol.Flags & S.Prototype) != 0)
         {

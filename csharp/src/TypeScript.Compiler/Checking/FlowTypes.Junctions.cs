@@ -76,9 +76,10 @@ internal sealed partial class FlowTypes
         var key = (flow, state.Key.Value);
         if (loops.TryGetValue(key, out var cached))
             return new(cached);
-        foreach (var loop in loopStack)
-            if (loop.Key == key && loop.Types.Count != 0)
-                return Result(await UnionAsync(state, loop.Types, false, cancellation).ConfigureAwait(false), true);
+        if (loopStack is { } activeLoops)
+            foreach (var loop in activeLoops)
+                if (loop.Key == key && loop.Types.Count != 0)
+                    return Result(await UnionAsync(state, loop.Types, false, cancellation).ConfigureAwait(false), true);
         List<Type> types = [];
         bool subtypeReduction = false;
         FlowType? first = null;
@@ -92,7 +93,7 @@ internal sealed partial class FlowTypes
             }
             else
             {
-                var activeStack = loopStack;
+                var activeStack = loopStack ??= [];
                 activeStack.Add((key, types));
                 var savedCache = ExpressionCache;
                 ExpressionCache = null;

@@ -25,7 +25,15 @@ public sealed partial class Parser
         }
     }
 
-    private async ValueTask<T> WithJSDocCore<T>(T node, TokenFlags trivia)
+    private ValueTask<T> WithJSDocCore<T>(T node, TokenFlags trivia)
+        where T : SyntaxNode
+    {
+        if ((trivia & (TokenFlags.PrecedingJSDocComment | TokenFlags.PrecedingJSDocWithDeprecated)) == 0)
+            return ValueTask.FromResult(node);
+        return WithJSDocSlowAsync(node, trivia);
+    }
+
+    private async ValueTask<T> WithJSDocSlowAsync<T>(T node, TokenFlags trivia)
         where T : SyntaxNode
     {
         await ParseStack;

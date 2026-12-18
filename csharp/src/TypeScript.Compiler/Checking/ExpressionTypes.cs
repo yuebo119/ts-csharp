@@ -47,17 +47,48 @@ internal sealed class ExpressionTypes(TypeContext context, TypeAlgebra algebra, 
     internal SyntaxNode? CurrentNode { get; private set; }
     private Type? typeofType;
 
-    internal async ValueTask<Type> CheckAsync(SyntaxNode node, CheckMode mode = 0, CancellationToken cancellation = default)
+    internal ValueTask<Type> CheckAsync(SyntaxNode node, CheckMode mode = 0, CancellationToken cancellation = default, bool regularLiteral = false)
     {
-        await Task.CompletedTask.ConfigureAwait(RuntimeHelpers.TryEnsureSufficientExecutionStack()
-            ? ConfigureAwaitOptions.None : ConfigureAwaitOptions.ForceYielding);
         cancellation.ThrowIfCancellationRequested();
+        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
+            return CheckYieldedAsync(node, mode, cancellation, regularLiteral);
         var previous = CurrentNode;
         CurrentNode = node;
         instantiation.ResetExpressionCount();
         try
         {
-            var type = await WorkerAsync(node, mode, cancellation).ConfigureAwait(false);
+            var pending = WorkerAsync(node, mode, cancellation, regularLiteral);
+            if (pending.IsCompletedSuccessfully)
+            {
+                var pendingFinish = host.FinishExpressionAsync(node, pending.Result, mode, cancellation);
+                if (pendingFinish.IsCompletedSuccessfully)
+                {
+                    var result = pendingFinish.Result;
+                    CurrentNode = previous;
+                    return ValueTask.FromResult(result);
+                }
+                return CheckAwaitFinishAsync(pendingFinish, previous);
+            }
+            return CheckAwaitWorkerAsync(node, pending, mode, previous, cancellation);
+        }
+        catch
+        {
+            CurrentNode = previous;
+            throw;
+        }
+    }
+
+    private async ValueTask<Type> CheckYieldedAsync(SyntaxNode node, CheckMode mode, CancellationToken cancellation, bool regularLiteral = false)
+    {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return await CheckAsync(node, mode, cancellation, regularLiteral).ConfigureAwait(false);
+    }
+
+    private async ValueTask<Type> CheckAwaitWorkerAsync(SyntaxNode node, ValueTask<Type> pending, CheckMode mode, SyntaxNode? previous, CancellationToken cancellation)
+    {
+        try
+        {
+            var type = await pending.ConfigureAwait(false);
             return await host.FinishExpressionAsync(node, type, mode, cancellation).ConfigureAwait(false);
         }
         finally
@@ -66,30 +97,60 @@ internal sealed class ExpressionTypes(TypeContext context, TypeAlgebra algebra, 
         }
     }
 
-    private async ValueTask<Type> WorkerAsync(SyntaxNode node, CheckMode mode, CancellationToken cancellation)
+    private async ValueTask<Type> CheckAwaitFinishAsync(ValueTask<Type> pending, SyntaxNode? previous)
+    {
+        try
+        {
+            return await pending.ConfigureAwait(false);
+        }
+        finally
+        {
+            CurrentNode = previous;
+        }
+    }
+
+    private ValueTask<Type> WorkerAsync(SyntaxNode node, CheckMode mode, CancellationToken cancellation, bool regularLiteral = false)
     {
         switch (node)
         {
             case StringLiteralNode literal:
-                return host.SkipDirectInference(node)
+                return ValueTask.FromResult<Type>(host.SkipDirectInference(node)
                     ? context.BlockedStringType
-                    : context.GetFreshLiteralType(context.GetStringLiteralType(literal.Text));
+                    : regularLiteral ? context.GetStringLiteralType(literal.Text)
+                        : context.GetFreshLiteralType(context.GetStringLiteralType(literal.Text)));
             case NoSubstitutionTemplateLiteralNode literal:
-                return host.SkipDirectInference(node)
+                return ValueTask.FromResult<Type>(host.SkipDirectInference(node)
                     ? context.BlockedStringType
-                    : context.GetFreshLiteralType(context.GetStringLiteralType(literal.Text));
+                    : regularLiteral ? context.GetStringLiteralType(literal.Text)
+                        : context.GetFreshLiteralType(context.GetStringLiteralType(literal.Text)));
             case NumericLiteralNode numeric:
                 host.LiteralGrammar(node);
-                return context.GetFreshLiteralType(context.GetNumberLiteralType(JsNumber.FromString(numeric.Text)));
+                return ValueTask.FromResult<Type>(regularLiteral
+                    ? context.GetNumberLiteralType(JsNumber.FromString(numeric.Text))
+                    : context.GetFreshLiteralType(context.GetNumberLiteralType(JsNumber.FromString(numeric.Text))));
             case BigIntLiteralNode bigint:
                 host.LiteralGrammar(node);
-                return context.GetFreshLiteralType(context.GetBigIntLiteralType(BigInt(bigint.Text)));
+                return ValueTask.FromResult<Type>(regularLiteral
+                    ? context.GetBigIntLiteralType(BigInt(bigint.Text))
+                    : context.GetFreshLiteralType(context.GetBigIntLiteralType(BigInt(bigint.Text))));
             case { Kind: SyntaxKind.NullKeyword or SyntaxKind.OmittedExpression }:
-                return node.Kind == SyntaxKind.NullKeyword ? context.NullWideningType : context.UndefinedWideningType;
+                return ValueTask.FromResult<Type>(node.Kind == SyntaxKind.NullKeyword ? context.NullWideningType : context.UndefinedWideningType);
             case { Kind: SyntaxKind.TrueKeyword }:
-                return context.TrueType;
+                return ValueTask.FromResult<Type>(regularLiteral ? context.RegularTrueType : context.TrueType);
             case { Kind: SyntaxKind.FalseKeyword }:
-                return context.FalseType;
+                return ValueTask.FromResult<Type>(regularLiteral ? context.RegularFalseType : context.FalseType);
+            case VoidExpressionNode:
+                host.DeferExpression(node);
+                return ValueTask.FromResult<Type>(context.UndefinedWideningType);
+            default:
+                return WorkerSlowAsync(node, mode, cancellation);
+        }
+    }
+
+    private async ValueTask<Type> WorkerSlowAsync(SyntaxNode node, CheckMode mode, CancellationToken cancellation)
+    {
+        switch (node)
+        {
             case ParenthesizedExpressionNode parentheses:
                 return await CheckAsync(parentheses.Expression!, mode, cancellation).ConfigureAwait(false);
             case TypeOfExpressionNode typeOf:

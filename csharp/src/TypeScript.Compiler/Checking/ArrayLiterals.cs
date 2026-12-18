@@ -45,17 +45,20 @@ internal sealed class ArrayLiterals(TypeContext context, TypeAlgebra algebra, Ex
             parent = parent.Parent;
         bool tupleContext = parent is SpreadElementNode { Parent: CallExpressionNode or NewExpressionNode };
         if (!tupleContext && contextual is not null)
-            foreach (var part in contextual is UnionType union ? union.Types : [contextual])
-                if (await TupleLikeAsync(part, cancellation).ConfigureAwait(false)
-                    || part is MappedType mapping && await mapped.IsGenericAsync(mapping, cancellation).ConfigureAwait(false)
-                        && await mapped.NameAsync(mapping, cancellation).ConfigureAwait(false) is null
-                        && await mapped.HomomorphicVariableAsync(
-                            (MappedType?)mapping.Target ?? mapping,
-                            cancellation).ConfigureAwait(false) is not null)
-                {
-                    tupleContext = true;
-                    break;
-                }
+        {
+            if (contextual is UnionType union)
+            {
+                var parts = union.TypesSpan;
+                for (int i = 0; i < parts.Length; i++)
+                    if (await RequiresTupleContextAsync(parts[i], cancellation).ConfigureAwait(false))
+                    {
+                        tupleContext = true;
+                        break;
+                    }
+            }
+            else if (await RequiresTupleContextAsync(contextual, cancellation).ConfigureAwait(false))
+                tupleContext = true;
+        }
         bool omitted = false;
         for (int i = 0; i < elements.Count; i++)
         {
@@ -105,12 +108,20 @@ internal sealed class ArrayLiterals(TypeContext context, TypeAlgebra algebra, Ex
         {
             bool mutable = false;
             if (constContext && contextual is not null)
-                foreach (var part in contextual is UnionType union ? union.Types : [contextual])
-                    if (await host.MutableArrayLikeAsync(part, cancellation).ConfigureAwait(false))
-                    {
-                        mutable = true;
-                        break;
-                    }
+            {
+                if (contextual is UnionType union)
+                {
+                    var parts = union.TypesSpan;
+                    for (int i = 0; i < parts.Length; i++)
+                        if (await host.MutableArrayLikeAsync(parts[i], cancellation).ConfigureAwait(false))
+                        {
+                            mutable = true;
+                            break;
+                        }
+                }
+                else if (await host.MutableArrayLikeAsync(contextual, cancellation).ConfigureAwait(false))
+                    mutable = true;
+            }
             return Literal(await tuples.CreateAsync(types, infos, constContext && !mutable, cancellation).ConfigureAwait(false));
         }
         for (int i = 0; i < types.Length; i++)
@@ -137,6 +148,14 @@ internal sealed class ArrayLiterals(TypeContext context, TypeAlgebra algebra, Ex
         }
         return result;
     }
+
+    private async ValueTask<bool> RequiresTupleContextAsync(Type part, CancellationToken cancellation)
+        => await TupleLikeAsync(part, cancellation).ConfigureAwait(false)
+            || part is MappedType mapping && await mapped.IsGenericAsync(mapping, cancellation).ConfigureAwait(false)
+                && await mapped.NameAsync(mapping, cancellation).ConfigureAwait(false) is null
+                && await mapped.HomomorphicVariableAsync(
+                    (MappedType?)mapping.Target ?? mapping,
+                    cancellation).ConfigureAwait(false) is not null;
 
     internal async ValueTask<bool> TupleLikeAsync(Type type, CancellationToken cancellation = default)
     {

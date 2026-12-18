@@ -12,28 +12,54 @@ internal sealed partial class Checker
         {
             if (!visibilityFiles.Add(file))
                 return false;
-            visibilityChanges!.Files.Add(file);
+            (visibilityChanges!.Files ??= []).Add(file);
+            // Only statement-level module exports can introduce a visibility alias (a top-level
+            // CommonJS exports assignment, an export assignment, or a named export specifier inside
+            // a top-level/namespace module block). The previous full descendant walk visited every
+            // expression, type and identifier in the file just to find those few forms.
             var pending = new Stack<SyntaxNode>();
-            for (int i = file.ChildCount - 1; i >= 0; i--)
-                pending.Push(file.GetChild(i));
+            void PushStatements(NodeList? statements)
+            {
+                if (statements is null) return;
+                for (int i = statements.Count - 1; i >= 0; i--)
+                    pending.Push(statements[i]);
+            }
+            PushStatements(file.Statements);
             while (pending.TryPop(out var node))
             {
                 cancellation.ThrowIfCancellationRequested();
                 BeforeVisibilityNode?.Invoke(node);
                 switch (node)
                 {
-                    case BinaryExpressionNode { Right: IdentifierNode identifier } when CommonJsVisibilityExport(node):
+                    case ExpressionStatementNode
+                    {
+                        Expression: BinaryExpressionNode { Right: IdentifierNode identifier } binary
+                    } when CommonJsVisibilityExport(binary):
+                        BeforeVisibilityNode?.Invoke(binary);
+                        BeforeVisibilityNode?.Invoke(identifier);
                         await MarkVisibilityAliasesAsync(identifier, cancellation);
                         break;
                     case ExportAssignmentNode { Expression: IdentifierNode identifier }:
+                        BeforeVisibilityNode?.Invoke(identifier);
                         await MarkVisibilityAliasesAsync(identifier, cancellation);
                         break;
-                    case ExportSpecifierNode export:
-                        await MarkVisibilityAliasesAsync(export.PropertyName ?? export.Name!, cancellation);
+                    case ExportDeclarationNode { ExportClause: NamedExportsNode { Elements: { } elements } }:
+                        for (int i = 0; i < elements.Count; i++)
+                            if (elements[i] is ExportSpecifierNode export)
+                            {
+                                BeforeVisibilityNode?.Invoke(export);
+                                if (export.PropertyName is { } propertyName) BeforeVisibilityNode?.Invoke(propertyName);
+                                if (export.Name is { } name) BeforeVisibilityNode?.Invoke(name);
+                                await MarkVisibilityAliasesAsync(export.PropertyName ?? export.Name!, cancellation);
+                            }
+                        break;
+                    case ModuleDeclarationNode module:
+                        if (module.Body is ModuleBlockNode block)
+                            PushStatements(block.Statements);
+                        else if (module.Body is ModuleDeclarationNode inner)
+                            pending.Push(inner);
                         break;
                 }
-                for (int i = node.ChildCount - 1; i >= 0; i--)
-                    pending.Push(node.GetChild(i));
             }
             return true;
         }, cancellation);

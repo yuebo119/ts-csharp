@@ -62,8 +62,25 @@ internal sealed partial class Checker : IFunctionContextHost, IFunctionBodyHost,
 
     private readonly Stack<Stack<(SyntaxNode Node, bool Visited)>> functionTypePendingFree = new();
 
+    internal static bool IsSimpleKeywordTypeLiteral(TypeLiteralNode node) => SemanticSyntax.IsSimpleKeywordTypeLiteral(node);
+
     private async ValueTask<Type> CheckedFunctionTypeWorkerAsync(SyntaxNode node, CancellationToken cancellation)
     {
+        // Primitive keyword types (`number`, `string`, ...) are leaves with no visited-case work;
+        // the generic pending-set walk can only push and pop them again.
+        if (node is KeywordTypeNode or TokenNode)
+        {
+            CurrentSourceNode = node;
+            return await Nodes.FromNodeAsync(node, cancellation);
+        }
+        // A type literal whose members are all plain primitive-keyword property signatures with
+        // distinct names cannot produce a diagnostic or late-bound member; create its type and
+        // leave member checking to the lazy resolution path.
+        if (node is TypeLiteralNode simpleLiteral && IsSimpleKeywordTypeLiteral(simpleLiteral))
+        {
+            CurrentSourceNode = node;
+            return await Nodes.FromNodeAsync(node, cancellation);
+        }
         var pending = functionTypePendingFree.TryPop(out var pooled) ? pooled : new Stack<(SyntaxNode Node, bool Visited)>(128);
         pending.Clear();
         try
@@ -158,6 +175,11 @@ internal sealed partial class Checker : IFunctionContextHost, IFunctionBodyHost,
                 }
                 else if (current.Kind is SyntaxKind.PropertySignature or SyntaxKind.GetAccessor or SyntaxKind.SetAccessor)
                     await CheckSourceElementAsync(current, cancellation);
+                else if (current is TypeLiteralNode nestedSimpleLiteral && IsSimpleKeywordTypeLiteral(nestedSimpleLiteral))
+                {
+                    // Simple keyword type literals are resolved through the canonical type cache and
+                    // have no member checks (no computed/index/member diagnostics).
+                }
                 else
                 {
                     pending.Push((current, true));

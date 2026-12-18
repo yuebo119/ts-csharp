@@ -113,14 +113,18 @@ internal sealed class ObjectSpreads(TypeContext context, CheckerLinks links, Typ
         if (type is not UnionType union)
             return type;
         var nonEmpty = new List<Type>();
-        foreach (var part in union.Types)
+        var unionParts = union.TypesSpan;
+        for (int i = 0; i < unionParts.Length; i++)
+        {
+            var part = unionParts[i];
             if (!await EmptySpreadAsync(part, cancellation).ConfigureAwait(false))
                 nonEmpty.Add(part);
+        }
         if (nonEmpty.Count == 0)
         {
-            foreach (var part in union.Types)
-                if (await views.EmptyObjectAsync(part, cancellation).ConfigureAwait(false))
-                    return part;
+            for (int i = 0; i < unionParts.Length; i++)
+                if (await views.EmptyObjectAsync(unionParts[i], cancellation).ConfigureAwait(false))
+                    return unionParts[i];
             return context.EmptyObjectType;
         }
         var first = nonEmpty[0];
@@ -171,7 +175,8 @@ internal sealed class ObjectSpreads(TypeContext context, CheckerLinks links, Typ
         // matches the previously used stable Order() while skipping its iterator machinery.
         algebra.Order.SortSymbols(named);
         result.Properties = named;
-        result.CallSignatures = result.ConstructSignatures = [];
+        result.CallSignatures = StructuredType.EmptySignatures;
+        result.ConstructSignatures = StructuredType.EmptySignatures;
         result.IndexInfos = indexes;
         return result;
     }

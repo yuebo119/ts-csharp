@@ -117,14 +117,80 @@ public abstract class ConstrainedType : Type
             : base(context, flags, objectFlags) { }
 }
 
+internal sealed class StructuredExtras
+{
+    internal IReadOnlyList<Signature> CallSignatures = StructuredType.EmptySignatures;
+    internal IReadOnlyList<Signature> ConstructSignatures = StructuredType.EmptySignatures;
+    internal IReadOnlyList<IndexInfo> IndexInfos = StructuredType.EmptyIndexInfos;
+    internal Type? WithoutAbstractConstructSignatures;
+    internal TypeMapper? Mapper;
+    internal Dictionary<TypeCacheKey, Type>? Instantiations;
+}
+
 public abstract class StructuredType : ConstrainedType
 {
+    internal static readonly IReadOnlyList<Signature> EmptySignatures = [];
+    internal static readonly IReadOnlyList<IndexInfo> EmptyIndexInfos = [];
+
     public IReadOnlyDictionary<Utf8String, Symbol>? Members { get; internal set; }
     public IReadOnlyList<Symbol>? Properties { get; internal set; }
-    public IReadOnlyList<Signature> CallSignatures { get; internal set; } = [];
-    public IReadOnlyList<Signature> ConstructSignatures { get; internal set; } = [];
-    public IReadOnlyList<IndexInfo> IndexInfos { get; internal set; } = [];
-    internal Type? WithoutAbstractConstructSignatures { get; set; }
+    private protected StructuredExtras? extras;
+
+    public IReadOnlyList<Signature> CallSignatures
+    {
+        get => extras?.CallSignatures ?? EmptySignatures;
+        internal set
+        {
+            if (value.Count == 0)
+            {
+                if (extras is not null) extras.CallSignatures = value;
+            }
+            else
+                (extras ??= new()).CallSignatures = value;
+        }
+    }
+
+    public IReadOnlyList<Signature> ConstructSignatures
+    {
+        get => extras?.ConstructSignatures ?? EmptySignatures;
+        internal set
+        {
+            if (value.Count == 0)
+            {
+                if (extras is not null) extras.ConstructSignatures = value;
+            }
+            else
+                (extras ??= new()).ConstructSignatures = value;
+        }
+    }
+
+    public IReadOnlyList<IndexInfo> IndexInfos
+    {
+        get => extras?.IndexInfos ?? EmptyIndexInfos;
+        internal set
+        {
+            if (value.Count == 0)
+            {
+                if (extras is not null) extras.IndexInfos = value;
+            }
+            else
+                (extras ??= new()).IndexInfos = value;
+        }
+    }
+
+    internal Type? WithoutAbstractConstructSignatures
+    {
+        get => extras?.WithoutAbstractConstructSignatures;
+        set
+        {
+            if (value is null)
+            {
+                if (extras is not null) extras.WithoutAbstractConstructSignatures = null;
+            }
+            else
+                (extras ??= new()).WithoutAbstractConstructSignatures = value;
+        }
+    }
 
     private protected StructuredType(TypeContext context, TypeFlags flags, ObjectFlags objectFlags)
         : base(context, flags, objectFlags) { }
@@ -133,8 +199,34 @@ public abstract class StructuredType : ConstrainedType
 public class ObjectType : StructuredType
 {
     internal Type? Target { get; set; }
-    internal TypeMapper? Mapper { get; set; }
-    internal Dictionary<TypeCacheKey, Type>? Instantiations { get; set; }
+
+    internal TypeMapper? Mapper
+    {
+        get => extras?.Mapper;
+        set
+        {
+            if (value is null)
+            {
+                if (extras is not null) extras.Mapper = null;
+            }
+            else
+                (extras ??= new()).Mapper = value;
+        }
+    }
+
+    internal Dictionary<TypeCacheKey, Type>? Instantiations
+    {
+        get => extras?.Instantiations;
+        set
+        {
+            if (value is null)
+            {
+                if (extras is not null) extras.Instantiations = null;
+            }
+            else
+                (extras ??= new()).Instantiations = value;
+        }
+    }
 
     internal ObjectType(TypeContext context, ObjectFlags flags, Symbol? symbol = null)
         : base(context, TypeFlags.Object, flags) => Symbol = symbol;

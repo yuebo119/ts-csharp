@@ -81,13 +81,13 @@ internal sealed partial class FlowTypes(TypeContext context, TypeAlgebra algebra
     private readonly List<(FlowNode Node, FlowType Type)> shared = [];
     private readonly Stack<FlowState> freeStates = [];
     private readonly Dictionary<(FlowNode Node, Utf8String Key), Type> loops = [];
-    private List<((FlowNode Node, Utf8String Key) Key, List<Type> Types)> loopStack = [];
+    private List<((FlowNode Node, Utf8String Key) Key, List<Type> Types)>? loopStack;
     internal Dictionary<SyntaxNode, Type>? ExpressionCache { get; private set; }
     internal FlowReachability Reachability { get; } = new(host);
     internal bool AnalysisDisabled { get; set; }
     internal long InvocationCount { get; private set; }
     internal int LoopCacheCount => loops.Count;
-    internal int ActiveLoopCount => loopStack.Count;
+    internal int ActiveLoopCount => loopStack?.Count ?? 0;
     internal int SharedCount => shared.Count;
 
     internal async ValueTask<Type> GetAsync(SyntaxNode reference, Type declared, Type? initial = null,
@@ -146,7 +146,7 @@ internal sealed partial class FlowTypes(TypeContext context, TypeAlgebra algebra
         cancellation.ThrowIfCancellationRequested();
         var savedStack = loopStack;
         var savedCache = ExpressionCache;
-        loopStack = [];
+        loopStack = null;
         ExpressionCache = null;
         try
         {

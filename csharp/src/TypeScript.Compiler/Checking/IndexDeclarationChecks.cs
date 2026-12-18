@@ -34,7 +34,9 @@ internal sealed class IndexDeclarationChecks(CheckerSymbols symbols, TypeNodes n
 
     internal void DuplicateProperties(NodeList members, CancellationToken cancellation = default)
     {
-        var names = new Dictionary<Utf8String, int>(Utf8StringComparer.Ordinal);
+        // The table only records names that actually have merged declarations; plain literals and
+        // interfaces have none, so it stays unallocated until the first such member is seen.
+        Dictionary<Utf8String, int>? names = null;
         foreach (var member in members)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -45,15 +47,15 @@ internal sealed class IndexDeclarationChecks(CheckerSymbols symbols, TypeNodes n
                 : member is GetAccessorDeclarationNode or SetAccessorDeclarationNode ? 2 : 0;
             if (kind == 0)
                 continue;
-            int state = names.GetValueOrDefault(symbol.Name);
+            int state = names is null ? 0 : names.GetValueOrDefault(symbol.Name);
             if (state == 0)
-                names[symbol.Name] = kind;
+                (names ??= new(Utf8StringComparer.Ordinal))[symbol.Name] = kind;
             else if (state == 1 || state == 2 && kind != 2)
             {
                 foreach (var duplicate in members)
                     if (symbols.Declaration(duplicate)?.Name == symbol.Name && duplicate is INamedNode { Name: { } name })
                         host.DuplicatePropertyError(name, symbol);
-                names[symbol.Name] = 3;
+                names![symbol.Name] = 3;
             }
         }
     }

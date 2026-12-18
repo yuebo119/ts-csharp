@@ -46,6 +46,11 @@ public sealed class TypeEraser(EmitContext context, CompilerOptions options, Can
                 return Elide(node);
         }
 
+        // After the token/type-kind erase switch above, a leaf node cannot be rewritten: the
+        // generic child walk would only dispatch through the visitor and return the same node.
+        if (node.ChildCount == 0)
+            return node;
+
         switch (node)
         {
             case ModuleDeclarationNode module:
@@ -93,9 +98,25 @@ public sealed class TypeEraser(EmitContext context, CompilerOptions options, Can
             case VariableDeclarationNode variable:
                 if (variable.ExclamationToken is null && variable.Type is null)
                     return await VisitEachChildAsync(variable);
-                var updated = (VariableDeclarationNode)(await RewriteAsync(variable, n => { n.ExclamationToken = null; n.Type = null; }))!;
-                if (variable.Type is { } type && updated.Name is { } name)
-                    Context.SetTypeNode(name, type);
+                // The type/exclamation token are erased at print time when the name and initializer
+                // are unchanged; this avoids cloning the declaration and its ancestor declaration
+                // statement chain for every typed variable.
+                var name = variable.Name is IdentifierNode ? variable.Name : await VisitAsync(variable.Name);
+                var initializer = variable.Initializer is null ? null : await VisitAsync(variable.Initializer);
+                if (ReferenceEquals(name, variable.Name) && ReferenceEquals(initializer, variable.Initializer))
+                {
+                    if (variable.Type is { } originalType && name is not null)
+                        Context.SetTypeNode(name, originalType);
+                    Context.SetOmitType(variable);
+                    return variable;
+                }
+                var updated = Context.Clone(variable);
+                updated.ExclamationToken = null;
+                updated.Type = null;
+                updated.Name = name;
+                updated.Initializer = initializer;
+                if (variable.Type is { } type && updated.Name is { } updatedName)
+                    Context.SetTypeNode(updatedName, type);
                 return updated;
             case BinaryExpressionNode binary when binary.Type is not null:
                 return await RewriteAsync(binary, n => n.Type = null);

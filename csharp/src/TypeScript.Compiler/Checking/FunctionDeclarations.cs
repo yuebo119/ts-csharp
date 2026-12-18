@@ -294,8 +294,22 @@ internal sealed class FunctionDeclarations(TypeContext context, CheckerSymbols s
         if (name is null)
             return;
         var initializer = (node as IInitializedNode)?.Initializer;
-        if (node is not BindingElementNode && node is ITypedNode { Type: { } annotation })
+        if (node is not BindingElementNode && node is ITypedNode { Type: { } annotation } && annotation is not KeywordTypeNode)
             await host.CheckedFunctionTypeAsync(annotation, cancellation).ConfigureAwait(false);
+        // A plain property signature with a primitive keyword type and no initializer has no
+        // possible diagnostic here: the grammar pass already ran, a single declaration cannot
+        // conflict, and the keyword type resolves without errors. The symbol type is resolved
+        // lazily on first use like any other requested type.
+        if (node is PropertySignatureDeclarationNode simpleProperty
+            && simpleProperty.Type is KeywordTypeNode propertyKeyword
+            && IsSimpleKeywordKind(propertyKeyword.Kind)
+            && simpleProperty.Initializer is null
+            && simpleProperty.PostfixToken is null
+            && simpleProperty.Name is IdentifierNode or StringLiteralNode
+            && symbols.Declaration(simpleProperty) is { Declarations.Length: 1 } propertySymbol
+            && ReferenceEquals(propertySymbol.ValueDeclaration, simpleProperty)
+            && (propertySymbol.Flags & SymbolFlags.Alias) == 0)
+            return;
         if (node is BindingElementNode element)
         {
             if (await host.BindingEnvironmentAsync(element, cancellation).ConfigureAwait(false))
@@ -365,7 +379,7 @@ internal sealed class FunctionDeclarations(TypeContext context, CheckerSymbols s
             return;
         }
         var symbol = symbols.Declaration(node)!;
-        if (await host.VariableAliasAsync(node, symbol, cancellation).ConfigureAwait(false))
+        if ((symbol.Flags & SymbolFlags.Alias) != 0 && await host.VariableAliasAsync(node, symbol, cancellation).ConfigureAwait(false))
             return;
         if (name is BigIntLiteralNode)
             host.ExpressionError(name, DiagnosticCode.ABigintLiteralCannotBeUsedAsAPropertyName);
@@ -397,6 +411,11 @@ internal sealed class FunctionDeclarations(TypeContext context, CheckerSymbols s
         if (node is VariableDeclarationNode or BindingElementNode)
             host.CheckVariableShadowing(node, cancellation);
     }
+
+    internal static bool IsSimpleKeywordKind(SyntaxKind kind) => kind is
+        SyntaxKind.NumberKeyword or SyntaxKind.StringKeyword or SyntaxKind.BooleanKeyword or SyntaxKind.AnyKeyword
+        or SyntaxKind.UnknownKeyword or SyntaxKind.NeverKeyword or SyntaxKind.VoidKeyword or SyntaxKind.UndefinedKeyword
+        or SyntaxKind.ObjectKeyword or SyntaxKind.SymbolKeyword or SyntaxKind.BigIntKeyword;
 
     private bool ErrorType(Type type) => type == context.ErrorType || (type.Flags & TypeFlags.Any) != 0 && type.Alias is not null;
 }

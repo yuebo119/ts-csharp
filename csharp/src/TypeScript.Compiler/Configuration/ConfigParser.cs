@@ -109,16 +109,26 @@ public sealed partial class ConfigParser(IFileSystem fileSystem, Utf8String curr
                 continue;
             if (!item.Finish)
             {
-                Utf8String identity = fileSystem.RealPath(item.Path);
-                if (!active.Add(identity))
+                // The root layer cannot be circular until we know whether it extends anything:
+                // RealPath walks every directory component for spelling/symlinks and costs ~1-2 ms,
+                // so the first visit computes it only when a parent chain actually exists. Every
+                // non-root layer still canonicalizes first, preserving the cycle check and its
+                // diagnostic order.
+                bool rootLayer = active.Count == 0;
+                Utf8String identity = default;
+                if (!rootLayer)
                 {
-                    errors.Add(
-                        new(
-                            Messages.Circularity_detected_while_resolving_configuration_Colon_0,
-                            0,
-                            0,
-                            [Utf8String.Join(" -> "u8, active.Append(item.Path))]));
-                    continue;
+                    identity = fileSystem.RealPath(item.Path);
+                    if (!active.Add(identity))
+                    {
+                        errors.Add(
+                            new(
+                                Messages.Circularity_detected_while_resolving_configuration_Colon_0,
+                                0,
+                                0,
+                                [Utf8String.Join(" -> "u8, active.Append(item.Path))]));
+                        continue;
+                    }
                 }
                 SourceText? text = item.Path == fileName && rootText is not null ? rootText
                     : fileSystem is ICompilerSourceProvider provider ? provider.ReadSource(item.Path)?.Text
@@ -164,6 +174,11 @@ public sealed partial class ConfigParser(IFileSystem fileSystem, Utf8String curr
                         else
                             parents.Add(parent.Value);
                     }
+                }
+                if (rootLayer && parents.Count > 0)
+                {
+                    identity = fileSystem.RealPath(item.Path);
+                    active.Add(identity);
                 }
                 layers[item.Path] = new(syntax, parents.ToArray(), identity, errors.Count);
                 work.Push((item.Path, true));

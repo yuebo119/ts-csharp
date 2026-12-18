@@ -128,10 +128,10 @@ internal sealed class ObjectLiterals(TypeContext context, CheckerLinks links, Ch
                 var nameType = computed is not null && (computed.Flags & TypeFlags.StringOrNumberLiteralOrUnique) != 0
                     ? computed
                     : null;
-                var property = new Symbol(SymbolFlags.Property | SymbolFlags.Transient | member!.Flags,
+                var property = new TransientPropertySymbol(SymbolFlags.Property | SymbolFlags.Transient | member!.Flags,
                     nameType is null ? member.Name : MappedMembers.PropertyName(nameType))
                 { CheckFlags = checkFlags | (nameType is not null ? CheckFlags.Late : 0) };
-                var data = links.Values.Get(property);
+                var data = links.Values.GetOwned(property);
                 if (nameType is not null)
                     data.NameType = nameType;
                 if (destructuring && DefaultValue(declaration))
@@ -182,7 +182,8 @@ internal sealed class ObjectLiterals(TypeContext context, CheckerLinks links, Ch
                 {
                     spreadType = await spreads.GetAsync(
                         spreadType,
-                        await CreateAsync().ConfigureAwait(false),
+                        await CreateLiteralTypeAsync(node, symbol, table, stringKey, numberKey, symbolKey, ordered, offset,
+                            flags, contextual, destructuring, computedPattern, isConst, cancellation).ConfigureAwait(false),
                         symbol,
                         flags,
                         isConst,
@@ -262,13 +263,16 @@ internal sealed class ObjectLiterals(TypeContext context, CheckerLinks links, Ch
         Diagnostics.CompilationCapture.Report(Diagnostics.AllocationProbes.ObjectProperty, propertyMark);
         // 形状路径的覆盖面影子统计（仅观察）。适用条件按 plan §16 期 A：无 spread/computed、
         // 全部为属性赋值、存在注解目标、非解构、非 as const。
-        bool allAssignments = true;
-        for (int i = 0; i < node.Properties!.Count && allAssignments; i++)
-            allAssignments = node.Properties[i] is PropertyAssignmentNode;
-        LiteralShapeProbe.Observe(
-            shapeApplicable: allAssignments && !needsOrdered && contextual is not null && !patternContext && !isConst,
-            propertyCount: table.Count,
-            fitsInline: table.Count <= 8);
+        if (LiteralShapeProbe.Enabled)
+        {
+            bool allAssignments = true;
+            for (int i = 0; i < node.Properties!.Count && allAssignments; i++)
+                allAssignments = node.Properties[i] is PropertyAssignmentNode;
+            LiteralShapeProbe.Observe(
+                shapeApplicable: allAssignments && !needsOrdered && contextual is not null && !patternContext && !isConst,
+                propertyCount: table.Count,
+                fitsInline: table.Count <= 8);
+        }
         if (spreadType == context.ErrorType || (spreadType.Flags & TypeFlags.Any) != 0 && spreadType.Alias is not null)
             return context.ErrorType;
         if (spreadType != context.EmptyObjectType)
@@ -277,7 +281,8 @@ internal sealed class ObjectLiterals(TypeContext context, CheckerLinks links, Ch
             {
                 spreadType = await spreads.GetAsync(
                     spreadType,
-                    await CreateAsync().ConfigureAwait(false),
+                    await CreateLiteralTypeAsync(node, symbol, table, stringKey, numberKey, symbolKey, ordered, offset,
+                        flags, contextual, destructuring, computedPattern, isConst, cancellation).ConfigureAwait(false),
                     symbol,
                     flags,
                     isConst,
@@ -286,40 +291,75 @@ internal sealed class ObjectLiterals(TypeContext context, CheckerLinks links, Ch
                 table = new();
                 stringKey = numberKey = false;
             }
-            return (await algebra.MapAsync(spreadType, async part => part == context.EmptyObjectType
-                ? await CreateAsync().ConfigureAwait(false) : part, cancellation: cancellation).ConfigureAwait(false))!;
+            return await CreateSpreadResultAsync(spreadType, node, symbol, table, stringKey, numberKey, symbolKey, ordered,
+                offset, flags, contextual, destructuring, computedPattern, isConst, cancellation).ConfigureAwait(false);
         }
-        return await CreateAsync().ConfigureAwait(false);
-
-        async ValueTask<Type> CreateAsync()
-        {
-            // Index signatures only exist for computed string/number/symbol keys; the common
-            // literal has none, so the list is built only when a key kind demands it.
-            List<IndexInfo>? indexes = null;
-            bool readOnly = await contexts.ConstAsync(node, cancellation).ConfigureAwait(false);
-            IReadOnlyList<Symbol> orderedSymbols = ordered ?? [];
-            if (stringKey)
-                (indexes ??= []).Add(await IndexAsync(context.StringType, orderedSymbols.Skip(offset), readOnly, cancellation).ConfigureAwait(false));
-            if (numberKey)
-                (indexes ??= []).Add(await IndexAsync(context.NumberType, orderedSymbols.Skip(offset), readOnly, cancellation).ConfigureAwait(false));
-            if (symbolKey)
-                (indexes ??= []).Add(await IndexAsync(context.ESSymbolType, orderedSymbols.Skip(offset), readOnly, cancellation).ConfigureAwait(false));
-            Diagnostics.CompilationCapture.ProbeMark typeMark = Diagnostics.CompilationCapture.Mark();
-            var result = await spreads.ObjectAsync(
-                symbol,
-                table,
-                indexes ?? [],
-                flags | ObjectFlags.ObjectLiteral | ObjectFlags.ContainsObjectOrArrayLiteral, cancellation).ConfigureAwait(false);
-            Diagnostics.CompilationCapture.Report(Diagnostics.AllocationProbes.ObjectType, typeMark);
-            if (contextual is null && JsLiteral(node))
-                result.ObjectFlags |= ObjectFlags.JSLiteral;
-            if (computedPattern)
-                result.ObjectFlags |= ObjectFlags.ObjectLiteralPatternWithComputedProperties;
-            if (destructuring)
-                patterns[result] = node;
-            return result;
-        }
+        return await CreateLiteralTypeAsync(node, symbol, table, stringKey, numberKey, symbolKey, ordered, offset,
+            flags, contextual, destructuring, computedPattern, isConst, cancellation).ConfigureAwait(false);
     }
+
+    private async ValueTask<Type> CreateLiteralTypeAsync(
+        ObjectLiteralExpressionNode node,
+        Symbol? symbol,
+        SymbolTable table,
+        bool stringKey,
+        bool numberKey,
+        bool symbolKey,
+        List<Symbol>? ordered,
+        int offset,
+        ObjectFlags flags,
+        Type? contextual,
+        bool destructuring,
+        bool computedPattern,
+        bool readOnly,
+        CancellationToken cancellation)
+    {
+        // Index signatures only exist for computed string/number/symbol keys; the common
+        // literal has none, so the list is built only when a key kind demands it.
+        List<IndexInfo>? indexes = null;
+        IReadOnlyList<Symbol> orderedSymbols = ordered is not null ? ordered : Array.Empty<Symbol>();
+        if (stringKey)
+            (indexes ??= []).Add(await IndexAsync(context.StringType, orderedSymbols.Skip(offset), readOnly, cancellation).ConfigureAwait(false));
+        if (numberKey)
+            (indexes ??= []).Add(await IndexAsync(context.NumberType, orderedSymbols.Skip(offset), readOnly, cancellation).ConfigureAwait(false));
+        if (symbolKey)
+            (indexes ??= []).Add(await IndexAsync(context.ESSymbolType, orderedSymbols.Skip(offset), readOnly, cancellation).ConfigureAwait(false));
+        Diagnostics.CompilationCapture.ProbeMark typeMark = Diagnostics.CompilationCapture.Mark();
+        var result = await spreads.ObjectAsync(
+            symbol,
+            table,
+            indexes ?? (IReadOnlyList<IndexInfo>)Array.Empty<IndexInfo>(),
+            flags | ObjectFlags.ObjectLiteral | ObjectFlags.ContainsObjectOrArrayLiteral, cancellation).ConfigureAwait(false);
+        Diagnostics.CompilationCapture.Report(Diagnostics.AllocationProbes.ObjectType, typeMark);
+        if (contextual is null && JsLiteral(node))
+            result.ObjectFlags |= ObjectFlags.JSLiteral;
+        if (computedPattern)
+            result.ObjectFlags |= ObjectFlags.ObjectLiteralPatternWithComputedProperties;
+        if (destructuring)
+            patterns[result] = node;
+        return result;
+    }
+
+    private async ValueTask<Type> CreateSpreadResultAsync(
+        Type spreadType,
+        ObjectLiteralExpressionNode node,
+        Symbol? symbol,
+        SymbolTable table,
+        bool stringKey,
+        bool numberKey,
+        bool symbolKey,
+        List<Symbol>? ordered,
+        int offset,
+        ObjectFlags flags,
+        Type? contextual,
+        bool destructuring,
+        bool computedPattern,
+        bool readOnly,
+        CancellationToken cancellation)
+        => (await algebra.MapAsync(spreadType, async part => part == context.EmptyObjectType
+            ? await CreateLiteralTypeAsync(node, symbol, table, stringKey, numberKey, symbolKey, ordered, offset,
+                flags, contextual, destructuring, computedPattern, readOnly, cancellation).ConfigureAwait(false)
+            : part, cancellation: cancellation).ConfigureAwait(false))!;
 
     internal async ValueTask<Type> PropertyAsync(SyntaxNode node, bool destructuring, CheckMode mode, CancellationToken cancellation)
     {
@@ -456,10 +496,13 @@ internal sealed class ObjectLiterals(TypeContext context, CheckerLinks links, Ch
 
     private async ValueTask GrammarCoreAsync(ObjectLiteralExpressionNode node, bool destructuring, Dictionary<Utf8String, int> seen, CancellationToken cancellation)
     {
-        bool grammarErrors = SemanticSyntax.Source(node)?.ParseDiagnostics.Count == 0;
+        // Resolving the owning file is only paid when a grammar error is actually reported; clean
+        // literals (the common case) used to climb the parent chain on every call.
+        bool? grammarErrors = null;
         void Error(SyntaxNode location, DiagnosticCode code)
         {
-            if (grammarErrors)
+            grammarErrors ??= SemanticSyntax.Source(node)?.ParseDiagnostics.Count == 0;
+            if (grammarErrors.Value)
                 host.ExpressionError(location, code);
         }
         foreach (var property in node.Properties!)
@@ -526,13 +569,48 @@ internal sealed class ObjectLiterals(TypeContext context, CheckerLinks links, Ch
                         : DiagnosticCode.ADefiniteAssignmentAssertionIsNotPermittedInThisContext);
             if (destructuring)
                 continue;
-            if (!effectiveNames.TryGetValue(name, out var text))
+            Utf8String? text;
+            if (context.TraceRecorder is not null)
             {
-                var type = name.Kind == SyntaxKind.ComputedPropertyName
-                    ? await host.CheckExpressionAsync(((ComputedPropertyNameNode)name).Expression!, CheckMode.TypeOnly, cancellation).ConfigureAwait(false)
-                    : await host.LiteralNameTypeAsync(name, cancellation).ConfigureAwait(false);
-                text = (type.Flags & TypeFlags.StringOrNumberLiteralOrUnique) != 0 ? MappedMembers.PropertyName(type) : (Utf8String?)null;
-                effectiveNames[name] = text;
+                // Preserve the observable trace's type materialization for property names.
+                if (!effectiveNames.TryGetValue(name, out text))
+                {
+                    var type = name.Kind == SyntaxKind.ComputedPropertyName
+                        ? await host.CheckExpressionAsync(((ComputedPropertyNameNode)name).Expression!, CheckMode.TypeOnly, cancellation).ConfigureAwait(false)
+                        : await host.LiteralNameTypeAsync(name, cancellation).ConfigureAwait(false);
+                    text = (type.Flags & TypeFlags.StringOrNumberLiteralOrUnique) != 0 ? MappedMembers.PropertyName(type) : (Utf8String?)null;
+                    effectiveNames[name] = text;
+                }
+            }
+            else
+            {
+                switch (name.Kind)
+                {
+                    case SyntaxKind.Identifier:
+                        text = ((IdentifierNode)name).Text;
+                        break;
+                    case SyntaxKind.StringLiteral:
+                        text = ((StringLiteralNode)name).Text;
+                        break;
+                    case SyntaxKind.NoSubstitutionTemplateLiteral:
+                        text = ((NoSubstitutionTemplateLiteralNode)name).Text;
+                        break;
+                    case SyntaxKind.NumericLiteral:
+                    case SyntaxKind.BigIntLiteral:
+                    case SyntaxKind.PrivateIdentifier:
+                        text = null;
+                        break;
+                    default:
+                        if (!effectiveNames.TryGetValue(name, out text))
+                        {
+                            var type = name.Kind == SyntaxKind.ComputedPropertyName
+                                ? await host.CheckExpressionAsync(((ComputedPropertyNameNode)name).Expression!, CheckMode.TypeOnly, cancellation).ConfigureAwait(false)
+                                : await host.LiteralNameTypeAsync(name, cancellation).ConfigureAwait(false);
+                            text = (type.Flags & TypeFlags.StringOrNumberLiteralOrUnique) != 0 ? MappedMembers.PropertyName(type) : (Utf8String?)null;
+                            effectiveNames[name] = text;
+                        }
+                        break;
+                }
             }
             if (text is null)
                 continue;

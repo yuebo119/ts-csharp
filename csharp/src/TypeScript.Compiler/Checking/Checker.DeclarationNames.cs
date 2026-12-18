@@ -47,6 +47,12 @@ internal sealed partial class Checker
             || AliasResolver.IsTypeOnly(node)
             || SemanticSyntax.RootDeclaration(node) is ParameterDeclarationNode parameter && SemanticSyntax.Body(parameter.Parent!) is null)
             return;
+        // The module/global-name checks below only match a handful of reserved identifiers; the
+        // first-byte test avoids the container walk, binding lookup and module-kind query for the
+        // overwhelming majority of declarations.
+        byte first = name.Text.Length != 0 ? name.Text.Span[0] : (byte)0;
+        if (first is not ((byte)'r' or (byte)'e' or (byte)'O' or (byte)'P' or (byte)'W' or (byte)'R'))
+            return;
         if ((node is not ModuleDeclarationNode declaration || Binder.ModuleState(declaration) == 2)
             && SemanticSyntax.DeclarationContainer(node) is SourceFileNode file && program.Symbols.Binding(file)?.IsModule == true)
         {

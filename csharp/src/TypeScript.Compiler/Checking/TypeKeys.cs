@@ -69,9 +69,12 @@ internal sealed class TypeKeys(TypeContext context, TypeAlgebra algebra, TypeVie
                 && await GenericReducibleAsync(type, cancellation).ConfigureAwait(false))
             return true;
         if (type is IntersectionType intersection && Includes(type, TypeFlags.Instantiable))
-            foreach (var part in intersection.Types)
-                if (await views.EmptyAnonymousAsync(part, cancellation).ConfigureAwait(false))
+        {
+            var parts = intersection.TypesSpan;
+            for (int i = 0; i < parts.Length; i++)
+                if (await views.EmptyAnonymousAsync(parts[i], cancellation).ConfigureAwait(false))
                     return true;
+        }
         return false;
     }
 
@@ -221,8 +224,11 @@ internal sealed class TypeKeys(TypeContext context, TypeAlgebra algebra, TypeVie
             if ((current.Flags & flags) != 0)
                 return true;
             if (current is UnionOrIntersectionType composite && (!intersectionsOnly || current is IntersectionType))
-                foreach (var part in composite.Types)
-                    pending.Push(part);
+            {
+                var parts = composite.TypesSpan;
+                for (int i = 0; i < parts.Length; i++)
+                    pending.Push(parts[i]);
+            }
         }
         return false;
     }

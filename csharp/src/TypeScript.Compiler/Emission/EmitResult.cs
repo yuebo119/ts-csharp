@@ -31,6 +31,10 @@ public sealed record EmitOptions
     /// carries its own map and URL suffix, which the cached text does not.
     /// </summary>
     internal CachedDeclaration? CachedDeclaration { get; init; }
+    /// <summary>Optional print/write worker pool; when paired with <see cref="DeferredResult"/> the
+    /// file's prints are queued there instead of running on the checker-owning thread.</summary>
+    internal EmitPrintScheduler? PrintScheduler { get; init; }
+    internal DeferredEmitResult? DeferredResult { get; init; }
 }
 
 public sealed record EmitWriteFileData(SourceFileNode SourceFile, int SourceMapUrlPosition = -1,

@@ -11,16 +11,107 @@ internal sealed class ContextualProperties(TypeContext context, CheckerLinks lin
     MappedMembers mappedMembers, IndexedTypes indexed, IndexSignatures indexes, TupleTypes tuples,
     TypeConstraints constraints, TypeViews views, TypeRelations relations, TypeResolutionStack resolutions)
 {
-    internal async ValueTask<Type?> GetAsync(Type type, Utf8String name, Type? nameType = null, CancellationToken cancellation = default)
+    internal ValueTask<Type?> GetAsync(Type type, Utf8String name, Type? nameType = null, CancellationToken cancellation = default)
     {
         Diagnostics.CompilationCapture.ProbeMark propertiesMark = Diagnostics.CompilationCapture.Mark();
         try
         {
-            return await GetCoreAsync(type, name, nameType, cancellation).ConfigureAwait(false);
+            // Fast path for a plain object type whose member table and property type are already
+            // resolved (the common case after the first query for a canonical type literal or
+            // interface). It skips the async constituent/concrete machinery entirely.
+            if (type is ObjectType obj && (obj.ObjectFlags & ObjectFlags.MembersResolved) != 0
+                && (type.Flags & TypeFlags.Instantiable) == 0
+                && type is not (MappedType or UnionOrIntersectionType)
+                && (type is not TypeReference || type is InterfaceType)
+                && obj.Members is { } members && members.GetValueOrDefault(name) is { } property
+                && (property.Flags & SymbolFlags.Value) != 0
+                && ((property.CheckFlags & CheckFlags.Mapped) == 0
+                    || links.Values.TryGet(property)?.ResolvedType is not null))
+            {
+                var pendingValue = values.GetAsync(property, cancellation);
+                if (pendingValue.IsCompletedSuccessfully)
+                {
+                    var fast = values.NonMissing(pendingValue.Result, (property.Flags & SymbolFlags.Optional) != 0);
+                    context.RequireOwned(fast);
+                    Diagnostics.CompilationCapture.Report(Diagnostics.AllocationProbes.CtxProperties, propertiesMark);
+                    return ValueTask.FromResult<Type?>(fast);
+                }
+                return AwaitValueAsync(pendingValue, property, propertiesMark);
+            }
+            if (nameType is null && type is ObjectType indexObj && (indexObj.ObjectFlags & ObjectFlags.MembersResolved) != 0
+                && (type.Flags & TypeFlags.Instantiable) == 0
+                && type is not (MappedType or UnionOrIntersectionType)
+                && TrySimpleIndex(indexObj, name, out var indexed))
+            {
+                Diagnostics.CompilationCapture.Report(Diagnostics.AllocationProbes.CtxProperties, propertiesMark);
+                return ValueTask.FromResult<Type?>(indexed);
+            }
+            var pending = GetCoreAsync(type, name, nameType, cancellation);
+            if (pending.IsCompletedSuccessfully)
+            {
+                Diagnostics.CompilationCapture.Report(Diagnostics.AllocationProbes.CtxProperties, propertiesMark);
+                return ValueTask.FromResult(pending.Result);
+            }
+            return AwaitGetAsync(pending, propertiesMark);
+        }
+        catch
+        {
+            Diagnostics.CompilationCapture.Report(Diagnostics.AllocationProbes.CtxProperties, propertiesMark);
+            throw;
+        }
+    }
+
+    private bool TrySimpleIndex(ObjectType obj, Utf8String name, out Type? value)
+    {
+        IndexInfo? number = null, text = null;
+        var infos = obj.IndexInfos;
+        for (int i = 0; i < infos.Count; i++)
+        {
+            var index = infos[i];
+            if (index.KeyType == context.StringType)
+                text = index;
+            else if (index.KeyType == context.NumberType && IndexSignatures.NumericName(name))
+                number ??= index;
+            else
+            {
+                value = null;
+                return false;
+            }
+        }
+        var selected = number ?? text;
+        if (selected is null)
+        {
+            value = null;
+            return false;
+        }
+        value = selected.ValueType;
+        context.RequireOwned(value);
+        return true;
+    }
+
+    private async ValueTask<Type?> AwaitValueAsync(ValueTask<Type> pending, Symbol property, Diagnostics.CompilationCapture.ProbeMark mark)
+    {
+        try
+        {
+            var result = values.NonMissing(await pending.ConfigureAwait(false), (property.Flags & SymbolFlags.Optional) != 0);
+            context.RequireOwned(result);
+            return result;
         }
         finally
         {
-            Diagnostics.CompilationCapture.Report(Diagnostics.AllocationProbes.CtxProperties, propertiesMark);
+            Diagnostics.CompilationCapture.Report(Diagnostics.AllocationProbes.CtxProperties, mark);
+        }
+    }
+
+    private static async ValueTask<Type?> AwaitGetAsync(ValueTask<Type?> pending, Diagnostics.CompilationCapture.ProbeMark mark)
+    {
+        try
+        {
+            return await pending.ConfigureAwait(false);
+        }
+        finally
+        {
+            Diagnostics.CompilationCapture.Report(Diagnostics.AllocationProbes.CtxProperties, mark);
         }
     }
 
@@ -53,8 +144,10 @@ internal sealed class ContextualProperties(TypeContext context, CheckerLinks lin
                 var types = new List<Type>(intersection.Types.Count);
                 var candidates = new List<Type>(intersection.Types.Count);
                 bool ignoreIndexes = false;
-                foreach (var constituent in intersection.Types)
+                var intersectionParts = intersection.TypesSpan;
+                for (int i = 0; i < intersectionParts.Length; i++)
                 {
+                    var constituent = intersectionParts[i];
                     if ((constituent.Flags & TypeFlags.Object) == 0)
                         continue;
                     if (await GenericMappedAsync(constituent, cancellation).ConfigureAwait(false))
@@ -73,8 +166,8 @@ internal sealed class ContextualProperties(TypeContext context, CheckerLinks lin
                     candidates.Clear();
                     Add(property);
                 }
-                foreach (var candidate in candidates)
-                    Add(await IndexAsync(candidate, name, nameType, cancellation).ConfigureAwait(false));
+                for (int i = 0; i < candidates.Count; i++)
+                    Add(await IndexAsync(candidates[i], name, nameType, cancellation).ConfigureAwait(false));
                 return types.Count == 0 ? null : types.Count == 1 ? types[0]
                     : await algebra.IntersectionAsync(types, cancellation: cancellation).ConfigureAwait(false);
                 void Add(Type? value)
@@ -92,9 +185,12 @@ internal sealed class ContextualProperties(TypeContext context, CheckerLinks lin
         }
     }
 
-    private async ValueTask<bool> GenericMappedAsync(Type type, CancellationToken cancellation) => type is MappedType mapping
-        && await mapped.IsGenericAsync(mapping, cancellation).ConfigureAwait(false)
-        && await mappedMembers.NameKindAsync(mapping, cancellation).ConfigureAwait(false) != MappedTypeNameTypeKind.Remapping;
+    private ValueTask<bool> GenericMappedAsync(Type type, CancellationToken cancellation) => type is MappedType mapping
+        ? GenericMappedCoreAsync(mapping, cancellation) : ValueTask.FromResult(false);
+
+    private async ValueTask<bool> GenericMappedCoreAsync(MappedType mapping, CancellationToken cancellation)
+        => await mapped.IsGenericAsync(mapping, cancellation).ConfigureAwait(false)
+            && await mappedMembers.NameKindAsync(mapping, cancellation).ConfigureAwait(false) != MappedTypeNameTypeKind.Remapping;
 
     private async ValueTask<Type?> ConcreteAsync(Type type, Utf8String name, CancellationToken cancellation)
     {
@@ -152,9 +248,12 @@ internal sealed class ContextualProperties(TypeContext context, CheckerLinks lin
                     == await mapped.ActualVariableAsync(conditional.CheckType, cancellation).ConfigureAwait(false)
                 && await relations.RelatedAsync(key, conditional.ExtendsType, RelationKind.Assignable, cancellation).ConfigureAwait(false);
         if (type is IntersectionType intersection)
-            foreach (var part in intersection.Types)
-                if (await ExcludedAsync(part, key, cancellation).ConfigureAwait(false))
+        {
+            var parts = intersection.TypesSpan;
+            for (int i = 0; i < parts.Length; i++)
+                if (await ExcludedAsync(parts[i], key, cancellation).ConfigureAwait(false))
                     return true;
+        }
         return false;
     }
 }

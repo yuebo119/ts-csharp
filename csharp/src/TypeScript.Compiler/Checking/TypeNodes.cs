@@ -11,6 +11,8 @@ internal interface ITypeNodeHost
 {
     ValueTask<Type> ReferenceAsync(SyntaxNode node, CancellationToken cancellation);
 
+    ValueTask<Type> TypeFromNodeAsync(SyntaxNode node, CancellationToken cancellation);
+
     void InvalidThisType(SyntaxNode node);
 
     ValueTask<Type> LiteralExpressionAsync(SyntaxNode expression, CancellationToken cancellation);
@@ -35,43 +37,84 @@ internal interface ITypeNodeHost
 internal sealed class TypeNodes(TypeContext context, CheckerLinks links, CheckerSymbols symbols, TypeParameterScopes scopes,
     TypeAlgebra algebra, TupleTypes tuples, ObjectInstantiation objects, MappedTypes mapped, TypeNodeFlow flow, ITypeNodeHost host)
 {
-    internal async ValueTask<Type> FromNodeAsync(SyntaxNode node, CancellationToken cancellation = default)
-        => await flow.ApplyAsync(await WorkerAsync(node, cancellation).ConfigureAwait(false), node, cancellation).ConfigureAwait(false);
-
-    internal async ValueTask<Type> WorkerAsync(SyntaxNode node, CancellationToken cancellation = default)
+    internal ValueTask<Type> FromNodeAsync(SyntaxNode node, CancellationToken cancellation = default)
     {
-        await Task.CompletedTask.ConfigureAwait(RuntimeHelpers.TryEnsureSufficientExecutionStack()
-            ? ConfigureAwaitOptions.None : ConfigureAwaitOptions.ForceYielding);
+        var pending = WorkerAsync(node, cancellation);
+        if (!pending.IsCompletedSuccessfully)
+            return FromNodeAwaitWorkerAsync(pending, node, cancellation);
+        var applied = flow.ApplyAsync(pending.Result, node, cancellation);
+        return applied.IsCompletedSuccessfully ? ValueTask.FromResult(applied.Result) : AwaitAppliedAsync(applied);
+    }
+
+    private async ValueTask<Type> FromNodeAwaitWorkerAsync(ValueTask<Type> pending, SyntaxNode node, CancellationToken cancellation)
+    {
+        var type = await pending.ConfigureAwait(false);
+        return await flow.ApplyAsync(type, node, cancellation).ConfigureAwait(false);
+    }
+
+    private static async ValueTask<Type> AwaitAppliedAsync(ValueTask<Type> pending)
+        => await pending.ConfigureAwait(false);
+
+    private readonly Dictionary<long, List<(TypeLiteralNode Literal, Type Type)>> simpleLiteralTypes = [];
+
+    internal ValueTask<Type> WorkerAsync(SyntaxNode node, CancellationToken cancellation = default)
+    {
         cancellation.ThrowIfCancellationRequested();
         switch (node.Kind)
         {
             case K.AnyKeyword:
             case K.JSDocAllType:
-                return context.AnyType;
+                return ValueTask.FromResult<Type>(context.AnyType);
             case K.UnknownKeyword:
-                return context.UnknownType;
+                return ValueTask.FromResult<Type>(context.UnknownType);
             case K.StringKeyword:
-                return context.StringType;
+                return ValueTask.FromResult<Type>(context.StringType);
             case K.NumberKeyword:
-                return context.NumberType;
+                return ValueTask.FromResult<Type>(context.NumberType);
             case K.BigIntKeyword:
-                return context.BigIntType;
+                return ValueTask.FromResult<Type>(context.BigIntType);
             case K.BooleanKeyword:
-                return context.BooleanType;
+                return ValueTask.FromResult<Type>(context.BooleanType);
             case K.SymbolKeyword:
-                return context.ESSymbolType;
+                return ValueTask.FromResult<Type>(context.ESSymbolType);
             case K.VoidKeyword:
-                return context.VoidType;
+                return ValueTask.FromResult<Type>(context.VoidType);
             case K.UndefinedKeyword:
-                return context.UndefinedType;
+                return ValueTask.FromResult<Type>(context.UndefinedType);
             case K.NullKeyword:
-                return context.NullType;
+                return ValueTask.FromResult<Type>(context.NullType);
             case K.NeverKeyword:
-                return context.NeverType;
+                return ValueTask.FromResult<Type>(context.NeverType);
             case K.ObjectKeyword:
-                return context.NonPrimitiveType;
+                return ValueTask.FromResult<Type>(context.NonPrimitiveType);
             case K.IntrinsicKeyword:
-                return context.IntrinsicMarkerType;
+                return ValueTask.FromResult<Type>(context.IntrinsicMarkerType);
+            case K.TypePredicate:
+                return ValueTask.FromResult<Type>(((TypePredicateNode)node).AssertsModifier is null ? context.BooleanType : context.VoidType);
+            case K.LiteralType when ((LiteralTypeNode)node).Literal?.Kind == K.NullKeyword:
+                return ValueTask.FromResult<Type>(context.NullType);
+        }
+        if (node is TypeLiteralNode literal && IsCacheableSimpleLiteral(literal))
+        {
+            if (TryGetCachedSimpleLiteral(literal, out var cached))
+                return ValueTask.FromResult(cached);
+            return CreateSimpleKeywordLiteralTypeAsync(literal, cancellation);
+        }
+        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
+            return WorkerForcedYieldAsync(node, cancellation);
+        return WorkerSlowAsync(node, cancellation);
+    }
+
+    private async ValueTask<Type> WorkerForcedYieldAsync(SyntaxNode node, CancellationToken cancellation)
+    {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return await WorkerSlowAsync(node, cancellation).ConfigureAwait(false);
+    }
+
+    private async ValueTask<Type> WorkerSlowAsync(SyntaxNode node, CancellationToken cancellation)
+    {
+        switch (node.Kind)
+        {
             case K.ParenthesizedType:
             case K.JSDocNonNullableType:
                 return await FromNodeAsync(((ITypedNode)node).Type!, cancellation).ConfigureAwait(false);
@@ -89,8 +132,6 @@ internal sealed class TypeNodes(TypeContext context, CheckerLinks links, Checker
                     await FromNodeAsync(((ITypedNode)node).Type!, cancellation).ConfigureAwait(false),
                     false,
                     cancellation).ConfigureAwait(false);
-            case K.TypePredicate:
-                return ((TypePredicateNode)node).AssertsModifier is null ? context.BooleanType : context.VoidType;
             case K.OptionalType:
                 return await OptionalAsync(
                     await FromNodeAsync(((ITypedNode)node).Type!, cancellation).ConfigureAwait(false),
@@ -98,8 +139,6 @@ internal sealed class TypeNodes(TypeContext context, CheckerLinks links, Checker
                     cancellation).ConfigureAwait(false);
             case K.RestType:
                 return await RestAsync(node, cancellation).ConfigureAwait(false);
-            case K.LiteralType when ((LiteralTypeNode)node).Literal?.Kind == K.NullKeyword:
-                return context.NullType;
         }
         var data = links.TypeNodes.Get(node);
         if (data.ResolvedType is { } cached)
@@ -113,6 +152,119 @@ internal sealed class TypeNodes(TypeContext context, CheckerLinks links, Checker
         {
             Diagnostics.CompilationCapture.Report(Diagnostics.AllocationProbes.TypeFromNode, allocMark);
         }
+    }
+
+    private bool IsCacheableSimpleLiteral(TypeLiteralNode node)
+        => (node.Flags & (NodeFlags.JavaScriptFile | NodeFlags.Reparsed | NodeFlags.JSDoc)) == 0
+            && AliasSymbol(node) is null
+            && SemanticSyntax.IsSimpleKeywordTypeLiteral(node);
+
+    private bool TryGetCachedSimpleLiteral(TypeLiteralNode node, out Type type)
+    {
+        type = null!;
+        long hash = SimpleLiteralHash(node);
+        if (!simpleLiteralTypes.TryGetValue(hash, out var bucket)) return false;
+        for (int i = 0; i < bucket.Count; i++)
+            if (SameSimpleLiteral(bucket[i].Literal, node))
+            {
+                type = bucket[i].Type;
+                return true;
+            }
+        return false;
+    }
+
+    private async ValueTask<Type> CreateSimpleKeywordLiteralTypeAsync(TypeLiteralNode node, CancellationToken cancellation)
+    {
+        await Task.CompletedTask.ConfigureAwait(RuntimeHelpers.TryEnsureSufficientExecutionStack()
+            ? ConfigureAwaitOptions.None : ConfigureAwaitOptions.ForceYielding);
+        cancellation.ThrowIfCancellationRequested();
+        var typeSymbol = new Symbol(SymbolFlags.TypeLiteral, Symbol.InternalType);
+        typeSymbol.DeclarationList = typeSymbol.DeclarationList.Add(node);
+        var members = node.Members!;
+        var table = typeSymbol.MemberTable;
+        for (int i = 0; i < members.Count; i++)
+        {
+            var property = (PropertySignatureDeclarationNode)members[i];
+            var keyword = (KeywordTypeNode)property.Type!;
+            var name = property.Name is IdentifierNode identifier ? identifier.Text : ((StringLiteralNode)property.Name!).Text;
+            var symbol = new Symbol(SymbolFlags.Property, name)
+            {
+                Parent = typeSymbol,
+                ValueDeclaration = property
+            };
+            symbol.DeclarationList = symbol.DeclarationList.Add(property);
+            // Resolve each keyword through the host so observability hooks (cancellation probes)
+            // still observe the member annotation exactly as the generic path did.
+            links.Values.Get(symbol).ResolvedType = await host.TypeFromNodeAsync(keyword, cancellation).ConfigureAwait(false);
+            table[name] = symbol;
+        }
+        var result = context.NewObjectType(ObjectFlags.Anonymous, typeSymbol);
+        CacheSimpleLiteral(node, result);
+        return result;
+    }
+
+    private void CacheSimpleLiteral(TypeLiteralNode node, Type type)
+    {
+        long hash = SimpleLiteralHash(node);
+        if (!simpleLiteralTypes.TryGetValue(hash, out var bucket))
+            simpleLiteralTypes[hash] = bucket = [];
+        for (int i = 0; i < bucket.Count; i++)
+            if (SameSimpleLiteral(bucket[i].Literal, node)) return;
+        bucket.Add((node, type));
+    }
+
+    private static long SimpleLiteralHash(TypeLiteralNode node)
+    {
+        long hash = 17;
+        var members = node.Members!;
+        hash = hash * 31 + members.Count;
+        for (int i = 0; i < members.Count; i++)
+        {
+            var property = (PropertySignatureDeclarationNode)members[i];
+            Utf8String name;
+            if (property.Name is IdentifierNode identifier)
+            {
+                hash = hash * 31 + 1;
+                name = identifier.Text;
+            }
+            else
+            {
+                hash = hash * 31 + 2;
+                name = ((StringLiteralNode)property.Name!).Text;
+            }
+            var span = name.Span;
+            hash = hash * 31 + span.Length;
+            for (int j = 0; j < span.Length; j++) hash = hash * 31 + span[j];
+            hash = hash * 31 + (int)((KeywordTypeNode)property.Type!).Kind;
+        }
+        return hash;
+    }
+
+    private static bool SameSimpleLiteral(TypeLiteralNode left, TypeLiteralNode right)
+    {
+        var leftMembers = left.Members!;
+        var rightMembers = right.Members!;
+        if (leftMembers.Count != rightMembers.Count) return false;
+        for (int i = 0; i < leftMembers.Count; i++)
+        {
+            var leftProperty = (PropertySignatureDeclarationNode)leftMembers[i];
+            var rightProperty = (PropertySignatureDeclarationNode)rightMembers[i];
+            if (leftProperty.Type is not KeywordTypeNode leftKind || rightProperty.Type is not KeywordTypeNode rightKind
+                || leftKind.Kind != rightKind.Kind)
+                return false;
+            if (leftProperty.Name is IdentifierNode leftIdentifier)
+            {
+                if (rightProperty.Name is not IdentifierNode rightIdentifier || leftIdentifier.Text != rightIdentifier.Text)
+                    return false;
+            }
+            else if (leftProperty.Name is StringLiteralNode leftLiteral)
+            {
+                if (rightProperty.Name is not StringLiteralNode rightLiteral || leftLiteral.Text != rightLiteral.Text)
+                    return false;
+            }
+            else return false;
+        }
+        return true;
     }
 
     private async ValueTask<Type> WorkerCoreAsync(SyntaxNode node, TypeNodeLinks data, CancellationToken cancellation)

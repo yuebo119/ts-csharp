@@ -31,32 +31,67 @@ public static class FileMatcher
             // 对全部子目录退回 RealPath 的旧行为。
             if (!visited.Add(item.Link ? fileSystem.RealPath(item.Path) : item.Path))
                 continue;
+            // Missing include roots (a common shape before the directory exists) would otherwise
+            // throw and catch a DirectoryNotFoundException from the enumerator on every build.
+            if (!fileSystem.DirectoryExists(item.Path))
+                continue;
             DirectoryEntries entries = fileSystem.GetAccessibleEntries(item.Path);
-            foreach (Utf8String file in entries.Files)
+            int extensionCount = extensions?.Count ?? 0;
+            bool includeAbsolute = CompilerPath.IsAbsolute(directory);
+            for (int fileIndex = 0; fileIndex < entries.Files.Length; fileIndex++)
             {
-                if (extensions is { Count: > 0 } && !extensions.Any(e => file.EndsWith(e, StringComparison.Ordinal)))
-                    continue;
+                Utf8String file = entries.Files[fileIndex];
+                if (extensionCount > 0)
+                {
+                    bool extensionMatch = false;
+                    for (int e = 0; e < extensionCount; e++)
+                        if (file.EndsWith(extensions![e], StringComparison.Ordinal)) { extensionMatch = true; break; }
+                    if (!extensionMatch) continue;
+                }
                 Utf8String path = CompilerPath.Combine(item.Path, file);
-                if (excludePatterns.Any(p => p.Matches(path)))
-                    continue;
-                int index = includePatterns.Length == 0 ? 0 : Array.FindIndex(includePatterns, p => p.Matches(path));
+                bool excluded = false;
+                for (int p = 0; p < excludePatterns.Length; p++)
+                    if (excludePatterns[p].Matches(path)) { excluded = true; break; }
+                if (excluded) continue;
+                int index = includePatterns.Length == 0 ? 0 : -1;
+                for (int p = 0; p < includePatterns.Length; p++)
+                    if (includePatterns[p].Matches(path)) { index = p; break; }
                 if (index >= 0)
-                    results[index].Add(
-                        CompilerPath.IsAbsolute(directory)
-                            ? path
-                            : CompilerPath.Relative(currentDirectory, path, fileSystem.CaseSensitive));
+                    results[index].Add(includeAbsolute
+                        ? path
+                        : CompilerPath.Relative(currentDirectory, path, fileSystem.CaseSensitive));
             }
             if (item.Depth == 1)
                 continue;
-            foreach (Utf8String child in entries.Directories.Reverse())
+            for (int childIndex = entries.Directories.Length - 1; childIndex >= 0; childIndex--)
             {
+                Utf8String child = entries.Directories[childIndex];
                 Utf8String path = CompilerPath.Combine(item.Path, child);
-                if (!excludePatterns.Any(p => p.Matches(path, true))
-                    && (includePatterns.Length == 0 || includePatterns.Any(p => p.Matches(path, true))))
-                    pending.Push((path, item.Depth > 1 ? item.Depth - 1 : -1, entries.SymbolicLinks?.Contains(child) ?? true));
+                bool excluded = false;
+                for (int p = 0; p < excludePatterns.Length; p++)
+                    if (excludePatterns[p].Matches(path, true)) { excluded = true; break; }
+                if (excluded) continue;
+                if (includePatterns.Length != 0)
+                {
+                    bool included = false;
+                    for (int p = 0; p < includePatterns.Length; p++)
+                        if (includePatterns[p].Matches(path, true)) { included = true; break; }
+                    if (!included) continue;
+                }
+                pending.Push((path, item.Depth > 1 ? item.Depth - 1 : -1, entries.SymbolicLinks?.Contains(child) ?? true));
             }
         }
-        return results.SelectMany(r => r).ToArray();
+        if (results.Length == 1) return results[0].ToArray();
+        int totalCount = 0;
+        foreach (var list in results) totalCount += list.Count;
+        var merged = new Utf8String[totalCount];
+        int offset = 0;
+        foreach (var list in results)
+        {
+            list.CopyTo(merged, offset);
+            offset += list.Count;
+        }
+        return merged;
     }
 
     /// <summary>Directories that must be watched for new root files; true requests recursive watching.</summary>

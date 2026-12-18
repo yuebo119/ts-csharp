@@ -59,6 +59,12 @@ internal sealed class LateMembers(CheckerSymbols symbols, CheckerLinks links, IL
         if ((symbol.Flags & SymbolFlags.LateBindingContainer) == 0)
             return exports && (symbol.Flags & SymbolFlags.Module) != 0 ? host.ModuleExportsAsync(symbol, cancellation)
                 : ValueTask.FromResult(exports ? symbol.Exports : symbol.Members);
+        // Ordinary type literals and object literals carry the LateBindingContainer flag without any
+        // late-bound member syntax; returning their early table directly avoids the async closure
+        // and rollback bookkeeping on every member resolution.
+        if (!HasLateMember(symbol, exports))
+            return exports && (symbol.Flags & SymbolFlags.Module) != 0 ? host.ModuleExportsAsync(symbol, cancellation)
+                : ValueTask.FromResult(exports ? symbol.Exports : symbol.Members);
         if (tables.TryGetValue((symbol, exports), out var cached))
             return ValueTask.FromResult(cached);
         return RunAsync(async () =>
@@ -228,6 +234,32 @@ internal sealed class LateMembers(CheckerSymbols symbols, CheckerLinks links, IL
             ? host.ConstAssertionAsync(
                 element.ArgumentExpression!,
                 cancellation) : host.ComputedNameAsync((ComputedPropertyNameNode)name, cancellation);
+
+    private static bool HasLateMember(Symbol symbol, bool exports)
+    {
+        for (int d = 0; d < symbol.Declarations.Length; d++)
+        {
+            NodeList? members = symbol.Declarations[d] switch
+            {
+                ClassDeclarationNode node => node.Members,
+                ClassExpressionNode node => node.Members,
+                InterfaceDeclarationNode node => node.Members,
+                TypeLiteralNode node => node.Members,
+                ObjectLiteralExpressionNode node => node.Properties,
+                _ => null
+            };
+            if (members is null)
+                continue;
+            for (int i = 0; i < members.Count; i++)
+                if (Name(members[i]) is { } name && LateSyntax(name))
+                    return true;
+        }
+        if (exports && symbol.Exports.TryGetValue(Symbol.InternalAssignment, out var assignments))
+            for (int i = 0; i < assignments.Declarations.Length; i++)
+                if (Name(assignments.Declarations[i]) is { } name && LateSyntax(name))
+                    return true;
+        return false;
+    }
 
     private static IEnumerable<SyntaxNode> Members(SyntaxNode declaration) => declaration switch
     {

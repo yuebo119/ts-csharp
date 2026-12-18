@@ -184,6 +184,10 @@ public sealed partial class Binder
         }
         if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
             return VisitOnFreshStack(node);
+        // Simple keyword type literals carry no symbols, flow or diagnostics; binding their
+        // members only to have the checker discard the per-node member tables was pure overhead.
+        if (node is TypeLiteralNode simpleLiteral && SemanticSyntax.IsSimpleKeywordTypeLiteral(simpleLiteral))
+            return default;
         DeclareNode(node);
         bool hasError = (node.Flags & NodeFlags.ThisNodeHasError) != 0;
         return VisitChildren(node, hasError);
@@ -195,15 +199,31 @@ public sealed partial class Binder
         await Visit(node).ConfigureAwait(false);
     }
 
-    private async ValueTask VisitChildren(SyntaxNode node, bool hasError)
+    private ValueTask VisitChildren(SyntaxNode node, bool hasError)
     {
         bool savedError = seenParseError;
         seenParseError = false;
-        if (IsContainer(node) || BlockScope(node) || node.Kind == K.ModuleBlock
-            || node is PropertyDeclarationNode { Initializer: not null })
-            await VisitContainer(node).ConfigureAwait(false);
-        else
-            await Children(node).ConfigureAwait(false);
+        var pending = IsContainer(node) || BlockScope(node) || node.Kind == K.ModuleBlock
+            || node is PropertyDeclarationNode { Initializer: not null }
+            ? VisitContainer(node)
+            : Children(node);
+        if (pending.IsCompletedSuccessfully)
+        {
+            pending.GetAwaiter().GetResult();
+            FinishVisitChildren(node, hasError, savedError);
+            return default;
+        }
+        return FinishVisitChildrenAsync(node, hasError, savedError, pending);
+    }
+
+    private async ValueTask FinishVisitChildrenAsync(SyntaxNode node, bool hasError, bool savedError, ValueTask pending)
+    {
+        await pending.ConfigureAwait(false);
+        FinishVisitChildren(node, hasError, savedError);
+    }
+
+    private void FinishVisitChildren(SyntaxNode node, bool hasError, bool savedError)
+    {
         hasError |= seenParseError;
         seenParseError = savedError;
         RecordParseError(node, hasError);

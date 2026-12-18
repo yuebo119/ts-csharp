@@ -14,10 +14,25 @@ internal sealed class FlowReachability(IFlowGraphHost host)
     internal int ReachableCacheCount => reachable.Count;
     internal int PostSuperCacheCount => postSuper.Count;
 
-    internal async ValueTask<bool> ReachableAsync(FlowNode flow, CancellationToken cancellation = default)
+    internal ValueTask<bool> ReachableAsync(FlowNode flow, CancellationToken cancellation = default)
     {
         cancellation.ThrowIfCancellationRequested();
-        var result = await ReachableWorkerAsync(flow, [], false, cancellation).ConfigureAwait(false);
+        if (flow == lastFlow)
+            return ValueTask.FromResult(lastReachable);
+        var flags = flow.Flags;
+        if ((flags & (FlowFlags.Shared | FlowFlags.Assignment | FlowFlags.Condition | FlowFlags.ArrayMutation
+            | FlowFlags.Call | FlowFlags.BranchLabel | FlowFlags.LoopLabel | FlowFlags.SwitchClause | FlowFlags.ReduceLabel)) == 0)
+        {
+            lastFlow = flow;
+            lastReachable = (flags & FlowFlags.Unreachable) == 0;
+            return ValueTask.FromResult(lastReachable);
+        }
+        return ReachableSlowAsync(flow, cancellation);
+    }
+
+    private async ValueTask<bool> ReachableSlowAsync(FlowNode flow, CancellationToken cancellation)
+    {
+        var result = await ReachableWorkerAsync(flow, null, false, cancellation).ConfigureAwait(false);
         cancellation.ThrowIfCancellationRequested();
         lastFlow = flow;
         lastReachable = result;
@@ -26,7 +41,7 @@ internal sealed class FlowReachability(IFlowGraphHost host)
 
     private async ValueTask<bool> ReachableWorkerAsync(
         FlowNode flow,
-        List<FlowNode> reductions,
+        List<FlowNode>? reductions,
         bool skipCache,
         CancellationToken cancellation)
     {
@@ -40,7 +55,7 @@ internal sealed class FlowReachability(IFlowGraphHost host)
             var flags = flow.Flags;
             if ((flags & FlowFlags.Shared) != 0)
             {
-                if (!skipCache && reductions.Count == 0)
+                if (!skipCache && reductions is null or { Count: 0 })
                 {
                     if (reachable.TryGetValue(flow, out bool cached))
                         return cached;
@@ -67,6 +82,7 @@ internal sealed class FlowReachability(IFlowGraphHost host)
             }
             else if ((flags & FlowFlags.BranchLabel) != 0)
             {
+                reductions ??= [];
                 foreach (var antecedent in FlowTypes.Antecedents(flow, reductions))
                     if (await ReachableWorkerAsync(antecedent, reductions, false, cancellation).ConfigureAwait(false))
                         return true;
@@ -87,6 +103,7 @@ internal sealed class FlowReachability(IFlowGraphHost host)
             else if ((flags & FlowFlags.ReduceLabel) != 0)
             {
                 lastFlow = null;
+                reductions ??= [];
                 reductions.Add(flow);
                 try
                 {

@@ -214,8 +214,9 @@ internal sealed partial class TypeAlgebra(TypeContext context, TypeOrder order, 
             {
                 if (union.Alias is not null || union.Origin is not null)
                     includes |= F.Union;
-                foreach (var constituent in union.Types)
-                    Add(constituent);
+                var constituents = union.TypesSpan;
+                for (int k = 0; k < constituents.Length; k++)
+                    Add(constituents[k]);
             }
             else
                 Add(type);
@@ -485,17 +486,22 @@ internal sealed partial class TypeAlgebra(TypeContext context, TypeOrder order, 
     private static bool Every(Type type, Func<Type, bool> predicate) =>
         type is UnionType union ? union.Types.All(predicate) : predicate(type);
 
-    internal async ValueTask<Type> RegularTypeAsync(Type type, CancellationToken cancellation = default)
+    internal ValueTask<Type> RegularTypeAsync(Type type, CancellationToken cancellation = default)
     {
         context.RequireOwned(type);
         if (type is LiteralType literal)
-            return literal.RegularType;
+            return ValueTask.FromResult<Type>(literal.RegularType);
         if (type is not UnionType union)
-            return type;
+            return ValueTask.FromResult(type);
         if (union.RegularType is not null)
-            return union.RegularType;
+            return ValueTask.FromResult<Type>(union.RegularType);
+        return RegularUnionAsync(union, cancellation);
+    }
+
+    private async ValueTask<Type> RegularUnionAsync(UnionType union, CancellationToken cancellation)
+    {
         var result = await MapAsync(
-            type,
+            union,
             async t => await RegularTypeAsync(t, cancellation).ConfigureAwait(false),
             cancellation: cancellation).ConfigureAwait(false)
             ?? throw new InvalidOperationException("Regular literal mapping removed all constituents");
@@ -580,21 +586,27 @@ internal sealed partial class TypeAlgebra(TypeContext context, TypeOrder order, 
         if (type is not UnionType union)
             return (type.Flags & F.Never) != 0 || await predicate(type).ConfigureAwait(false) ? type : context.NeverType;
         List<Type> filtered = [];
-        foreach (var part in union.Types)
+        var unionTypes = union.TypesSpan;
+        for (int i = 0; i < unionTypes.Length; i++)
         {
             cancellation.ThrowIfCancellationRequested();
+            var part = unionTypes[i];
             if (await predicate(part).ConfigureAwait(false))
                 filtered.Add(part);
         }
-        if (filtered.Count == union.Types.Count)
+        if (filtered.Count == unionTypes.Length)
             return type;
         Type? origin = null;
         if (union.Origin is UnionType oldOrigin)
         {
             List<Type> originTypes = [];
-            foreach (var part in oldOrigin.Types)
+            var oldTypes = oldOrigin.TypesSpan;
+            for (int i = 0; i < oldTypes.Length; i++)
+            {
+                var part = oldTypes[i];
                 if (part is UnionType || await predicate(part).ConfigureAwait(false))
                     originTypes.Add(part);
+            }
             if (oldOrigin.Types.Count - originTypes.Count == union.Types.Count - filtered.Count)
             {
                 if (originTypes.Count == 1)

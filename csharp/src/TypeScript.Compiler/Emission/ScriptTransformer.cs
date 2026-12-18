@@ -17,7 +17,7 @@ internal static class ScriptTransformer
     /// class/decorator/access syntax for the rest), so their absence lets both transforms run at once
     /// instead of racing one print against the other transform.
     /// </summary>
-    internal static bool IsCheckerFree(SourceFileNode source, CompilerOptions options)
+    internal static bool IsCheckerFree(SourceFileNode source, CompilerOptions options, SourceFeatures.Flags? scanned = null)
     {
         if (options.EmitDecoratorMetadata == true) return false;
         if (source.ScriptKind is ScriptKind.TSX or ScriptKind.JSX) return false;
@@ -26,18 +26,18 @@ internal static class ScriptTransformer
         const SourceFeatures.Flags checkerTouching = SourceFeatures.Flags.ModuleSyntax | SourceFeatures.Flags.Class
             | SourceFeatures.Flags.Decorator | SourceFeatures.Flags.Access | SourceFeatures.Flags.Enum
             | SourceFeatures.Flags.Namespace | SourceFeatures.Flags.TsModifier | SourceFeatures.Flags.ImportEquals;
-        return (SourceFeatures.Scan(source) & checkerTouching) == 0;
+        return ((scanned ?? SourceFeatures.Scan(source)) & checkerTouching) == 0;
     }
 
     internal static async ValueTask<SourceFileNode> TransformAsync(SourceFileNode source, EmitContext context,
-        CompilerProgram program, Checker checker, CancellationToken cancellation)
+        CompilerProgram program, Checker checker, CancellationToken cancellation, SourceFeatures.Flags? scanned = null)
     {
         var options = program.Configuration.Options;
         int target = options.EmitTargetYear;
         // Every pass visits the whole file, so passes whose only trigger syntax is absent are skipped
         // outright instead of walking the tree to return it unchanged. The scan runs once, before any
         // pass, because no pass creates class, decorator, `using` or access syntax.
-        var features = SourceFeatures.Scan(source);
+        var features = scanned ?? SourceFeatures.Scan(source);
         // Every pass visits the whole file, so the per-pass times are what tell whether a pass is
         // worth skipping when the file cannot contain its trigger syntax.
         async ValueTask Apply(Utf8String name, SyntaxRewriter transformer)

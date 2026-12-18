@@ -39,16 +39,23 @@ internal sealed partial class DeclarationTransformer : SyntaxRewriter
         tracker = new(QueueInferenceFallback);
     }
 
-    protected override ValueTask<SyntaxNode?> VisitNodeAsync(SyntaxNode node) => node switch
+    protected override ValueTask<SyntaxNode?> VisitNodeAsync(SyntaxNode node)
     {
-        SourceFileNode file => SourceAsync(file),
-        ExportDeclarationNode export => ExportAsync(export),
-        NamespaceExportDeclarationNode export => ValueTask.FromResult<SyntaxNode?>(StripInternal(export) ? null : export),
-        ExportAssignmentNode export => ExportAssignmentAsync(export, export, export.Expression!, export.IsExportEquals),
-        _ when LateStatement(node) => DeferAsync(node),
-        _ when TypeNodeFlow.Statement(node) => ValueTask.FromResult<SyntaxNode?>(null),
-        _ => SubtreeAsync(node)
-    };
+        // Keyword types are leaves with no visibility check or transformation; skipping the subtree
+        // pipeline for them removes async frames and context saves for every primitive annotation.
+        if (node is KeywordTypeNode && options.StripInternal != true)
+            return ValueTask.FromResult<SyntaxNode?>(node);
+        return node switch
+        {
+            SourceFileNode file => SourceAsync(file),
+            ExportDeclarationNode export => ExportAsync(export),
+            NamespaceExportDeclarationNode export => ValueTask.FromResult<SyntaxNode?>(StripInternal(export) ? null : export),
+            ExportAssignmentNode export => ExportAssignmentAsync(export, export, export.Expression!, export.IsExportEquals),
+            _ when LateStatement(node) => DeferAsync(node),
+            _ when TypeNodeFlow.Statement(node) => ValueTask.FromResult<SyntaxNode?>(null),
+            _ => SubtreeAsync(node)
+        };
+    }
 
     protected override ValueTask<NodeList?> VisitParametersAsync(NodeList? nodes) => VisitListAsync(nodes);
     protected override ValueTask<SyntaxNode?> VisitFunctionBodyAsync(SyntaxNode? node) => ValueTask.FromResult<SyntaxNode?>(null);
@@ -59,7 +66,10 @@ internal sealed partial class DeclarationTransformer : SyntaxRewriter
         source = file; enclosing = file;
         needsDeclare = true;
         needsScopeMarker = hasScopeMarker = hasModuleIndicator = suppressDiagnostics = classExpression = false;
-        lateStatements.Clear(); tracker.LateStatements.Clear(); tracker.Diagnostics.Clear(); inferenceFallbacks.Clear();
+        lateStatements.Clear();
+        if (file.Statements is { Count: > 0 } topLevelStatements)
+            lateStatements.EnsureCapacity(topLevelStatements.Count);
+        tracker.LateStatements.Clear(); tracker.Diagnostics.Clear(); inferenceFallbacks.Clear();
         expandoHosts.Clear(); expandoMembers.Clear(); deferredExpandos.Clear(); witnessedExports.Clear(); cjsExports.Clear();
         cjsAssignment = null; cjsAssignmentName = null;
         tracker.DiagnosticSelector = null; tracker.ErrorName = null;
@@ -318,15 +328,42 @@ internal sealed partial class DeclarationTransformer : SyntaxRewriter
     };
     private async ValueTask<bool> BindingVisibleAsync(SyntaxNode node)
     {
-        Stack<SyntaxNode> pending = new(); pending.Push(node);
-        while (pending.TryPop(out var current))
+        // The common binding is a plain identifier; the previous shape allocated a Stack for every
+        // variable declaration even when it only ever held one element.
+        var first = SemanticSyntax.Name(node);
+        if (first is not BindingPatternNode)
+            return first is not null && await checker.IsDeclarationVisibleAsync(node, Cancellation).ConfigureAwait(false);
+        var stack = System.Buffers.ArrayPool<SyntaxNode>.Shared.Rent(8);
+        int count = 0;
+        try
         {
-            Cancellation.ThrowIfCancellationRequested();
-            if (SemanticSyntax.Name(current) is BindingPatternNode pattern)
-                foreach (var element in pattern.Elements ?? new([])) pending.Push(element);
-            else if (SemanticSyntax.Name(current) is not null && await checker.IsDeclarationVisibleAsync(current, Cancellation)) return true;
+            stack[count++] = node;
+            while (count > 0)
+            {
+                var current = stack[--count];
+                Cancellation.ThrowIfCancellationRequested();
+                var name = SemanticSyntax.Name(current);
+                if (name is BindingPatternNode pattern)
+                {
+                    if (pattern.Elements is { Count: > 0 } elements)
+                        for (int i = 0; i < elements.Count; i++)
+                        {
+                            if (count == stack.Length)
+                            {
+                                var larger = System.Buffers.ArrayPool<SyntaxNode>.Shared.Rent(stack.Length * 2);
+                                Array.Copy(stack, larger, count);
+                                System.Buffers.ArrayPool<SyntaxNode>.Shared.Return(stack, clearArray: true);
+                                stack = larger;
+                            }
+                            stack[count++] = elements[i];
+                        }
+                }
+                else if (name is not null && await checker.IsDeclarationVisibleAsync(current, Cancellation).ConfigureAwait(false))
+                    return true;
+            }
+            return false;
         }
-        return false;
+        finally { System.Buffers.ArrayPool<SyntaxNode>.Shared.Return(stack, clearArray: true); }
     }
     private bool StripInternal(SyntaxNode node)
     {

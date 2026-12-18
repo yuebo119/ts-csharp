@@ -55,8 +55,9 @@ internal sealed class ObjectRelations(TypeContext context, TypeAlgebra algebra, 
             return await WeakAsync(substitution.BaseType, cancellation).ConfigureAwait(false);
         if (type is IntersectionType intersection)
         {
-            foreach (var part in intersection.Types)
-                if (!await WeakAsync(part, cancellation).ConfigureAwait(false))
+            var parts = intersection.TypesSpan;
+            for (int i = 0; i < parts.Length; i++)
+                if (!await WeakAsync(parts[i], cancellation).ConfigureAwait(false))
                     return false;
             return true;
         }
@@ -69,8 +70,9 @@ internal sealed class ObjectRelations(TypeContext context, TypeAlgebra algebra, 
 
     internal async ValueTask<bool> CommonPropertiesAsync(Type source, Type target, bool jsx, CancellationToken cancellation = default)
     {
-        foreach (var property in await properties.GetAsync(source, cancellation).ConfigureAwait(false))
-            if (await KnownAsync(target, property.Name, jsx, cancellation).ConfigureAwait(false))
+        var sourceProperties = await properties.GetAsync(source, cancellation).ConfigureAwait(false);
+        for (int i = 0; i < sourceProperties.Count; i++)
+            if (await KnownAsync(target, sourceProperties[i].Name, jsx, cancellation).ConfigureAwait(false))
                 return true;
         return false;
     }
@@ -113,9 +115,10 @@ internal sealed class ObjectRelations(TypeContext context, TypeAlgebra algebra, 
             return await ExcessTargetAsync(substitution.BaseType, cancellation).ConfigureAwait(false);
         if (type is UnionOrIntersectionType composite)
         {
-            foreach (var part in composite.Types)
+            var parts = composite.TypesSpan;
+            for (int i = 0; i < parts.Length; i++)
             {
-                bool result = await ExcessTargetAsync(part, cancellation).ConfigureAwait(false);
+                bool result = await ExcessTargetAsync(parts[i], cancellation).ConfigureAwait(false);
                 if (type is UnionType && result)
                     return true;
                 if (type is IntersectionType && !result)
@@ -161,8 +164,9 @@ internal sealed class ObjectRelations(TypeContext context, TypeAlgebra algebra, 
             && !await host.EmptyArrayAsync(source, cancellation).ConfigureAwait(false) && source is not TypeReference { Target: TupleType };
         var targetProperties = await properties.GetAsync(target, cancellation).ConfigureAwait(false);
         List<Symbol>? missing = null;
-        foreach (var property in targetProperties)
+        for (int i = 0; i < targetProperties.Count; i++)
         {
+            var property = targetProperties[i];
             if (property.ValueDeclaration is { } d && SemanticSyntax.IsStatic(d) && (d as INamedNode)?.Name is PrivateIdentifierNode)
                 continue;
             if ((requireOptional || (property.Flags & SymbolFlags.Optional) == 0 && (property.CheckFlags & CheckFlags.Partial) == 0)
@@ -219,13 +223,20 @@ internal sealed class ObjectRelations(TypeContext context, TypeAlgebra algebra, 
             return Ternary.False;
         }
         if ((target.ObjectFlags & ObjectFlags.ObjectLiteral) != 0)
-            foreach (var property in await properties.GetAsync(source, cancellation).ConfigureAwait(false))
+        {
+            var sourceProperties = await properties.GetAsync(source, cancellation).ConfigureAwait(false);
+            for (int i = 0; i < sourceProperties.Count; i++)
+            {
+                var property = sourceProperties[i];
                 if (excluded?.Contains(property.Name) != true
                     && await properties.ObjectPropertyAsync(target, property.Name, cancellation).ConfigureAwait(false) is null)
                     return Ternary.False;
+            }
+        }
         Ternary result = Ternary.True;
-        foreach (var targetProperty in targetProperties)
+        for (int i = 0; i < targetProperties.Count; i++)
         {
+            var targetProperty = targetProperties[i];
             if (excluded?.Contains(targetProperty.Name) == true
                 || (targetProperty.Flags & SymbolFlags.Prototype) != 0
                 || optionalsOnly && (targetProperty.Flags & SymbolFlags.Optional) == 0)
@@ -541,8 +552,9 @@ internal sealed class ObjectRelations(TypeContext context, TypeAlgebra algebra, 
         cancellation.ThrowIfCancellationRequested();
         if (type is IntersectionType intersection)
         {
-            foreach (var part in intersection.Types)
-                if (!await InferableIndexAsync(part, cancellation).ConfigureAwait(false))
+            var parts = intersection.TypesSpan;
+            for (int i = 0; i < parts.Length; i++)
+                if (!await InferableIndexAsync(parts[i], cancellation).ConfigureAwait(false))
                     return false;
             return true;
         }
@@ -565,8 +577,9 @@ internal sealed class ObjectRelations(TypeContext context, TypeAlgebra algebra, 
             cancellation).ConfigureAwait(false)
             : source is ObjectType obj ? (await members.ResolveAsync(obj, cancellation).ConfigureAwait(false)).Properties ?? [] : [];
         Ternary result = Ternary.True;
-        foreach (var property in list)
+        for (int i = 0; i < list.Count; i++)
         {
+            var property = list[i];
             if ((source.ObjectFlags & ObjectFlags.JsxAttributes) != 0 && property.Name.Span.Contains((byte)'-'))
                 continue;
             if (!await indexes.ApplicableTypeAsync(

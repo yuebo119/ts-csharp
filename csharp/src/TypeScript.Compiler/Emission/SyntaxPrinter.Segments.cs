@@ -43,11 +43,12 @@ public sealed partial class SyntaxPrinter
 
         var ranges = PlanSegments(statements, prologue, k);
         var segments = new EmitTextWriter[k];
+        int segmentCapacity = Math.Max(1024, tree.Source.Length / k + 512);
         Parallel.For(0, k, new ParallelOptions { CancellationToken = cancellation, MaxDegreeOfParallelism = k }, i =>
         {
             // A range pushes three parts per statement at once, so the work stack can be sized for it.
             var member = new SyntaxPrinter(options, context, ranges[i].Count * 3 + 64);
-            var writer = new EmitTextWriter(options.NewLine);
+            var writer = new EmitTextWriter(options.NewLine, capacity: segmentCapacity);
             member.PrintStatementRange(tree, writer, ranges[i].Start, ranges[i].Count, cancellation);
             segments[i] = writer;
         });

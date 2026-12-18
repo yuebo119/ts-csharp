@@ -66,7 +66,7 @@ internal sealed class RelationSession(
         CancellationToken cancellation = default) =>
         RecursiveAsync(source, target, intersection, flags, reportErrors, structured, static compare => compare(), reportOverflow, cancellation);
 
-    internal async ValueTask<Ternary> RecursiveAsync<TState>(
+    internal ValueTask<Ternary> RecursiveAsync<TState>(
         Type source,
         Type target,
         IntersectionState intersection,
@@ -78,9 +78,10 @@ internal sealed class RelationSession(
         CancellationToken cancellation = default)
     {
         active++;
+        ValueTask<Ternary> pending;
         try
         {
-            return await RecursiveCoreAsync(
+            pending = RecursiveCoreAsync(
                 source,
                 target,
                 intersection,
@@ -89,7 +90,28 @@ internal sealed class RelationSession(
                 comparisonState,
                 structured,
                 reportOverflow,
-                cancellation).ConfigureAwait(false);
+                cancellation);
+        }
+        catch
+        {
+            if (active == 1)
+                Abort();
+            active--;
+            throw;
+        }
+        if (pending.IsCompletedSuccessfully)
+        {
+            active--;
+            return ValueTask.FromResult(pending.Result);
+        }
+        return AwaitRecursiveAsync(pending);
+    }
+
+    private async ValueTask<Ternary> AwaitRecursiveAsync(ValueTask<Ternary> pending)
+    {
+        try
+        {
+            return await pending.ConfigureAwait(false);
         }
         catch
         {

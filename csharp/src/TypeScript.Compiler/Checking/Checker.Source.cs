@@ -773,10 +773,38 @@ internal sealed partial class Checker
         }
     }
 
+    private static bool ContextualTypeCannotHaveDeprecatedMembers(Type contextual)
+    {
+        // A structured contextual type whose every declaration carries no `@deprecated` JSDoc flag
+        // cannot yield a deprecated property; skip the per-property member lookups. Heritage or
+        // non-object contexts fall back to the full walk.
+        if (contextual is not ObjectType obj || contextual is UnionOrIntersectionType or MappedType)
+            return false;
+        if (obj.Symbol is not { } symbol || symbol.Declarations.Length == 0)
+            return false;
+        for (int d = 0; d < symbol.Declarations.Length; d++)
+        {
+            NodeList? members = symbol.Declarations[d] switch
+            {
+                TypeLiteralNode literal => literal.Members,
+                ObjectLiteralExpressionNode objectLiteral => objectLiteral.Properties,
+                InterfaceDeclarationNode declaration when declaration.HeritageClauses is not { Count: > 0 } => declaration.Members,
+                ClassDeclarationNode declaration when declaration.HeritageClauses is not { Count: > 0 } => declaration.Members,
+                _ => null
+            };
+            if (members is null)
+                return false;
+            for (int i = 0; i < members.Count; i++)
+                if ((members[i].Flags & NodeFlags.PossiblyContainsDeprecatedTag) != 0)
+                    return false;
+        }
+        return true;
+    }
+
     private async ValueTask ContextualDeprecationsAsync(SyntaxNode node, CancellationToken cancellation)
     {
         var contextual = await Contexts.ApparentAsync(node, cancellation: cancellation).ConfigureAwait(false);
-        if (contextual is null)
+        if (contextual is null || ContextualTypeCannotHaveDeprecatedMembers(contextual))
             return;
         foreach (var member in (node is ObjectLiteralExpressionNode literal ? literal.Properties : ((JsxAttributesNode)node).Properties)!)
         {

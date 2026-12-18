@@ -16,7 +16,12 @@ public sealed partial class CompilerProgram
     internal ValueTask<EmitResult> EmitWithCheckerAsync(EmitOptions emitOptions, Checker checker, CancellationToken cancellation)
         => EmitCoreAsync(emitOptions, checker, cancellation);
 
-    private async ValueTask<EmitResult> EmitCoreAsync(EmitOptions? emitOptions, Checker? externalChecker, CancellationToken cancellation)
+    /// <summary>Transforms the target files on the caller's checker and queues print/write jobs on
+    /// the supplied worker scheduler; results are collected from <paramref name="deferred"/>.</summary>
+    internal ValueTask<EmitResult> EmitWithCheckerDeferredAsync(EmitOptions emitOptions, Checker checker, DeferredEmitResult deferred, CancellationToken cancellation)
+        => EmitCoreAsync(emitOptions with { DeferredResult = deferred }, checker, cancellation, deferred);
+
+    private async ValueTask<EmitResult> EmitCoreAsync(EmitOptions? emitOptions, Checker? externalChecker, CancellationToken cancellation, DeferredEmitResult? deferred = null)
     {
         cancellation.ThrowIfCancellationRequested();
         emitOptions ??= new();
@@ -47,6 +52,11 @@ public sealed partial class CompilerProgram
             if (!SourceFileMayBeEmitted(source, forceDeclarations, forceJavaScript)) continue;
             var paths = GetOutputPaths(source, forceDeclarations, forceJavaScript, emitOptions.Force && emitOptions.Only == EmitOnly.Declarations);
             var emitter = new FileEmitter(this, checker, source, emitOptions, cancellation);
+            if (deferred is not null)
+            {
+                await emitter.EmitAsync(paths);
+                continue;
+            }
             var result = await emitter.EmitAsync(paths);
             skipped |= result.EmitSkipped;
             diagnostics.AddRange(result.Diagnostics);
@@ -140,6 +150,8 @@ public sealed partial class CompilerProgram
             // transform starts first and overlaps that transform too.
             Task? javascriptPrint = null;
             Task<DeclarationPass>? declaration = null;
+            bool deferredMode = emitOptions.DeferredResult is not null && emitOptions.PrintScheduler is not null;
+            Task<EmitResult>? pendingPrint = null;
             try
             {
                 bool wantJavaScript = emitOptions.Only is EmitOnly.All or EmitOnly.JavaScript && paths.JavaScript.Length != 0;
@@ -151,11 +163,12 @@ public sealed partial class CompilerProgram
                     && options.DeclarationMap != true;
                 bool javascriptBlocked = wantJavaScript && !emitOptions.Force
                     && (options.NoEmit == true || program.IsEmitBlocked(paths.JavaScript));
+                SourceFeatures.Flags? scriptFeatures = null;
                 // Starting the second transform on a worker costs a thread hand-off and, for small
                 // files, buys nothing: the two transforms together finish faster than the hand-off.
                 if (wantJavaScript && !javascriptBlocked && wantDeclaration && !cachedDeclaration && emitOptions.PipelineDeclarationTransform
                     && !emitOptions.Force && source.Statements is { Count: >= ParallelTransformMinStatements }
-                    && ScriptTransformer.IsCheckerFree(source, options))
+                    && ScriptTransformer.IsCheckerFree(source, options, scriptFeatures ??= SourceFeatures.Scan(source)))
                 {
                     // Prime the program's per-file caches on this thread before either transform reads
                     // them concurrently.
@@ -170,14 +183,22 @@ public sealed partial class CompilerProgram
                         var context = new EmitContext();
                         SourceFileNode tree;
                         using (CompilationCapture.Measure("transform"u8))
-                            tree = await ScriptTransformer.TransformAsync(source, context, program, checker, cancellation);
+                            tree = await ScriptTransformer.TransformAsync(source, context, program, checker, cancellation, scriptFeatures);
                         var printer = new SyntaxPrinter(new()
                         {
                             RemoveComments = options.RemoveComments == true, NewLine = NewLine,
                             NoEmitHelpers = options.NoEmitHelpers == true, TargetYear = options.EmitTargetYear,
                             InlineSources = options.InlineSources == true
                         }, context, 3 * (tree.Statements?.Count ?? 0) + PendingCapacityMargin);
-                        if (emitOptions.PipelineDeclarationTransform && emitOptions.Only == EmitOnly.All && paths.Declaration.Length != 0)
+                        if (deferredMode)
+                        {
+                            var snapshot = DiagnosticCollection.SortAndDeduplicate(diagnostics);
+                            var jsTree = tree;
+                            var jsPrinter = printer;
+                            pendingPrint = SchedulePrint(emitOptions.DeferredResult!, () =>
+                                PrintJobAsync(jsTree, jsPrinter, paths.JavaScript, paths.SourceMap, options.SourceMap == true, options.InlineSourceMap == true, snapshot), null);
+                        }
+                        else if (emitOptions.PipelineDeclarationTransform && emitOptions.Only == EmitOnly.All && paths.Declaration.Length != 0)
                             // Off the calling thread: PrintAsync prints synchronously before its first
                             // await, so without Task.Run the JavaScript print would finish before the
                             // declaration transform ever started and nothing would overlap.
@@ -201,9 +222,20 @@ public sealed partial class CompilerProgram
                         diagnostics.AddRange(cached.Diagnostics);
                         if (!cachedSkip)
                         {
-                            using (CompilationCapture.Measure("print"u8))
-                                await WriteAsync(paths.Declaration, cached.Text,
-                                    new(source, -1, DiagnosticCollection.SortAndDeduplicate(diagnostics)), paths.Declaration);
+                            if (deferredMode)
+                            {
+                                var snapshot = DiagnosticCollection.SortAndDeduplicate(diagnostics);
+                                var data = new EmitWriteFileData(source, -1, snapshot);
+                                var declarationPath = paths.Declaration;
+                                var cachedText = cached.Text;
+                                pendingPrint = SchedulePrint(emitOptions.DeferredResult!, () => WriteDeferredJobAsync(declarationPath, cachedText, data), pendingPrint);
+                            }
+                            else
+                            {
+                                using (CompilationCapture.Measure("print"u8))
+                                    await WriteAsync(paths.Declaration, cached.Text,
+                                        new(source, -1, DiagnosticCollection.SortAndDeduplicate(diagnostics)), paths.Declaration);
+                            }
                         }
                     }
                     else
@@ -232,8 +264,22 @@ public sealed partial class CompilerProgram
                                     ? new(file.FileName, file.Source, position) : mapping.Map.TryMapExactPosition(position, out int original)
                                         ? new(originalName, mapping.Original, original) : null
                             }, pass.Context, 3 * (tree.Statements?.Count ?? 0) + PendingCapacityMargin);
-                            using (CompilationCapture.Measure("print"u8))
-                                await PrintAsync(tree, printer, paths.Declaration, paths.DeclarationMap, !signature && options.DeclarationMap == true, false);
+                            if (deferredMode)
+                            {
+                                var snapshot = DiagnosticCollection.SortAndDeduplicate(diagnostics);
+                                var declTree = tree;
+                                var declPrinter = printer;
+                                var declarationPath = paths.Declaration;
+                                var declarationMap = paths.DeclarationMap;
+                                bool declarationMapRequested = !signature && options.DeclarationMap == true;
+                                pendingPrint = SchedulePrint(emitOptions.DeferredResult!, () =>
+                                    PrintJobAsync(declTree, declPrinter, declarationPath, declarationMap, declarationMapRequested, false, snapshot), pendingPrint);
+                            }
+                            else
+                            {
+                                using (CompilationCapture.Measure("print"u8))
+                                    await PrintAsync(tree, printer, paths.Declaration, paths.DeclarationMap, !signature && options.DeclarationMap == true, false);
+                            }
                         }
                     }
                 }
@@ -247,7 +293,32 @@ public sealed partial class CompilerProgram
                     paths.JavaScript.Length != 0 ? paths.JavaScript : paths.Declaration,
                     System.Diagnostics.Stopwatch.GetTimestamp() - emitFileStarted);
             }
+            if (deferredMode)
+            {
+                if (skipped) emitOptions.DeferredResult!.MarkSkipped();
+                emitOptions.DeferredResult!.AddDiagnostics(diagnostics);
+                return new EmitResult(skipped, [], [], []);
+            }
             return new(skipped, DiagnosticCollection.SortAndDeduplicate(diagnostics), emitted.ToArray(), maps.ToArray());
+        }
+
+        private Task<EmitResult> SchedulePrint(DeferredEmitResult deferred, Func<ValueTask<EmitResult>> work, Task<EmitResult>? previous)
+        {
+            Task<EmitResult> task = emitOptions.PrintScheduler!.Schedule(async () =>
+            {
+                using (CompilationCapture.Measure("print"u8))
+                    return await work().ConfigureAwait(false);
+            }, previous, cancellation);
+            deferred.Add(task);
+            return task;
+        }
+
+        private async ValueTask<EmitResult> WriteDeferredJobAsync(Utf8String path, Utf8String text, EmitWriteFileData data)
+        {
+            List<Diagnostic> jobDiagnostics = [];
+            List<Utf8String> jobEmitted = [];
+            await WriteCoreAsync(path, text, data, path, jobDiagnostics, jobEmitted).ConfigureAwait(false);
+            return new EmitResult(false, jobDiagnostics, jobEmitted, []);
         }
 
         private sealed record DeclarationPass(SourceFileNode Tree, EmitContext Context, IReadOnlyList<Diagnostic> Diagnostics,

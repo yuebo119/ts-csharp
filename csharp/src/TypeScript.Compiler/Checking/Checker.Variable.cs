@@ -44,6 +44,9 @@ internal sealed partial class Checker : IVariableTypeHost
 
     public void CheckDeclarationFlags(SyntaxNode node, Symbol symbol, CancellationToken cancellation)
     {
+        // A single declaration that owns the symbol cannot conflict with any other declaration.
+        if (symbol.Declarations.Length == 1 && ReferenceEquals(symbol.ValueDeclaration, node))
+            return;
         bool Same(SyntaxNode left, SyntaxNode right)
         {
             if (left is ParameterDeclarationNode && right is VariableDeclarationNode

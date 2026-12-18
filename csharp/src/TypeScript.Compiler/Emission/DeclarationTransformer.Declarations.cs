@@ -15,20 +15,33 @@ internal sealed partial class DeclarationTransformer
     private async ValueTask<SyntaxNode> TypeAliasAsync(TypeAliasDeclarationNode node)
     {
         needsDeclare = false;
+        var modifiers = Modifiers(node);
+        var typeParameters = await VisitListAsync(node.TypeParameters);
+        var type = await VisitAsync(node.Type);
+        if (ReferenceEquals(modifiers, node.Modifiers) && ReferenceEquals(typeParameters, node.TypeParameters)
+            && ReferenceEquals(type, node.Type))
+            return node;
         var result = Context.Clone(node);
-        result.Modifiers = Modifiers(node);
-        result.TypeParameters = await VisitListAsync(node.TypeParameters);
-        result.Type = await VisitAsync(node.Type);
+        result.Modifiers = modifiers;
+        result.TypeParameters = typeParameters;
+        result.Type = type;
         return result;
     }
 
     private async ValueTask<SyntaxNode> InterfaceAsync(InterfaceDeclarationNode node)
     {
+        var modifiers = Modifiers(node);
+        var typeParameters = await VisitListAsync(node.TypeParameters);
+        var heritageClauses = await VisitListAsync(node.HeritageClauses);
+        var members = await VisitListAsync(node.Members);
+        if (ReferenceEquals(modifiers, node.Modifiers) && ReferenceEquals(typeParameters, node.TypeParameters)
+            && ReferenceEquals(heritageClauses, node.HeritageClauses) && ReferenceEquals(members, node.Members))
+            return node;
         var result = Context.Clone(node);
-        result.Modifiers = Modifiers(node);
-        result.TypeParameters = await VisitListAsync(node.TypeParameters);
-        result.HeritageClauses = await VisitListAsync(node.HeritageClauses);
-        result.Members = await VisitListAsync(node.Members);
+        result.Modifiers = modifiers;
+        result.TypeParameters = typeParameters;
+        result.HeritageClauses = heritageClauses;
+        result.Members = members;
         return result;
     }
 
@@ -70,13 +83,30 @@ internal sealed partial class DeclarationTransformer
         else
             declarations = await VisitListAsync(sourceDeclarations);
         if (declarations is null || declarations.Count == 0) return visitedImports is { Count: > 0 } ? F.NewSyntaxList(visitedImports.AsSpan().ToArray()) : null;
-        var updatedList = Context.Clone(list);
-        updatedList.Declarations = declarations;
-        if ((list.Flags & NodeFlags.Using) != 0) updatedList.Flags = NodeFlags.Const;
+        var modifiers = Modifiers(node);
+        var listChanged = (list.Flags & NodeFlags.Using) != 0 || !ReferenceEquals(declarations, sourceDeclarations);
+        VariableDeclarationListNode updatedList;
+        if (listChanged)
+        {
+            updatedList = Context.Clone(list);
+            updatedList.Declarations = declarations;
+            if ((list.Flags & NodeFlags.Using) != 0) updatedList.Flags = NodeFlags.Const;
+        }
+        else updatedList = list;
+        var hasImports = visitedImports is { Count: > 0 };
+        if (!hasImports && ReferenceEquals(updatedList, list))
+        {
+            if (ReferenceEquals(modifiers, node.Modifiers)) return node;
+            // Only the modifier list differs (commonly the added declare keyword). Keep the
+            // original statement and let the declaration printer read the replacement modifiers
+            // from the emit context instead of cloning every variable statement in the file.
+            Context.SetModifiersOverride(node, modifiers);
+            return node;
+        }
         var result = Context.Clone(node);
-        result.Modifiers = Modifiers(node);
+        result.Modifiers = modifiers;
         result.DeclarationList = updatedList;
-        return visitedImports is { Count: > 0 } ? F.NewSyntaxList([.. visitedImports, result]) : result;
+        return hasImports ? F.NewSyntaxList([.. visitedImports!, result]) : result;
     }
 
     private async ValueTask<SyntaxNode?> VariableAsync(VariableDeclarationNode node)
@@ -143,11 +173,21 @@ internal sealed partial class DeclarationTransformer
             finally { ArrayPool<SyntaxNode>.Shared.Return(stack, clearArray: true); }
         }
         suppressDiagnostics = true;
+        var name = node.Name is IdentifierNode ? node.Name : await BindingNameAsync(node.Name);
+        var type = await EnsureTypeAsync(node);
+        var initializer = await InitializerAsync(node);
+        if (node.ExclamationToken is null && ReferenceEquals(name, node.Name) && ReferenceEquals(type, node.Type)
+            && (ReferenceEquals(initializer, node.Initializer) || initializer is null))
+        {
+            if (initializer is null && node.Initializer is not null)
+                Context.SetOmitInitializer(node);
+            return node;
+        }
         var result = Context.Clone(node);
-        result.Name = await BindingNameAsync(node.Name);
+        result.Name = name;
         result.ExclamationToken = null;
-        result.Type = await EnsureTypeAsync(node);
-        result.Initializer = await InitializerAsync(node);
+        result.Type = type;
+        result.Initializer = initializer;
         return result;
     }
 

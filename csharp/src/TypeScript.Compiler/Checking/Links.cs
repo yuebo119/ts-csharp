@@ -30,15 +30,118 @@ internal sealed class LinkStore<TKey, TValue> where TKey : class where TValue : 
     }
 }
 
+// Synthetic property symbols created by a checker (object-literal members and similar) are
+// checker-private, so their value links live on the symbol itself instead of occupying the
+// shared per-checker link table. Shared program symbols keep using that table.
+internal sealed class TransientPropertySymbol(SymbolFlags flags, Utf8String name) : Symbol(flags, name)
+{
+    internal ValueSymbolLinks? OwnedLinks { get; set; }
+}
+
+internal sealed class SymbolValueLinks
+{
+    private readonly RefMap<Symbol, ValueSymbolLinks> values = new();
+
+    internal int Count => values.Count;
+
+    internal ValueSymbolLinks Get(Symbol key)
+    {
+        if (key is TransientPropertySymbol { OwnedLinks: { } owned })
+            return owned;
+        ref var value = ref values.GetValueRefOrAddDefault(key, out _);
+        if (value is null)
+        {
+            Diagnostics.CompilationCapture.CountLinkCreate();
+            value = new();
+        }
+        return value;
+    }
+
+    internal ValueSymbolLinks GetOwned(Symbol key)
+    {
+        if (key is not TransientPropertySymbol transient)
+            return Get(key);
+        if (transient.OwnedLinks is { } owned)
+            return owned;
+        Diagnostics.CompilationCapture.CountLinkCreate();
+        return transient.OwnedLinks = new();
+    }
+
+    internal ValueSymbolLinks? TryGet(Symbol key)
+        => key is TransientPropertySymbol { OwnedLinks: { } owned } ? owned : values.TryGet(key);
+
+    internal bool Has(Symbol key)
+        => key is TransientPropertySymbol { OwnedLinks: not null } || values.TryGet(key) is not null;
+
+    internal bool Remove(Symbol key)
+    {
+        if (key is TransientPropertySymbol transient && transient.OwnedLinks is not null)
+        {
+            transient.OwnedLinks = null;
+            return true;
+        }
+        return values.Remove(key);
+    }
+}
+
 internal sealed class ValueSymbolLinks
 {
     internal Type? ResolvedType { get; set; }
-    internal Type? WriteType { get; set; }
     internal Symbol? Target { get; set; }
-    internal TypeMapper? Mapper { get; set; }
     internal Type? NameType { get; set; }
-    internal Type? ContainingType { get; set; }
-    internal bool FunctionOrConstructorChecked { get; set; }
+
+    // Write types, mappers, containing types and overload check state are only used by a
+    // minority of symbols; keep them out of the per-symbol link header so the common
+    // object-literal property and variable links stay compact.
+    private ValueSymbolLinksExtra? extra;
+
+    internal Type? WriteType
+    {
+        get => extra?.WriteType;
+        set
+        {
+            if (value is null && extra is null) return;
+            (extra ??= new()).WriteType = value;
+        }
+    }
+
+    internal TypeMapper? Mapper
+    {
+        get => extra?.Mapper;
+        set
+        {
+            if (value is null && extra is null) return;
+            (extra ??= new()).Mapper = value;
+        }
+    }
+
+    internal Type? ContainingType
+    {
+        get => extra?.ContainingType;
+        set
+        {
+            if (value is null && extra is null) return;
+            (extra ??= new()).ContainingType = value;
+        }
+    }
+
+    internal bool FunctionOrConstructorChecked
+    {
+        get => extra?.FunctionOrConstructorChecked ?? false;
+        set
+        {
+            if (!value && extra is null) return;
+            (extra ??= new()).FunctionOrConstructorChecked = value;
+        }
+    }
+
+    private sealed class ValueSymbolLinksExtra
+    {
+        internal Type? WriteType;
+        internal TypeMapper? Mapper;
+        internal Type? ContainingType;
+        internal bool FunctionOrConstructorChecked;
+    }
 }
 
 internal sealed class AliasSymbolLinks
@@ -125,7 +228,7 @@ internal sealed class SignatureLinks
 
 internal sealed class CheckerLinks
 {
-    internal LinkStore<Symbol, ValueSymbolLinks> Values { get; } = new();
+    internal SymbolValueLinks Values { get; } = new();
     internal LinkStore<Symbol, DeferredSymbolLinks> DeferredSymbols { get; } = new();
     internal LinkStore<Symbol, AliasSymbolLinks> Aliases { get; } = new();
     internal LinkStore<Symbol, MappedSymbolLinks> MappedSymbols { get; } = new();

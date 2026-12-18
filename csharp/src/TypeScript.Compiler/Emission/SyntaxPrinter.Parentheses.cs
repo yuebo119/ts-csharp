@@ -286,6 +286,11 @@ public sealed partial class SyntaxPrinter
 
     private bool TypeNeedsParentheses(SyntaxNode parent, SyntaxNode child)
     {
+        // Every kind not listed here yields minimum 0 in the switch below and false from
+        // InExtendsForChild, so only type-shaping parents can ever wrap a child type.
+        if (parent.Kind is not (K.ArrayType or K.OptionalType or K.IndexedAccessType or K.UnionType or K.IntersectionType
+            or K.TypeOperator or K.ConditionalType or K.TypeParameter or K.FunctionType or K.ConstructorType))
+            return false;
         int minimum = parent.Kind switch
         {
             K.ArrayType or K.OptionalType => 6,

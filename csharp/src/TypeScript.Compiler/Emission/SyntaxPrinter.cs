@@ -159,14 +159,17 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
             initialCapacity = capacity > 0 ? capacity : 64;
         }
 
+        internal int highWater;
+
         internal void Clear()
         {
-            if (count > 0)
+            if (highWater > 0)
             {
-                Array.Clear(targets, 0, count);
-                Array.Clear(texts, 0, count);
-                count = 0;
+                Array.Clear(targets, 0, highWater);
+                Array.Clear(texts, 0, highWater);
+                highWater = 0;
             }
+            count = 0;
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -183,6 +186,7 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
                 Array.Resize(ref flags, size);
             }
             count = index + 1;
+            if (count > highWater) highWater = count;
             return index;
         }
 
@@ -511,6 +515,7 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
         states.Clear();
         detachedComments.Clear();
         snippetTabStop = -1;
+        cancellationBudget = 128;
     }
 
     private void EndWrite()
@@ -524,6 +529,8 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
         nameGenerator = null!;
     }
 
+    private int cancellationBudget;
+
     private void DrainPending()
     {
         while (pending.count > 0)
@@ -532,15 +539,55 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
             var target = pending.targets[index];
             uint flags = pending.flags[index];
             int data = pending.data[index];
-            pending.targets[index] = null;
             Utf8String partText = default;
             if ((flags & Part.TextSetFlag) != 0)
-            {
                 partText = pending.texts[index];
-                pending.texts[index] = default;
-            }
             if (flags == 0 && target is null) continue;
-            cancellation.ThrowIfCancellationRequested();
+            // A large file drains millions of parts; testing the token on every one costs more than
+            // it protects. Checking every 128 parts still bounds cancellation latency to a few
+            // microseconds of print work.
+            if (--cancellationBudget <= 0)
+            {
+                cancellationBudget = 128;
+                cancellation.ThrowIfCancellationRequested();
+            }
+            // The token stream is dominated by plain text, node headers and end markers; handle
+            // the exact flag values before the general multi-flag cascade.
+            if (flags == Part.EndNodeFlag)
+            {
+                EndNode();
+                continue;
+            }
+            if (flags == Part.TextSetFlag)
+            {
+                Code(partText, false);
+                continue;
+            }
+            if (flags == (Part.TextSetFlag | Part.RawFlag))
+            {
+                writer.Write(partText);
+                continue;
+            }
+            if (flags == Part.NewLineFlag)
+            {
+                writer.WriteLine();
+                continue;
+            }
+            if (flags == Part.TrailingSemicolonFlag)
+            {
+                writer.WriteTrailingSemicolon();
+                continue;
+            }
+            if (flags == 0 && target is SyntaxNode childNode)
+            {
+                BeginNode(childNode);
+                pending.Push(new(EndNode: true));
+                if (snippetTabStop >= 0)
+                    pending.Push(new(Text: Utf8String.FromString("$" + snippetTabStop.ToString(System.Globalization.CultureInfo.InvariantCulture)), Raw: true));
+                else
+                    Emit(childNode);
+                continue;
+            }
             if ((flags & (Part.IndentUpFlag | Part.IndentDownFlag)) != 0)
             {
                 if ((flags & Part.IndentUpFlag) != 0)
@@ -670,8 +717,14 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
         // shape probed the reference dictionary up to four times for the same node.
         var data = context.TryData(node);
         var flags = data?.Flags ?? 0;
-        bool functionBody = node is BlockNode && states.TryPeek(out var parent) && parent.Node is IFunctionSignature or ClassStaticBlockDeclarationNode;
-        bool parenthesized = states.TryPeek(out var enclosing) && NeedsParentheses(enclosing.Node, node);
+        NodeState? enclosing = null;
+        bool functionBody = false, parenthesized = false;
+        if (states.TryPeek(out var topState))
+        {
+            enclosing = topState;
+            functionBody = node is BlockNode && topState.Node is IFunctionSignature or ClassStaticBlockDeclarationNode;
+            parenthesized = NeedsParentheses(topState.Node, node);
+        }
         bool arrowBody = parenthesized && enclosing?.Node is ArrowFunctionNode { Body: { } body } && body == node;
         if (parenthesized && !arrowBody)
             writer.Write("("u8);
@@ -682,7 +735,10 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
         state.Parenthesized = parenthesized;
         state.FunctionBody = functionBody;
         state.InExtends = !parenthesized && enclosing is not null && InExtendsForChild(enclosing.Node, node);
-        state.Comments = !functionBody && !commentsDisabled && sourceFile is not null && node is not SourceFileNode;
+        // Without source comments or synthetic comments the per-node comment side-table probes
+        // below can only return empty lists; fold both into the state flag.
+        state.Comments = !functionBody && !commentsDisabled && sourceFile is not null && node is not SourceFileNode
+            && (sourceHasComments || context.CommentCount != 0);
         state.Maps = !functionBody && !mapsDisabled && sourceFile is not null && sourceMap is not null && node is not SourceFileNode;
         state.OldCommentsDisabled = commentsDisabled;
         state.OldMapsDisabled = mapsDisabled;
@@ -757,7 +813,7 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
         if (state.Node is not SourceFileNode) positions?.Record(state.Node, writer.LastNonTriviaPosition, true);
         if (state.Parenthesized)
             writer.Write(")"u8);
-        if (states.TryPeek(out var parent) && state.Node.End >= 0 && state.Node.End <= parent.Node.End)
+        if (!fastCode && states.TryPeek(out var parent) && state.Node.End >= 0 && state.Node.End <= parent.Node.End)
             parent.Cursor = Math.Max(parent.Cursor, Math.Max(state.Node.End, context.GetTypeNode(state.Node)?.End ?? -1));
         if (statePool.Count < 64)
             statePool.Push(state);
@@ -1046,6 +1102,22 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
             pending.Push(ListPosition(nodes as NodeList));
             return;
         }
+        // Single-element lists with no surrounding text are the dominant shape for variable
+        // declaration lists; skip the temporary PartBlock round-trip entirely.
+        if (fastCode && positions is null && !indent && nodes is NodeList { Count: 1 } single && before.Length == 0 && after.Length == 0)
+        {
+            var only = single[0];
+            if (separator == Utf8Literals.CommaSpace && (context.GetFlags(only) & EmitFlags.StartOnNewLine) != 0)
+            {
+                pending.PushIndent(-1);
+                pending.PushNode(only);
+                pending.PushSimple(Part.NewLineFlag);
+                pending.PushIndent(1);
+            }
+            else
+                pending.PushNode(only);
+            return;
+        }
         var parts = RentPartBlock(4 * (nodes?.Count ?? 0) + 8);
         try
         {
@@ -1130,38 +1202,41 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
         }
     }
 
+    private NodeList? ModifiersOf(SyntaxNode node) => context.ModifiersOverride(node) ?? (node as IModifiedNode)?.Modifiers;
+
     private Part Modifiers(SyntaxNode node)
     {
-        if (node is not IModifiedNode { Modifiers.Count: > 0 } modified)
+        var modifiers = ModifiersOf(node);
+        if (modifiers is not { Count: > 0 })
             return default;
         if (options.PreserveSourceNewlines)
         {
-            var preserved = RentPartBlock(3 * modified.Modifiers.Count + 4);
-            for (int start = 0; start < modified.Modifiers.Count;)
+            var preserved = RentPartBlock(3 * modifiers.Count + 4);
+            for (int start = 0; start < modifiers.Count;)
             {
-                bool decorators = modified.Modifiers[start] is DecoratorNode;
+                bool decorators = modifiers[start] is DecoratorNode;
                 int end = start + 1;
-                while (end < modified.Modifiers.Count && (modified.Modifiers[end] is DecoratorNode) == decorators) end++;
+                while (end < modifiers.Count && (modifiers[end] is DecoratorNode) == decorators) end++;
                 if (!decorators || node is ClassDeclarationNode or ClassExpressionNode or PropertyDeclarationNode or MethodDeclarationNode
                     or GetAccessorDeclarationNode or SetAccessorDeclarationNode or ParameterDeclarationNode)
                 {
                     for (int i = start; i < end; i++)
                     {
-                        preserved.Add(ListBoundary(node, i == start ? null : modified.Modifiers[i - 1], modified.Modifiers[i], decorators && (i != start || node is not ParameterDeclarationNode), !decorators && i != start));
-                        preserved.AddNode(modified.Modifiers[i]);
+                        preserved.Add(ListBoundary(node, i == start ? null : modifiers[i - 1], modifiers[i], decorators && (i != start || node is not ParameterDeclarationNode), !decorators && i != start));
+                        preserved.AddNode(modifiers[i]);
                     }
-                    int listEnd = start == 0 && end == modified.Modifiers.Count || end == modified.Modifiers.Count - 1 ? modified.Modifiers.End : -1;
-                    if (ClosingLines(node, modified.Modifiers[end - 1], listEnd, decorators) > 0)
+                    int listEnd = start == 0 && end == modifiers.Count || end == modifiers.Count - 1 ? modifiers.End : -1;
+                    if (ClosingLines(node, modifiers[end - 1], listEnd, decorators) > 0)
                         preserved.AddSimple(Part.NewLineFlag);
                     else
                         preserved.AddText(Utf8Literals.Space);
                 }
                 start = end;
             }
-            return S(ListPosition(modified.Modifiers), new(Parts: preserved), ListPosition(modified.Modifiers, true));
+            return S(ListPosition(modifiers), new(Parts: preserved), ListPosition(modifiers, true));
         }
-        var parts = RentPartBlock(3 * modified.Modifiers.Count + 1);
-        foreach (var modifier in modified.Modifiers)
+        var parts = RentPartBlock(3 * modifiers.Count + 1);
+        foreach (var modifier in modifiers)
         {
             if (modifier is DecoratorNode)
             {
@@ -1222,7 +1297,8 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
     /// <summary>Container-free modifier sequence pushed straight onto the work stack.</summary>
     private void PushModifiers(SyntaxNode node)
     {
-        if (node is not IModifiedNode { Modifiers.Count: > 0 } modified)
+        var modifiers = ModifiersOf(node);
+        if (modifiers is not { Count: > 0 })
             return;
         if (options.PreserveSourceNewlines)
         {
@@ -1230,9 +1306,9 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
             if (!part.IsNone) pending.Push(part);
             return;
         }
-        for (int i = modified.Modifiers.Count - 1; i >= 0; i--)
+        for (int i = modifiers.Count - 1; i >= 0; i--)
         {
-            var modifier = modified.Modifiers[i];
+            var modifier = modifiers[i];
             if (modifier is DecoratorNode)
             {
                 if (node is not (ClassDeclarationNode or ClassExpressionNode or PropertyDeclarationNode or MethodDeclarationNode
@@ -1245,7 +1321,10 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
             else
             {
                 pending.PushText(Utf8Literals.Space);
-                pending.PushNode(modifier);
+                if (fastCode && positions is null && modifier is TokenNode token)
+                    pending.PushText(Syntax.TokenFacts.Text(token.Kind));
+                else
+                    pending.PushNode(modifier);
             }
         }
     }
@@ -1458,23 +1537,37 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
 
     private Utf8String? OriginalText(SyntaxNode node)
     {
-        if (options.TerminateUnterminatedLiterals && IsUnterminated(node)) return null;
         if (sourceFile is null || node.Parent is null || (node.Flags & (NodeFlags.Synthesized | NodeFlags.Reparsed | NodeFlags.JSDoc)) != 0 || node.Pos < 0 || node.End < node.Pos)
             return null;
-        if (node is IdentifierNode or PrivateIdentifierNode && SemanticSyntax.Source(node) != mostOriginalSource)
+        var original = sourceFile.Source.Text.Span;
+        if (node is IdentifierNode or PrivateIdentifierNode)
+        {
+            if (SemanticSyntax.Source(node) != mostOriginalSource)
+                return null;
+        }
+        else if (options.TerminateUnterminatedLiterals && IsUnterminated(node))
             return null;
         if (node.Pos == node.End)
             return Utf8String.Empty;
         int start = node.Pos;
-        if ((uint)start < (uint)sourceFile.Source.Length)
+        if ((uint)start < (uint)original.Length)
         {
-            // ASCII non-trivia starts cannot be preceded by trivia at this position; only the
-            // whitespace, comment and non-ASCII cases need the scanner.
-            byte first = sourceFile.Source.Text.Span[start];
-            if (first is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n' or (byte)'\v' or (byte)'\f' or (byte)'/' or >= 0x80)
+            // ASCII non-trivia starts cannot be preceded by trivia at this position. Plain ASCII
+            // whitespace (the overwhelmingly common leading trivia) is skipped in place; only
+            // comments and non-ASCII trivia need the scanner.
+            byte first = original[start];
+            if (first is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n' or (byte)'\v' or (byte)'\f')
+            {
+                int position = start + 1;
+                while (position < original.Length && original[position] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n' or (byte)'\v' or (byte)'\f')
+                    position++;
+                byte next = position < original.Length ? original[position] : (byte)0;
+                start = next is (byte)'/' or >= 0x80 ? SkipTrivia(position) : position;
+            }
+            else if (first is (byte)'/' or >= 0x80)
                 start = SkipTrivia(start);
         }
-        return start <= node.End && node.End <= sourceFile.Source.Length ? sourceFile.Source.Text[start..node.End] : null;
+        return start <= node.End && node.End <= original.Length ? sourceFile!.Source.Text[start..node.End] : null;
     }
 
     private Utf8String NumberText(NumericLiteralNode literal) => (literal.TokenFlags & TokenFlags.IsInvalid) == 0

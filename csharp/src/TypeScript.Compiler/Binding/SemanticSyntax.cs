@@ -18,6 +18,46 @@ internal static class SemanticSyntax
         return false;
     }
 
+    internal static bool IsSimpleKeywordKind(K kind) => kind is
+        K.NumberKeyword or K.StringKeyword or K.BooleanKeyword or K.AnyKeyword or K.UnknownKeyword or K.NeverKeyword
+        or K.VoidKeyword or K.UndefinedKeyword or K.ObjectKeyword or K.SymbolKeyword or K.BigIntKeyword;
+
+    // A type literal with only unmodified primitive-keyword properties and distinct identifier/string
+    // names cannot produce member diagnostics or late-bound members. Binding can skip it entirely
+    // and the checker can share one canonical ObjectType per shape across identical annotations.
+    internal static bool IsSimpleKeywordTypeLiteral(TypeLiteralNode node)
+    {
+        if ((node.Flags & (NodeFlags.ThisNodeHasError | NodeFlags.HasJSDoc | NodeFlags.PossiblyContainsDeprecatedTag)) != 0
+            || node.Members is not { Count: > 0 } members)
+            return false;
+        for (int i = 0; i < members.Count; i++)
+        {
+            if (members[i] is not PropertySignatureDeclarationNode property
+                || (property.Flags & (NodeFlags.ThisNodeHasError | NodeFlags.HasJSDoc | NodeFlags.PossiblyContainsDeprecatedTag)) != 0
+                || property.Modifiers is { Count: > 0 }
+                || property.Initializer is not null
+                || property.PostfixToken is not null
+                || property.Type is not KeywordTypeNode keyword
+                || (keyword.Flags & (NodeFlags.ThisNodeHasError | NodeFlags.HasJSDoc)) != 0
+                || !IsSimpleKeywordKind(keyword.Kind))
+                return false;
+            var name = property.Name;
+            if (name is not IdentifierNode and not StringLiteralNode)
+                return false;
+            if ((name.Flags & (NodeFlags.ThisNodeHasError | NodeFlags.HasJSDoc)) != 0)
+                return false;
+            var text = name is IdentifierNode identifier ? identifier.Text : ((StringLiteralNode)name).Text;
+            for (int j = 0; j < i; j++)
+            {
+                var prior = (PropertySignatureDeclarationNode)members[j];
+                var priorText = prior.Name is IdentifierNode priorIdentifier ? priorIdentifier.Text : ((StringLiteralNode)prior.Name!).Text;
+                if (priorText == text)
+                    return false;
+            }
+        }
+        return true;
+    }
+
     internal static bool ClassLike(SyntaxNode? node) => node?.Kind is K.ClassDeclaration or K.ClassExpression;
 
     internal static bool FunctionDeclarationLike(SyntaxNode? node) => node?.Kind is K.FunctionDeclaration or K.MethodDeclaration

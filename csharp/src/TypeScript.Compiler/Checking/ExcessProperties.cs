@@ -219,17 +219,14 @@ internal sealed class ExcessProperties(TypeContext context, TypeAlgebra algebra,
                 if (checkPropertyTypes)
                 {
                     var types = new List<Type>();
-                    foreach (var part in target is UnionType parts ? parts.Types : [target])
+                    if (target is UnionType parts)
                     {
-                        var apparent = await views.ApparentAsync(part, cancellation).ConfigureAwait(false);
-                        var member = await properties.PropertyAsync(
-                            apparent,
-                            property.Name,
-                            cancellation: cancellation).ConfigureAwait(false);
-                        types.Add(member is not null ? await values.GetAsync(member, cancellation).ConfigureAwait(false)
-                            : (await host.ApplicableIndexAsync(apparent, property.Name, cancellation).ConfigureAwait(false))?.ValueType
-                                ?? context.UndefinedType);
+                        var targetParts = parts.TypesSpan;
+                        for (int i = 0; i < targetParts.Length; i++)
+                            await AddTargetPropertyTypeAsync(types, targetParts[i], property, cancellation);
                     }
+                    else
+                        await AddTargetPropertyTypeAsync(types, target, property, cancellation);
                     var sourceType = await values.GetAsync(property, cancellation).ConfigureAwait(false);
                     var targetType = await algebra.UnionAsync(types, cancellation: cancellation).ConfigureAwait(false);
                     if (!await relations.RelatedAsync(sourceType, targetType, kind, cancellation).ConfigureAwait(false))
@@ -238,6 +235,18 @@ internal sealed class ExcessProperties(TypeContext context, TypeAlgebra algebra,
             }
         }
         return null;
+    }
+
+    private async ValueTask AddTargetPropertyTypeAsync(List<Type> types, Type part, Symbol property, CancellationToken cancellation)
+    {
+        var apparent = await views.ApparentAsync(part, cancellation).ConfigureAwait(false);
+        var member = await properties.PropertyAsync(
+            apparent,
+            property.Name,
+            cancellation: cancellation).ConfigureAwait(false);
+        types.Add(member is not null ? await values.GetAsync(member, cancellation).ConfigureAwait(false)
+            : (await host.ApplicableIndexAsync(apparent, property.Name, cancellation).ConfigureAwait(false))?.ValueType
+                ?? context.UndefinedType);
     }
 
     private async ValueTask<bool> KnownAsync(Type type, Utf8String name, bool jsx, CancellationToken cancellation)
@@ -254,9 +263,12 @@ internal sealed class ExcessProperties(TypeContext context, TypeAlgebra algebra,
         if (type is SubstitutionType substitution)
             return await KnownAsync(substitution.BaseType, name, jsx, cancellation).ConfigureAwait(false);
         if (type is UnionOrIntersectionType composite && Target(type))
-            foreach (var part in composite.Types)
-                if (await KnownAsync(part, name, jsx, cancellation).ConfigureAwait(false))
+        {
+            var parts = composite.TypesSpan;
+            for (int i = 0; i < parts.Length; i++)
+                if (await KnownAsync(parts[i], name, jsx, cancellation).ConfigureAwait(false))
                     return true;
+        }
         return false;
     }
 
@@ -290,8 +302,11 @@ internal sealed class ExcessProperties(TypeContext context, TypeAlgebra algebra,
                 if (current is SubstitutionType substitution)
                     pending.Push((substitution.BaseType, false));
                 else if (current is UnionOrIntersectionType composite)
-                    foreach (var part in composite.Types)
-                        pending.Push((part, false));
+                {
+                    var parts = composite.TypesSpan;
+                    for (int i = 0; i < parts.Length; i++)
+                        pending.Push((parts[i], false));
+                }
             }
             else
                 results[current] = current switch

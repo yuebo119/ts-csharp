@@ -308,6 +308,20 @@ internal sealed class CompilationCapture : IAsyncDisposable
     private static readonly AsyncLocal<int> transformDepth = new();
     internal static bool InTransformPhase => transformDepth.Value > 0;
 
+    private static void AddLong(ConcurrentDictionary<Utf8String, long> table, Utf8String category, long value)
+    {
+        while (true)
+        {
+            if (table.TryGetValue(category, out var current))
+            {
+                if (table.TryUpdate(category, current + value, current))
+                    return;
+            }
+            else if (table.TryAdd(category, value))
+                return;
+        }
+    }
+
     internal readonly struct Scope(CompilationCapture owner, Utf8String category, long started, long allocated, CompilationTrace.EventScope? trace) : IDisposable
     {
         public void Dispose()
@@ -315,10 +329,10 @@ internal sealed class CompilationCapture : IAsyncDisposable
             if (owner is null || owner.disposed) return;
             if (category == "transform"u8) transformDepth.Value--;
             long elapsed = Stopwatch.GetTimestamp() - started;
-            owner.durations.AddOrUpdate(category, elapsed, (_, value) => value + elapsed);
+            AddLong(owner.durations, category, elapsed);
             long growth = GC.GetTotalAllocatedBytes() - allocated;
             if (growth > 0)
-                owner.allocations.AddOrUpdate(category, growth, (_, value) => value + growth);
+                AddLong(owner.allocations, category, growth);
             trace?.Dispose();
         }
     }

@@ -94,8 +94,38 @@ internal sealed partial class DeclarationTransformer
         return result;
     }
 
-    private async ValueTask<bool> PrivateAsync(SyntaxNode node) =>
-        await checker.GetEffectiveDeclarationFlagsForEmitAsync(Context.MostOriginal(node), ModifierFlags.Private, Cancellation) != 0;
+    private async ValueTask<bool> PrivateAsync(SyntaxNode node)
+    {
+        // The checker query only returns the Private bit contributed by the declaration's own
+        // syntactic modifiers (the root variable statement chain for variable declarations).
+        // Almost no emitted node carries a source private modifier, so skip the gated query for
+        // all of them and only ask the checker when the source can actually be private.
+        var original = Context.MostOriginal(node);
+        if (!HasPrivateModifier(original)) return false;
+        return await checker.GetEffectiveDeclarationFlagsForEmitAsync(original, ModifierFlags.Private, Cancellation).ConfigureAwait(false) != 0;
+    }
+
+    private static bool HasPrivateModifier(SyntaxNode node)
+    {
+        var root = SemanticSyntax.RootDeclaration(node);
+        if (HasPrivate(root)) return true;
+        if (root is VariableDeclarationNode)
+        {
+            root = root.Parent!;
+            if (HasPrivate(root)) return true;
+            if (root is VariableDeclarationListNode)
+                return HasPrivate(root.Parent!);
+        }
+        return false;
+    }
+
+    private static bool HasPrivate(SyntaxNode node)
+    {
+        if (node is IModifiedNode { Modifiers: { } modifiers })
+            for (int i = 0; i < modifiers.Count; i++)
+                if (modifiers[i].Kind == K.PrivateKeyword) return true;
+        return false;
+    }
 
     private static SyntaxNode Unwrap(SyntaxNode node)
     {
@@ -109,6 +139,7 @@ internal sealed partial class DeclarationTransformer
     private async ValueTask<SyntaxNode?> BindingNameAsync(SyntaxNode? node)
     {
         if (node is null) return null;
+        if (node is IdentifierNode) return node;
         return await new BindingNameRewriter(this).VisitAsync(node);
     }
 
@@ -233,10 +264,30 @@ internal sealed partial class DeclarationTransformer
     private async ValueTask<SyntaxNode?> PropertyAsync(SyntaxNode node)
     {
         if (SemanticSyntax.Name(node) is PrivateIdentifierNode) return null;
+        // An unmodified property signature with a keyword type and no initializer is invariant
+        // under declaration emit; the generic path must not run the checker-gated modifiers and
+        // type queries for the common type-literal member.
+        if (node is PropertySignatureDeclarationNode signature && signature.Type is KeywordTypeNode
+            && signature.Initializer is null && signature.ModifierList is null
+            && (node.Flags & NodeFlags.Reparsed) == 0 && options.StripInternal != true
+            && (source.Flags & NodeFlags.JavaScriptFile) == 0)
+            return signature;
+        var modifiers = Modifiers(node);
+        var type = await EnsureTypeAsync(node);
+        var initializer = await InitializerAsync(node);
+        // A property signature whose modifiers, type and initializer all came back as the same
+        // nodes needs no rewritten tree: returning the original avoids cloning every member of
+        // every type literal / interface annotation.
+        if (ReferenceEquals(modifiers, ((IModifiedNode)node).Modifiers)
+            && ReferenceEquals(type, ((ITypedNode)node).Type)
+            && ReferenceEquals(initializer, ((IInitializedNode)node).Initializer)
+            && (node.Flags & NodeFlags.Reparsed) == 0
+            && node is not PropertyDeclarationNode { PostfixToken.Kind: K.ExclamationToken })
+            return node;
         var result = Context.Clone(node);
-        ((IModifiedNode)result).Modifiers = Modifiers(node);
-        ((ITypedNode)result).Type = await EnsureTypeAsync(node);
-        ((IInitializedNode)result).Initializer = await InitializerAsync(node);
+        ((IModifiedNode)result).Modifiers = modifiers;
+        ((ITypedNode)result).Type = type;
+        ((IInitializedNode)result).Initializer = initializer;
         if (result is PropertyDeclarationNode { PostfixToken.Kind: K.ExclamationToken } property) property.PostfixToken = null;
         if (node is PropertySignatureDeclarationNode && (node.Flags & NodeFlags.Reparsed) != 0)
             await PreservePropertyDocumentationAsync(result, node);
@@ -319,12 +370,30 @@ internal sealed partial class DeclarationTransformer
         var root = SemanticSyntax.RootDeclaration(node);
         if (root is VariableDeclarationNode) root = root.Parent!;
         if (root is VariableDeclarationListNode) root = root.Parent!;
+        var modifiers = root.ModifierList;
+        if (modifiers is null || modifiers.Count == 0) return 0;
         ModifierFlags result = 0;
-        foreach (var modifier in root.ModifierList ?? new([]))
-        {
-            foreach (var (flag, kind) in ModifierOrder) if (modifier.Kind == kind) result |= flag;
-            if (modifier.Kind == K.Decorator) result |= ModifierFlags.Decorator;
-        }
+        for (int i = 0; i < modifiers.Count; i++)
+            result |= modifiers[i].Kind switch
+            {
+                K.ExportKeyword => ModifierFlags.Export,
+                K.DeclareKeyword => ModifierFlags.Ambient,
+                K.DefaultKeyword => ModifierFlags.Default,
+                K.ConstKeyword => ModifierFlags.Const,
+                K.PublicKeyword => ModifierFlags.Public,
+                K.PrivateKeyword => ModifierFlags.Private,
+                K.ProtectedKeyword => ModifierFlags.Protected,
+                K.AbstractKeyword => ModifierFlags.Abstract,
+                K.StaticKeyword => ModifierFlags.Static,
+                K.OverrideKeyword => ModifierFlags.Override,
+                K.ReadonlyKeyword => ModifierFlags.Readonly,
+                K.AccessorKeyword => ModifierFlags.Accessor,
+                K.AsyncKeyword => ModifierFlags.Async,
+                K.InKeyword => ModifierFlags.In,
+                K.OutKeyword => ModifierFlags.Out,
+                K.Decorator => ModifierFlags.Decorator,
+                _ => 0
+            };
         return result;
     }
     private NodeList? Modifiers(SyntaxNode node)
@@ -353,6 +422,7 @@ internal sealed partial class DeclarationTransformer
         int count = 0;
         for (int i = 0; i < modifiers.Count; i++)
             if (modifiers[i].Kind != K.Decorator) count++;
+        if (count == modifiers.Count && count > 0) return modifiers;
         if (count == 0) return new([]);
         var result = new SyntaxNode[count];
         int index = 0;

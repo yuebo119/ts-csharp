@@ -285,15 +285,19 @@ internal sealed class StructuralRelations(TypeContext context, TypeAlgebra algeb
         if (sourceObject.IndexInfos.Count != 0 || sourceObject.CallSignatures.Count != 0 || sourceObject.ConstructSignatures.Count != 0
             || targetObject.IndexInfos.Count != 0 || targetObject.CallSignatures.Count != 0 || targetObject.ConstructSignatures.Count != 0)
             return false;
-        foreach (var property in sourceProperties)
+        for (int i = 0; i < sourceProperties.Count; i++)
         {
+            var property = sourceProperties[i];
             Symbol? match = null;
-            foreach (var candidate in targetProperties)
+            for (int j = 0; j < targetProperties.Count; j++)
+            {
+                var candidate = targetProperties[j];
                 if (candidate.Name == property.Name)
                 {
                     match = candidate;
                     break;
                 }
+            }
             if (match is null)
                 return false;
             if ((match.Flags & SymbolFlags.Optional) != (property.Flags & SymbolFlags.Optional)
@@ -423,11 +427,12 @@ internal sealed class StructuralRelations(TypeContext context, TypeAlgebra algeb
         if (target is IntersectionType targetIntersection)
         {
             Ternary result = Ternary.True;
-            foreach (var part in targetIntersection.Types)
+            var parts = targetIntersection.TypesSpan;
+            for (int i = 0; i < parts.Length; i++)
             {
                 var next = await operation.CompareAsync(
                     source,
-                    part,
+                    parts[i],
                     RecursionFlags.Target,
                     IntersectionState.Target,
                     cancellation).ConfigureAwait(false);
@@ -592,11 +597,12 @@ internal sealed class StructuralRelations(TypeContext context, TypeAlgebra algeb
             if (result != Ternary.False)
                 return result;
         }
-        foreach (var part in target.Types)
+        var targetParts = target.TypesSpan;
+        for (int i = 0; i < targetParts.Length; i++)
         {
             var result = await operation.CompareWithoutErrorsAsync(
                 source,
-                part,
+                targetParts[i],
                 RecursionFlags.Target,
                 intersection,
                 cancellation).ConfigureAwait(false);

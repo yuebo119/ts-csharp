@@ -37,10 +37,14 @@ internal sealed partial class Checker : ISignatureHost, IStructuredMemberHost, I
     public ValueTask<Type?> ContextualTypeAsync(SyntaxNode declaration, CancellationToken cancellation) =>
         Contexts.GetAsync(declaration, ContextFlags.Signature, cancellation);
 
-    public async ValueTask<bool> BindableNameAsync(SyntaxNode node, CancellationToken cancellation) =>
-        (node as INamedNode)?.Name is not ComputedPropertyNameNode
-            || program.Symbols.Binding(node)?.Get(node)?.Symbol?.Name is { } name && name != Symbol.InternalComputed
-            || await LateMembers.BindableAsync(node, cancellation);
+    public ValueTask<bool> BindableNameAsync(SyntaxNode node, CancellationToken cancellation)
+    {
+        if ((node as INamedNode)?.Name is not ComputedPropertyNameNode)
+            return ValueTask.FromResult(true);
+        if (program.Symbols.Binding(node)?.Get(node)?.Symbol?.Name is { } name && name != Symbol.InternalComputed)
+            return ValueTask.FromResult(true);
+        return LateMembers.BindableAsync(node, cancellation);
+    }
 
     public ValueTask<Type> ReturnFromBodyAsync(SyntaxNode declaration, CancellationToken cancellation) =>
         ReturnBody?.Invoke(declaration, cancellation) ?? FunctionBodies.ReturnAsync(declaration, cancellation: cancellation);

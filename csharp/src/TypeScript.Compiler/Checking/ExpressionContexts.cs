@@ -13,6 +13,8 @@ internal interface IExpressionContextHost
 
     ValueTask<Type> CheckExpressionAsync(SyntaxNode node, CheckMode mode, CancellationToken cancellation);
 
+    ValueTask<Type> CheckExpressionRegularLiteralAsync(SyntaxNode node, CheckMode mode, CancellationToken cancellation);
+
     ValueTask<Type> DeclarationInitializerAsync(SyntaxNode declaration, CheckMode mode, CancellationToken cancellation);
 
     ValueTask<Type?> ContextualParameterAsync(ParameterDeclarationNode node, CancellationToken cancellation);
@@ -153,9 +155,20 @@ internal sealed class ExpressionContexts(TypeContext context, TypeAlgebra algebr
     // Non-delegate form of CachedAsync: the caller's own method body plays the action role between
     // the frame's push and its disposal, so hot callers (object literals) avoid the per-call
     // closure display class and delegate. Reentrancy keeps the same LIFO stack discipline.
-    internal async ValueTask<CachedFrame> EnterCachedAsync(SyntaxNode node, CancellationToken cancellation = default)
+    internal ValueTask<CachedFrame> EnterCachedAsync(SyntaxNode node, CancellationToken cancellation = default)
     {
-        var type = await GetAsync(node, cancellation: cancellation).ConfigureAwait(false);
+        var pending = GetAsync(node, cancellation: cancellation);
+        if (pending.IsCompletedSuccessfully)
+        {
+            PushContext(node, pending.Result, true);
+            return ValueTask.FromResult(new CachedFrame(this));
+        }
+        return EnterCachedSlowAsync(node, pending);
+    }
+
+    private async ValueTask<CachedFrame> EnterCachedSlowAsync(SyntaxNode node, ValueTask<Type?> pending)
+    {
+        var type = await pending.ConfigureAwait(false);
         PushContext(node, type, true);
         return new(this);
     }
@@ -210,10 +223,42 @@ internal sealed class ExpressionContexts(TypeContext context, TypeAlgebra algebr
         }
     }
 
-    internal async ValueTask<Type?> GetAsync(SyntaxNode node, ContextFlags flags = 0, CancellationToken cancellation = default)
+    internal ValueTask<Type?> GetAsync(SyntaxNode node, ContextFlags flags = 0, CancellationToken cancellation = default)
     {
-        await Task.CompletedTask.ConfigureAwait(RuntimeHelpers.TryEnsureSufficientExecutionStack()
-            ? ConfigureAwaitOptions.None : ConfigureAwaitOptions.ForceYielding);
+        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
+            return GetYieldedAsync(node, flags, cancellation);
+        while (true)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if ((node.Flags & NodeFlags.InWithStatement) != 0)
+                return ValueTask.FromResult<Type?>(null);
+            for (int i = contextCount - 1; i >= 0; i--)
+            {
+                ref readonly var entry = ref contexts[i];
+                if (entry.Node == node && (flags == 0 || !entry.Cache))
+                    return ValueTask.FromResult(entry.Type);
+            }
+            switch (node.Parent)
+            {
+                case ParenthesizedExpressionNode or NonNullExpressionNode:
+                    node = node.Parent;
+                    continue;
+                case PropertyAssignmentNode or ShorthandPropertyAssignmentNode:
+                    return host.ObjectElementContextAsync(node.Parent, flags, cancellation);
+                default:
+                    return GetSlowAsync(node, flags, cancellation);
+            }
+        }
+    }
+
+    private async ValueTask<Type?> GetYieldedAsync(SyntaxNode node, ContextFlags flags, CancellationToken cancellation)
+    {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return await GetAsync(node, flags, cancellation).ConfigureAwait(false);
+    }
+
+    private async ValueTask<Type?> GetSlowAsync(SyntaxNode node, ContextFlags flags, CancellationToken cancellation)
+    {
         while (true)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -301,16 +346,30 @@ internal sealed class ExpressionContexts(TypeContext context, TypeAlgebra algebr
         }
     }
 
-    internal async ValueTask<Type?> DeclarationAsync(
+    internal ValueTask<Type?> DeclarationAsync(
         SyntaxNode declaration,
         ContextFlags flags = 0,
         CancellationToken cancellation = default)
     {
-        await Task.CompletedTask.ConfigureAwait(RuntimeHelpers.TryEnsureSufficientExecutionStack()
-            ? ConfigureAwaitOptions.None : ConfigureAwaitOptions.ForceYielding);
+        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
+            return DeclarationYieldedAsync(declaration, flags, cancellation);
         cancellation.ThrowIfCancellationRequested();
         if (declaration is ITypedNode { Type: { } annotation })
-            return await host.TypeFromNodeAsync(annotation, cancellation).ConfigureAwait(false);
+            return TypeFromNodeNullableAsync(annotation, cancellation);
+        return DeclarationSlowAsync(declaration, flags, cancellation);
+    }
+
+    private async ValueTask<Type?> DeclarationYieldedAsync(SyntaxNode declaration, ContextFlags flags, CancellationToken cancellation)
+    {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return await DeclarationAsync(declaration, flags, cancellation).ConfigureAwait(false);
+    }
+
+    private async ValueTask<Type?> DeclarationSlowAsync(
+        SyntaxNode declaration,
+        ContextFlags flags,
+        CancellationToken cancellation)
+    {
         if (declaration is ParameterDeclarationNode parameter)
             return await host.ContextualParameterAsync(parameter, cancellation).ConfigureAwait(false);
         if (declaration is PropertyDeclarationNode property && SemanticSyntax.IsStatic(property))
@@ -343,14 +402,62 @@ internal sealed class ExpressionContexts(TypeContext context, TypeAlgebra algebr
         return null;
     }
 
-    internal async ValueTask<Type?> ApparentAsync(SyntaxNode node, ContextFlags flags = 0, CancellationToken cancellation = default)
+    private ValueTask<Type?> TypeFromNodeNullableAsync(SyntaxNode node, CancellationToken cancellation)
     {
-        var contextual = node is MethodDeclarationNode { Parent: ObjectLiteralExpressionNode }
-            ? await host.ObjectElementContextAsync(node, flags, cancellation).ConfigureAwait(false)
-            : await GetAsync(node, flags, cancellation).ConfigureAwait(false);
+        var pending = host.TypeFromNodeAsync(node, cancellation);
+        if (pending.IsCompletedSuccessfully)
+            return ValueTask.FromResult<Type?>(pending.Result);
+        return AwaitTypeFromNodeAsync(pending);
+    }
+
+    private static async ValueTask<Type?> AwaitTypeFromNodeAsync(ValueTask<Type> pending)
+        => await pending.ConfigureAwait(false);
+
+    internal ValueTask<Type?> ApparentAsync(SyntaxNode node, ContextFlags flags = 0, CancellationToken cancellation = default)
+    {
+        var pending = node is MethodDeclarationNode { Parent: ObjectLiteralExpressionNode }
+            ? host.ObjectElementContextAsync(node, flags, cancellation)
+            : GetAsync(node, flags, cancellation);
+        if (!pending.IsCompletedSuccessfully)
+            return ApparentAwaitContextualAsync(pending, node, flags, cancellation);
+        return ApparentFromContextualAsync(pending.Result, node, flags, cancellation);
+    }
+
+    private ValueTask<Type?> ApparentFromContextualAsync(Type? contextual, SyntaxNode node, ContextFlags flags, CancellationToken cancellation)
+    {
+        var pending = InstantiateAsync(contextual, node, flags, cancellation);
+        if (!pending.IsCompletedSuccessfully)
+            return ApparentAwaitInstantiatedAsync(pending, node, flags, cancellation);
+        return ApparentResultAsync(pending.Result, node, flags, cancellation);
+    }
+
+    private async ValueTask<Type?> ApparentAwaitContextualAsync(ValueTask<Type?> pending, SyntaxNode node, ContextFlags flags, CancellationToken cancellation)
+    {
+        var contextual = await pending.ConfigureAwait(false);
         var instantiated = await InstantiateAsync(contextual, node, flags, cancellation).ConfigureAwait(false);
+        return await ApparentResultAsync(instantiated, node, flags, cancellation).ConfigureAwait(false);
+    }
+
+    private async ValueTask<Type?> ApparentAwaitInstantiatedAsync(ValueTask<Type?> pending, SyntaxNode node, ContextFlags flags, CancellationToken cancellation)
+    {
+        return await ApparentResultAsync(await pending.ConfigureAwait(false), node, flags, cancellation).ConfigureAwait(false);
+    }
+
+    private ValueTask<Type?> ApparentResultAsync(Type? instantiated, SyntaxNode node, ContextFlags flags, CancellationToken cancellation)
+    {
         if (instantiated is null || (flags & ContextFlags.NoConstraints) != 0 && (instantiated.Flags & TypeFlags.TypeVariable) != 0)
-            return null;
+            return ValueTask.FromResult<Type?>(null);
+        // Plain object types (interface/class/type-literal contextual types) are already their own
+        // apparent type; skip MapAsync's closure/state machine for them.
+        if (instantiated is not (UnionType or IntersectionType or MappedType)
+            && (instantiated.Flags & (TypeFlags.Instantiable | TypeFlags.StringLike | TypeFlags.NumberLike | TypeFlags.BigIntLike
+                | TypeFlags.BooleanLike | TypeFlags.ESSymbolLike | TypeFlags.NonPrimitive | TypeFlags.Unknown | TypeFlags.Index)) == 0)
+            return ValueTask.FromResult<Type?>(instantiated);
+        return ApparentSlowAsync(instantiated, node, cancellation);
+    }
+
+    private async ValueTask<Type?> ApparentSlowAsync(Type instantiated, SyntaxNode node, CancellationToken cancellation)
+    {
         var apparent = await algebra.MapAsync(instantiated, async part => part is MappedType ? part
             : await views.ApparentAsync(part, cancellation).ConfigureAwait(false), true, cancellation).ConfigureAwait(false);
         if (apparent is UnionType union)
@@ -402,14 +509,26 @@ internal sealed class ExpressionContexts(TypeContext context, TypeAlgebra algebr
         }, true, cancellation).ConfigureAwait(false);
     }
 
-    internal async ValueTask<Type?> InstantiateAsync(
+    internal ValueTask<Type?> InstantiateAsync(
         Type? type,
         SyntaxNode node,
         ContextFlags flags,
         CancellationToken cancellation = default)
     {
-        if (type is null || !predicates.Maybe(type, TypeFlags.Instantiable, cancellation) || InferenceFor(node) is not { } inferenceContext)
-            return type;
+        if (type is null || !predicates.Maybe(type, TypeFlags.Instantiable, cancellation))
+            return ValueTask.FromResult<Type?>(type);
+        if (InferenceFor(node) is not { } inferenceContext)
+            return ValueTask.FromResult<Type?>(type);
+        return InstantiateSlowAsync(type, node, flags, inferenceContext, cancellation);
+    }
+
+    private async ValueTask<Type?> InstantiateSlowAsync(
+        Type type,
+        SyntaxNode node,
+        ContextFlags flags,
+        InferenceContext inferenceContext,
+        CancellationToken cancellation)
+    {
         if ((flags & ContextFlags.Signature) != 0)
         {
             foreach (var info in inferenceContext.Inferences)
@@ -443,8 +562,9 @@ internal sealed class ExpressionContexts(TypeContext context, TypeAlgebra algebr
         if (type is UnionOrIntersectionType composite)
         {
             var types = new List<Type>();
-            foreach (var part in composite.Types)
-                types.Add(await InstantiableAsync(part, mapper, cancellation).ConfigureAwait(false));
+            var parts = composite.TypesSpan;
+            for (int i = 0; i < parts.Length; i++)
+                types.Add(await InstantiableAsync(parts[i], mapper, cancellation).ConfigureAwait(false));
             return type is UnionType ? await algebra.UnionAsync(
                 types,
                 UnionReduction.None,
@@ -469,8 +589,9 @@ internal sealed class ExpressionContexts(TypeContext context, TypeAlgebra algebr
             cancellation.ThrowIfCancellationRequested();
             if (type is UnionOrIntersectionType composite)
             {
-                foreach (var part in composite.Types)
-                    pending.Push(part);
+                var parts = composite.TypesSpan;
+                for (int i = 0; i < parts.Length; i++)
+                    pending.Push(parts[i]);
                 continue;
             }
             if ((type.Flags & TypeFlags.InstantiableNonPrimitive) != 0)
@@ -589,7 +710,12 @@ internal sealed class ExpressionContexts(TypeContext context, TypeAlgebra algebr
         try
         {
             Diagnostics.CompilationCapture.ProbeMark checkMark = Diagnostics.CompilationCapture.Mark();
-            var type = await host.CheckExpressionAsync(node, mode, cancellation).ConfigureAwait(false);
+            bool regularLiteral = context.TraceRecorder is null && node.Kind is SyntaxKind.NumericLiteral or SyntaxKind.StringLiteral
+                or SyntaxKind.NoSubstitutionTemplateLiteral or SyntaxKind.BigIntLiteral
+                or SyntaxKind.TrueKeyword or SyntaxKind.FalseKeyword;
+            var type = await (regularLiteral
+                ? host.CheckExpressionRegularLiteralAsync(node, mode, cancellation)
+                : host.CheckExpressionAsync(node, mode, cancellation)).ConfigureAwait(false);
             Diagnostics.CompilationCapture.Report(Diagnostics.AllocationProbes.ObjectCheckExpr, checkMark);
             Diagnostics.CompilationCapture.ProbeMark constMark = Diagnostics.CompilationCapture.Mark();
             bool constant = await ConstAsync(node, cancellation).ConfigureAwait(false);
@@ -608,7 +734,7 @@ internal sealed class ExpressionContexts(TypeContext context, TypeAlgebra algebr
             Diagnostics.CompilationCapture.ProbeMark widenMark = Diagnostics.CompilationCapture.Mark();
             try
             {
-                return await WidenLiteralAsync(type, contextual, cancellation).ConfigureAwait(false);
+                return await WidenLiteralAsync(type, contextual, cancellation, regularLiteral).ConfigureAwait(false);
             }
             finally
             {
@@ -621,11 +747,11 @@ internal sealed class ExpressionContexts(TypeContext context, TypeAlgebra algebr
         }
     }
 
-    internal async ValueTask<Type> WidenLiteralAsync(Type type, Type? contextual, CancellationToken cancellation = default)
+    internal async ValueTask<Type> WidenLiteralAsync(Type type, Type? contextual, CancellationToken cancellation = default, bool regularLiteral = false)
     {
         if (!await LiteralAsync(type, contextual, cancellation).ConfigureAwait(false))
         {
-            type = await widening.LiteralAsync(type, cancellation).ConfigureAwait(false);
+            type = await widening.LiteralAsync(type, cancellation, regularLiteral).ConfigureAwait(false);
             // The unique-symbol widening is a per-part flag test; routing the common non-union case
             // through MapAsync would allocate a closure per widened literal.
             if (type is UnionType)

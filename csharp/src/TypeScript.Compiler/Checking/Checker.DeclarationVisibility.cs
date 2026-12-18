@@ -1,3 +1,4 @@
+using System.Buffers;
 using TypeScript.Compiler.Ast;
 using TypeScript.Compiler.Binding;
 using TypeScript.Compiler.Syntax;
@@ -15,14 +16,23 @@ internal sealed partial class Checker
 
     private sealed class VisibilityChanges
     {
-        internal Dictionary<SyntaxNode, bool?> Declarations { get; } = [];
-        internal HashSet<SourceFileNode> Files { get; } = [];
+        // Both collections stay unallocated when a read-only visibility query records no change;
+        // declaration emit asks visibility for every emitted declaration, so eagerly allocating
+        // two table objects per query was measurable in both time and GC churn.
+        internal Dictionary<SyntaxNode, bool?>? Declarations;
+        internal HashSet<SourceFileNode>? Files;
     }
 
     private async ValueTask<T> VisibilityQueryAsync<T>(SyntaxNode? node, Func<ValueTask<T>> action, CancellationToken cancellation)
     {
         using var query = await EnterQueryAsync(node, cancellation).ConfigureAwait(false);
         return await VisibilityOperationAsync(action, cancellation);
+    }
+
+    private async ValueTask<T> VisibilityQueryAsync<TState, T>(SyntaxNode? node, TState state, Func<TState, ValueTask<T>> action, CancellationToken cancellation)
+    {
+        using var query = await EnterQueryAsync(node, cancellation).ConfigureAwait(false);
+        return await VisibilityOperationAsync(state, action, cancellation);
     }
 
     private async ValueTask<T> VisibilityOperationAsync<T>(Func<ValueTask<T>> action, CancellationToken cancellation)
@@ -39,13 +49,46 @@ internal sealed partial class Checker
         }
         catch
         {
-            foreach (var (declaration, previous) in changes.Declarations)
-                if (previous is { } value)
-                    declarationVisibility[declaration] = value;
-                else
-                    declarationVisibility.Remove(declaration);
-            foreach (var file in changes.Files)
-                visibilityFiles.Remove(file);
+            if (changes.Declarations is not null)
+                foreach (var (declaration, previous) in changes.Declarations)
+                    if (previous is { } value)
+                        declarationVisibility[declaration] = value;
+                    else
+                        declarationVisibility.Remove(declaration);
+            if (changes.Files is not null)
+                foreach (var file in changes.Files)
+                    visibilityFiles.Remove(file);
+            throw;
+        }
+        finally
+        {
+            visibilityChanges = null;
+        }
+    }
+
+    private async ValueTask<T> VisibilityOperationAsync<TState, T>(TState state, Func<TState, ValueTask<T>> action, CancellationToken cancellation)
+    {
+        if (visibilityChanges is not null)
+            return await action(state);
+        var changes = new VisibilityChanges();
+        visibilityChanges = changes;
+        try
+        {
+            var result = await action(state);
+            cancellation.ThrowIfCancellationRequested();
+            return result;
+        }
+        catch
+        {
+            if (changes.Declarations is not null)
+                foreach (var (declaration, previous) in changes.Declarations)
+                    if (previous is { } value)
+                        declarationVisibility[declaration] = value;
+                    else
+                        declarationVisibility.Remove(declaration);
+            if (changes.Files is not null)
+                foreach (var file in changes.Files)
+                    visibilityFiles.Remove(file);
             throw;
         }
         finally
@@ -59,24 +102,36 @@ internal sealed partial class Checker
         bool found = declarationVisibility.TryGetValue(node, out bool previous);
         if (found && previous == visible)
             return;
-        visibilityChanges?.Declarations.TryAdd(node, found ? previous : null);
+        if (visibilityChanges is { } changes)
+            (changes.Declarations ??= []).TryAdd(node, found ? previous : null);
         declarationVisibility[node] = visible;
     }
 
     internal ValueTask<bool> IsDeclarationVisibleAsync(SyntaxNode node, CancellationToken cancellation = default) =>
-        VisibilityQueryAsync(node, () => ValueTask.FromResult(DeclarationVisible(node, cancellation)), cancellation);
+        VisibilityQueryAsync(node, (Checker: this, Node: node, Cancellation: cancellation),
+            static state => ValueTask.FromResult(state.Checker.DeclarationVisible(state.Node, state.Cancellation)), cancellation);
 
     private bool DeclarationVisible(SyntaxNode? node, CancellationToken cancellation)
     {
-        var pending = new List<SyntaxNode>();
+        var pending = ArrayPool<SyntaxNode>.Shared.Rent(8);
+        int pendingCount = 0;
         bool visible = false;
+        try
+        {
         while (node is not null && (node.Flags & NodeFlags.Synthesized) == 0)
         {
             cancellation.ThrowIfCancellationRequested();
             BeforeVisibilityNode?.Invoke(node);
             if (declarationVisibility.TryGetValue(node, out visible))
                 break;
-            pending.Add(node);
+            if (pendingCount == pending.Length)
+            {
+                var larger = ArrayPool<SyntaxNode>.Shared.Rent(pending.Length * 2);
+                Array.Copy(pending, larger, pendingCount);
+                ArrayPool<SyntaxNode>.Shared.Return(pending, clearArray: true);
+                pending = larger;
+            }
+            pending[pendingCount++] = node;
             switch (node.Kind)
             {
                 case SyntaxKind.JSDocCallbackTag or SyntaxKind.JSDocTypedefTag:
@@ -143,9 +198,14 @@ internal sealed partial class Checker
             break;
         }
         cancellation.ThrowIfCancellationRequested();
-        foreach (var declaration in pending)
-            SetDeclarationVisible(declaration, visible);
+        for (int i = 0; i < pendingCount; i++)
+            SetDeclarationVisible(pending[i], visible);
         return visible;
+        }
+        finally
+        {
+            ArrayPool<SyntaxNode>.Shared.Return(pending, clearArray: true);
+        }
     }
 
     private bool ExternalVisibilityAugmentation(SyntaxNode node) => AmbientModule(node) && node.Parent switch

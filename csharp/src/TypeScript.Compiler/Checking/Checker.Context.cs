@@ -76,31 +76,78 @@ internal sealed partial class Checker : IBindingPatternHost, IExpressionContextH
         node.Parent is ClassExpressionNode && await Contexts.GetAsync(node.Parent, flags, cancellation) is { } parent
             ? await ContextualProperties.GetAsync(parent, program.Symbols.Declaration(node)!.Name, cancellation: cancellation) : null;
 
-    public async ValueTask<Type?> ObjectElementContextAsync(SyntaxNode node, ContextFlags flags, CancellationToken cancellation)
+    public ValueTask<Type?> ObjectElementContextAsync(SyntaxNode node, ContextFlags flags, CancellationToken cancellation)
     {
         TypeScript.Compiler.Diagnostics.CompilationCapture.ProbeMark elementMark = TypeScript.Compiler.Diagnostics.CompilationCapture.Mark();
         try
         {
-            return await ObjectElementContextCoreAsync(node, flags, cancellation).ConfigureAwait(false);
+            var pending = ObjectElementContextCoreAsync(node, flags, cancellation);
+            if (pending.IsCompletedSuccessfully)
+            {
+                var result = pending.Result;
+                TypeScript.Compiler.Diagnostics.CompilationCapture.Report(TypeScript.Compiler.Diagnostics.AllocationProbes.CtxElement, elementMark);
+                return ValueTask.FromResult<Type?>(result);
+            }
+            return AwaitObjectElementContextAsync(pending, elementMark);
         }
-        finally
+        catch
         {
             TypeScript.Compiler.Diagnostics.CompilationCapture.Report(TypeScript.Compiler.Diagnostics.AllocationProbes.CtxElement, elementMark);
+            throw;
         }
     }
 
-    private async ValueTask<Type?> ObjectElementContextCoreAsync(SyntaxNode node, ContextFlags flags, CancellationToken cancellation)
+    private async ValueTask<Type?> AwaitObjectElementContextAsync(ValueTask<Type?> pending, TypeScript.Compiler.Diagnostics.CompilationCapture.ProbeMark mark)
+    {
+        try
+        {
+            return await pending.ConfigureAwait(false);
+        }
+        finally
+        {
+            TypeScript.Compiler.Diagnostics.CompilationCapture.Report(TypeScript.Compiler.Diagnostics.AllocationProbes.CtxElement, mark);
+        }
+    }
+
+    private static async ValueTask<Type?> AwaitNodeTypeAsync(ValueTask<Type> pending)
+        => await pending.ConfigureAwait(false);
+
+    private ValueTask<Type?> ObjectElementContextCoreAsync(SyntaxNode node, ContextFlags flags, CancellationToken cancellation)
     {
         if (node is ITypedNode { Type: { } annotation } && node is not MethodDeclarationNode)
-            return await Nodes.FromNodeAsync(annotation, cancellation);
-        if (await Contexts.ApparentAsync(node.Parent!, flags, cancellation) is not { } type)
-            return null;
-        if (await BindableNameAsync(node, cancellation))
+            return AwaitNodeTypeAsync(Nodes.FromNodeAsync(annotation, cancellation));
+        var pending = Contexts.ApparentAsync(node.Parent!, flags, cancellation);
+        if (!pending.IsCompletedSuccessfully)
+            return ObjectElementContextAwaitApparentAsync(pending, node, flags, cancellation);
+        return ObjectElementContextWithApparentAsync(pending.Result, node, flags, cancellation);
+    }
+
+    private async ValueTask<Type?> ObjectElementContextAwaitApparentAsync(ValueTask<Type?> pending, SyntaxNode node, ContextFlags flags, CancellationToken cancellation)
+    {
+        var type = await pending.ConfigureAwait(false);
+        return await ObjectElementContextWithApparentAsync(type, node, flags, cancellation).ConfigureAwait(false);
+    }
+
+    private ValueTask<Type?> ObjectElementContextWithApparentAsync(Type? type, SyntaxNode node, ContextFlags flags, CancellationToken cancellation)
+    {
+        if (type is not { } contextual)
+            return ValueTask.FromResult<Type?>(null);
+        if ((node as INamedNode)?.Name is not ComputedPropertyNameNode)
         {
             var symbol = program.Symbols.Declaration(node)!;
             // The name type is only set on the link by computed-name handling; reading it without
             // creating a link keeps the common property path allocation-free.
-            return await ContextualProperties.GetAsync(type, symbol.Name, links.Values.TryGet(symbol)?.NameType, cancellation);
+            return ContextualProperties.GetAsync(contextual, symbol.Name, links.Values.TryGet(symbol)?.NameType, cancellation);
+        }
+        return ObjectElementContextComputedAsync(contextual, node, flags, cancellation);
+    }
+
+    private async ValueTask<Type?> ObjectElementContextComputedAsync(Type type, SyntaxNode node, ContextFlags flags, CancellationToken cancellation)
+    {
+        if (await BindableNameAsync(node, cancellation).ConfigureAwait(false))
+        {
+            var symbol = program.Symbols.Declaration(node)!;
+            return await ContextualProperties.GetAsync(type, symbol.Name, links.Values.TryGet(symbol)?.NameType, cancellation).ConfigureAwait(false);
         }
         if (node is INamedNode { Name: ComputedPropertyNameNode computed })
         {

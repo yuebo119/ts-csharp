@@ -87,8 +87,10 @@ internal sealed class TypeNormalization(TypeContext context, TypeAlgebra algebra
     private async ValueTask<bool> NormalizeIntersectionAsync(UnionOrIntersectionType type, CancellationToken cancellation)
     {
         bool instantiable = false, nullable = false;
-        foreach (var part in type.Types)
+        var parts = type.TypesSpan;
+        for (int i = 0; i < parts.Length; i++)
         {
+            var part = parts[i];
             instantiable |= (part.Flags & TypeFlags.Instantiable) != 0;
             nullable = nullable
                 || (part.Flags & TypeFlags.Nullable) != 0

@@ -112,7 +112,7 @@ internal sealed class TypeRelations(TypeContext context, TypeNormalization norma
         }
     }
 
-    internal async ValueTask<bool> RelatedAsync(Type source, Type target, RelationKind kind, CancellationToken cancellation = default)
+    internal ValueTask<bool> RelatedAsync(Type source, Type target, RelationKind kind, CancellationToken cancellation = default)
     {
         cancellation.ThrowIfCancellationRequested();
         context.RequireOwned(source);
@@ -120,7 +120,27 @@ internal sealed class TypeRelations(TypeContext context, TypeNormalization norma
         Diagnostics.CompilationCapture.ProbeMark allocMark = Diagnostics.CompilationCapture.Mark();
         try
         {
-            return await RelatedCoreAsync(source, target, kind, cancellation).ConfigureAwait(false);
+            var pending = RelatedCoreAsync(source, target, kind, cancellation);
+            if (pending.IsCompletedSuccessfully)
+            {
+                var result = pending.Result;
+                Diagnostics.CompilationCapture.Report(Diagnostics.AllocationProbes.RelationRelated, allocMark);
+                return ValueTask.FromResult(result);
+            }
+            return AwaitRelatedAsync(pending, allocMark);
+        }
+        catch
+        {
+            Diagnostics.CompilationCapture.Report(Diagnostics.AllocationProbes.RelationRelated, allocMark);
+            throw;
+        }
+    }
+
+    private static async ValueTask<bool> AwaitRelatedAsync(ValueTask<bool> pending, Diagnostics.CompilationCapture.ProbeMark allocMark)
+    {
+        try
+        {
+            return await pending.ConfigureAwait(false);
         }
         finally
         {
@@ -386,11 +406,17 @@ internal sealed class RelationOperation
         IntersectionState intersection = 0, CancellationToken cancellation = default)
         => CompareAsync(source, target, recursion, intersection, cancellation, true);
 
-    internal async ValueTask<Ternary> CompareAsync(Type source, Type target, RecursionFlags recursion = RecursionFlags.Both,
+    internal ValueTask<Ternary> CompareAsync(Type source, Type target, RecursionFlags recursion = RecursionFlags.Both,
             IntersectionState intersection = 0, CancellationToken cancellation = default, bool preservePriorExplanation = false)
     {
         if (!ReportErrors)
-            return await CompareCoreAsync(source, target, recursion, intersection, cancellation).ConfigureAwait(false);
+            return CompareCoreAsync(source, target, recursion, intersection, cancellation);
+        return CompareWithExplanationAsync(source, target, recursion, intersection, cancellation, preservePriorExplanation);
+    }
+
+    private async ValueTask<Ternary> CompareWithExplanationAsync(Type source, Type target, RecursionFlags recursion,
+        IntersectionState intersection, CancellationToken cancellation, bool preservePriorExplanation)
+    {
         var previous = Explanation;
         Explanation = null;
         try
@@ -423,16 +449,43 @@ internal sealed class RelationOperation
         }
     }
 
-    private async ValueTask<Ternary> CompareCoreAsync(Type source, Type target, RecursionFlags recursion,
+    private ValueTask<Ternary> CompareCoreAsync(Type source, Type target, RecursionFlags recursion,
             IntersectionState intersection, CancellationToken cancellation)
     {
-        await Task.CompletedTask.ConfigureAwait(RuntimeHelpers.TryEnsureSufficientExecutionStack()
-            ? ConfigureAwaitOptions.None : ConfigureAwaitOptions.ForceYielding);
+        if (Diagnostics.CompilationCapture.StackGuard() != ConfigureAwaitOptions.None)
+            return CompareCoreYieldedAsync(source, target, recursion, intersection, cancellation);
         cancellation.ThrowIfCancellationRequested();
         Diagnostics.CompilationCapture.ProbeMark allocMark = Diagnostics.CompilationCapture.Mark();
         try
         {
-            return await CompareCoreInnerAsync(source, target, recursion, intersection, cancellation).ConfigureAwait(false);
+            var pending = CompareCoreInnerAsync(source, target, recursion, intersection, cancellation);
+            if (pending.IsCompletedSuccessfully)
+            {
+                var result = pending.Result;
+                Diagnostics.CompilationCapture.Report(Diagnostics.AllocationProbes.RelationCompare, allocMark);
+                return ValueTask.FromResult(result);
+            }
+            return AwaitCompareCoreAsync(pending, allocMark);
+        }
+        catch
+        {
+            Diagnostics.CompilationCapture.Report(Diagnostics.AllocationProbes.RelationCompare, allocMark);
+            throw;
+        }
+    }
+
+    private async ValueTask<Ternary> CompareCoreYieldedAsync(Type source, Type target, RecursionFlags recursion,
+        IntersectionState intersection, CancellationToken cancellation)
+    {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return await CompareCoreAsync(source, target, recursion, intersection, cancellation).ConfigureAwait(false);
+    }
+
+    private static async ValueTask<Ternary> AwaitCompareCoreAsync(ValueTask<Ternary> pending, Diagnostics.CompilationCapture.ProbeMark allocMark)
+    {
+        try
+        {
+            return await pending.ConfigureAwait(false);
         }
         finally
         {

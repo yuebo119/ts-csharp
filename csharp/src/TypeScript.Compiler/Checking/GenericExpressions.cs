@@ -23,13 +23,13 @@ internal sealed class GenericExpressions(TypeContext context, StructuredMembers 
         return candidates.Count == 1 && opposite.Count == 0 ? candidates[0] : null;
     }
 
-    internal async ValueTask<Type> FinishAsync(SyntaxNode node, Type type, CheckMode mode, CancellationToken cancellation = default)
+    internal ValueTask<Type> FinishAsync(SyntaxNode node, Type type, CheckMode mode, CancellationToken cancellation = default)
     {
         cancellation.ThrowIfCancellationRequested();
         context.RequireOwned(type);
         if ((mode & (CheckMode.Inferential | CheckMode.SkipGenericFunctions)) == 0)
-            return type;
-        return await FinishInferentialAsync(node, type, mode, cancellation).ConfigureAwait(false);
+            return ValueTask.FromResult(type);
+        return FinishInferentialAsync(node, type, mode, cancellation);
     }
 
     private async ValueTask<Type> FinishInferentialAsync(SyntaxNode node, Type type, CheckMode mode, CancellationToken cancellation)

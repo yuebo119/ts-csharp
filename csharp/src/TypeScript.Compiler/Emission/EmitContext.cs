@@ -30,8 +30,19 @@ public sealed partial class EmitContext
         };
     }
 
+    private struct OverrideEntry
+    {
+        internal SyntaxNode? Key;
+        internal byte Flags;
+    }
+
     private readonly RefMap<SyntaxNode, SyntaxNode> originals = new();
     private readonly RefMap<SyntaxNode, NodeData> nodes = new();
+    private RefMap<SyntaxNode, NodeList>? modifiersOverrides;
+    private OverrideEntry[]? overrideTable;
+    private int overrideCount;
+    internal const byte OmitTypeBit = 1;
+    internal const byte OmitInitializerBit = 2;
     private readonly List<EmitHelper> helpers = [];
     private readonly HashSet<EmitHelper> helperSet = new(ReferenceEqualityComparer.Instance);
     public NodeFactory Factory { get; }
@@ -50,6 +61,10 @@ public sealed partial class EmitContext
             generatedNames[node] = generated;
     }
 
+    private int nodeDataCount;
+
+    internal int NodeDataCount => nodeDataCount;
+
     internal NodeData Data(SyntaxNode node)
     {
         ref var data = ref nodes.GetValueRefOrAddDefault(node, out bool exists);
@@ -57,11 +72,12 @@ public sealed partial class EmitContext
         {
             Diagnostics.CompilationCapture.CountNodeData();
             data = new();
+            nodeDataCount++;
         }
         return data!;
     }
 
-    internal NodeData? TryData(SyntaxNode node) => nodes.TryGet(node);
+    internal NodeData? TryData(SyntaxNode node) => nodeDataCount == 0 ? null : nodes.TryGet(node);
 
     public void SetOriginal(SyntaxNode node, SyntaxNode original, bool overwrite = false)
     {
@@ -118,12 +134,79 @@ public sealed partial class EmitContext
     {
         var result = (T)node.ShallowClone();
         Factory.Cloned(result, node);
+        if (overrideTable is not null)
+        {
+            byte flags = Overrides(node);
+            if (flags != 0) SetOverride(result, flags);
+        }
+        if (modifiersOverrides is not null && modifiersOverrides.TryGet(node) is { } modifiers)
+            (modifiersOverrides ??= new()).Set(result, modifiers);
         return result;
     }
 
     public EmitFlags GetFlags(SyntaxNode node) => TryData(node)?.Flags ?? 0;
     public void SetFlags(SyntaxNode node, EmitFlags flags) => Data(node).Flags = flags;
     public void AddFlags(SyntaxNode node, EmitFlags flags) => Data(node).Flags |= flags;
+    internal byte Overrides(SyntaxNode node)
+    {
+        var table = overrideTable;
+        if (table is null) return 0;
+        int mask = table.Length - 1;
+        int index = IdentityKeys.Hash(node) & mask;
+        while (true)
+        {
+            var existing = table[index].Key;
+            if (existing is null) return 0;
+            if (ReferenceEquals(existing, node)) return table[index].Flags;
+            index = (index + 1) & mask;
+        }
+    }
+
+    internal void SetOmitType(SyntaxNode node) => SetOverride(node, OmitTypeBit);
+    internal void SetOmitInitializer(SyntaxNode node) => SetOverride(node, OmitInitializerBit);
+
+    private void SetOverride(SyntaxNode node, byte flags)
+    {
+        var table = overrideTable;
+        if (table is null)
+        {
+            table = new OverrideEntry[16];
+            overrideTable = table;
+        }
+        if ((overrideCount + 1) * 3 > table.Length * 2)
+        {
+            var grown = new OverrideEntry[table.Length * 2];
+            int grownMask = grown.Length - 1;
+            for (int i = 0; i < table.Length; i++)
+            {
+                if (table[i].Key is not { } key) continue;
+                int slot = IdentityKeys.Hash(key) & grownMask;
+                while (grown[slot].Key is not null) slot = (slot + 1) & grownMask;
+                grown[slot] = table[i];
+            }
+            overrideTable = table = grown;
+        }
+        int mask = table.Length - 1;
+        int index = IdentityKeys.Hash(node) & mask;
+        while (table[index].Key is { } existing)
+        {
+            if (ReferenceEquals(existing, node))
+            {
+                table[index].Flags |= flags;
+                return;
+            }
+            index = (index + 1) & mask;
+        }
+        table[index].Key = node;
+        table[index].Flags = flags;
+        overrideCount++;
+    }
+
+    internal NodeList? ModifiersOverride(SyntaxNode node) => modifiersOverrides?.TryGet(node);
+    internal void SetModifiersOverride(SyntaxNode node, NodeList? modifiers)
+    {
+        (modifiersOverrides ??= new()).Set(node, modifiers ?? new NodeList([]));
+    }
     public EmitRange GetCommentRange(SyntaxNode node) => TryData(node)?.CommentRange ?? new(node.Pos, node.End);
     public void SetCommentRange(SyntaxNode node, EmitRange range) => Data(node).CommentRange = range;
     public EmitRange GetSourceMapRange(SyntaxNode node) => TryData(node)?.SourceMapRange ?? new(node.Pos, node.End);

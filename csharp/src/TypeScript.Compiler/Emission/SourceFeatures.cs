@@ -43,33 +43,57 @@ internal static class SourceFeatures
     internal static Flags Scan(SyntaxNode file)
     {
         var features = Flags.None;
-        var pending = new Stack<SyntaxNode>();
-        for (int i = file.ChildCount - 1; i >= 0; i--)
-            pending.Push(file.GetChild(i));
-        while (pending.TryPop(out var node))
+        var pending = System.Buffers.ArrayPool<SyntaxNode>.Shared.Rent(64);
+        int count = 0;
+        try
         {
-            features |= node switch
+            for (int i = file.ChildCount - 1; i >= 0; i--)
             {
-                ClassDeclarationNode or ClassExpressionNode => Flags.Class,
-                DecoratorNode => Flags.Decorator,
-                VariableDeclarationListNode list when (list.Flags & NodeFlags.BlockScoped) is NodeFlags.Using or NodeFlags.AwaitUsing
-                    => Flags.Using,
-                PropertyAccessExpressionNode or ElementAccessExpressionNode => Flags.Access,
-                EnumDeclarationNode => Flags.Enum,
-                ModuleDeclarationNode => Flags.Namespace,
-                ImportEqualsDeclarationNode => Flags.ImportEquals | Flags.ModuleSyntax,
-                ImportDeclarationNode or ExportDeclarationNode or ExportAssignmentNode or NamespaceExportDeclarationNode
-                    => Flags.ModuleSyntax,
-                JsxOpeningElementNode or JsxSelfClosingElementNode or JsxOpeningFragmentNode => Flags.ModuleSyntax,
-                TokenNode token when token.Kind is SyntaxKind.PublicKeyword or SyntaxKind.PrivateKeyword
-                    or SyntaxKind.ProtectedKeyword or SyntaxKind.ReadonlyKeyword or SyntaxKind.OverrideKeyword => Flags.TsModifier,
-                _ => Flags.None
-            };
-            if (features == Flags.All)
-                return features;
-            for (int i = node.ChildCount - 1; i >= 0; i--)
-                pending.Push(node.GetChild(i));
+                if (count == pending.Length)
+                {
+                    var larger = System.Buffers.ArrayPool<SyntaxNode>.Shared.Rent(pending.Length * 2);
+                    Array.Copy(pending, larger, count);
+                    System.Buffers.ArrayPool<SyntaxNode>.Shared.Return(pending, clearArray: true);
+                    pending = larger;
+                }
+                pending[count++] = file.GetChild(i);
+            }
+            while (count > 0)
+            {
+                var node = pending[--count];
+                features |= node switch
+                {
+                    ClassDeclarationNode or ClassExpressionNode => Flags.Class,
+                    DecoratorNode => Flags.Decorator,
+                    VariableDeclarationListNode list when (list.Flags & NodeFlags.BlockScoped) is NodeFlags.Using or NodeFlags.AwaitUsing
+                        => Flags.Using,
+                    PropertyAccessExpressionNode or ElementAccessExpressionNode => Flags.Access,
+                    EnumDeclarationNode => Flags.Enum,
+                    ModuleDeclarationNode => Flags.Namespace,
+                    ImportEqualsDeclarationNode => Flags.ImportEquals | Flags.ModuleSyntax,
+                    ImportDeclarationNode or ExportDeclarationNode or ExportAssignmentNode or NamespaceExportDeclarationNode
+                        => Flags.ModuleSyntax,
+                    JsxOpeningElementNode or JsxSelfClosingElementNode or JsxOpeningFragmentNode => Flags.ModuleSyntax,
+                    TokenNode token when token.Kind is SyntaxKind.PublicKeyword or SyntaxKind.PrivateKeyword
+                        or SyntaxKind.ProtectedKeyword or SyntaxKind.ReadonlyKeyword or SyntaxKind.OverrideKeyword => Flags.TsModifier,
+                    _ => Flags.None
+                };
+                if (features == Flags.All)
+                    return features;
+                for (int i = node.ChildCount - 1; i >= 0; i--)
+                {
+                    if (count == pending.Length)
+                    {
+                        var larger = System.Buffers.ArrayPool<SyntaxNode>.Shared.Rent(pending.Length * 2);
+                        Array.Copy(pending, larger, count);
+                        System.Buffers.ArrayPool<SyntaxNode>.Shared.Return(pending, clearArray: true);
+                        pending = larger;
+                    }
+                    pending[count++] = node.GetChild(i);
+                }
+            }
+            return features;
         }
-        return features;
+        finally { System.Buffers.ArrayPool<SyntaxNode>.Shared.Return(pending, clearArray: true); }
     }
 }

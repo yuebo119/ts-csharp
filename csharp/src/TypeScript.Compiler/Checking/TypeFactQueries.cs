@@ -98,21 +98,26 @@ internal sealed class TypeFactQueries(
         if (type is UnionType union)
         {
             TypeFacts result = 0;
-            foreach (var part in union.Types)
-                result |= await WorkerAsync(part, mask, cancellation).ConfigureAwait(false);
+            var parts = union.TypesSpan;
+            for (int i = 0; i < parts.Length; i++)
+                result |= await WorkerAsync(parts[i], mask, cancellation).ConfigureAwait(false);
             return result;
         }
         if (type is IntersectionType intersection)
         {
             bool ignore = MaybeKind(intersection, TypeFlags.Primitive);
             TypeFacts either = 0, both = TypeFacts.All;
-            foreach (var part in intersection.Types)
+            var parts = intersection.TypesSpan;
+            for (int i = 0; i < parts.Length; i++)
+            {
+                var part = parts[i];
                 if (!ignore || (part.Flags & TypeFlags.Object) == 0)
                 {
                     var facts = await WorkerAsync(part, mask, cancellation).ConfigureAwait(false);
                     either |= facts;
                     both &= facts;
                 }
+            }
             return either & TypeFacts.OrFactsMask | both & TypeFacts.AndFactsMask;
         }
         return TypeFacts.UnknownFacts;
@@ -137,8 +142,11 @@ internal sealed class TypeFactQueries(
             if ((current.Flags & kind) != 0)
                 return true;
             if (current is UnionOrIntersectionType composite)
-                foreach (var part in composite.Types)
-                    pending.Push(part);
+            {
+                var parts = composite.TypesSpan;
+                for (int i = 0; i < parts.Length; i++)
+                    pending.Push(parts[i]);
+            }
         }
         return false;
     }
@@ -146,13 +154,24 @@ internal sealed class TypeFactQueries(
     internal async ValueTask<Type> FilterAsync(Type type, TypeFacts include, CancellationToken cancellation = default)
     {
         var decisions = new Dictionary<Type, bool>();
-        var candidates = type is UnionType union ? union.Types : [type];
-        foreach (var part in candidates)
-            decisions[part] = (await GetAsync(part, include, cancellation).ConfigureAwait(false)) != 0;
+        if (type is UnionType union)
+        {
+            var parts = union.TypesSpan;
+            for (int i = 0; i < parts.Length; i++)
+                decisions[parts[i]] = (await GetAsync(parts[i], include, cancellation).ConfigureAwait(false)) != 0;
+        }
+        else
+            decisions[type] = (await GetAsync(type, include, cancellation).ConfigureAwait(false)) != 0;
         if (type is UnionType { Origin: UnionType origin })
-            foreach (var part in origin.Types)
+        {
+            var originParts = origin.TypesSpan;
+            for (int i = 0; i < originParts.Length; i++)
+            {
+                var part = originParts[i];
                 if (part is not UnionType && !decisions.ContainsKey(part))
                     decisions[part] = (await GetAsync(part, include, cancellation).ConfigureAwait(false)) != 0;
+            }
+        }
         return algebra.Filter(type, t => decisions[t]);
     }
 

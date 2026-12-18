@@ -72,6 +72,9 @@ public sealed partial class SyntaxPrinter
 
     private void GenerateName(SyntaxNode? name)
     {
+        // No generated identifiers exist, so the scope walk below cannot affect any name.
+        if (context.GeneratedNameCount == 0)
+            return;
         if (name is IdentifierNode or PrivateIdentifierNode)
             nameGenerator.GenerateName(name);
         else if (name is BindingPatternNode)
@@ -82,6 +85,10 @@ public sealed partial class SyntaxPrinter
 
     private void GenerateNames(SyntaxNode node)
     {
+        // The walk only registers declared identifiers so minted names can avoid them; files whose
+        // transform created no generated identifier skip the whole subtree walk.
+        if (context.GeneratedNameCount == 0)
+            return;
         // Reused scratch stack: GenerateNames runs once per statement/type-member list, and a
         // fresh Stack per call grew through Array.Resize copies of the reference array.
         var pendingNames = generateNamesFree.TryPop(out var pooled) ? pooled : new Stack<SyntaxNode>(32);
