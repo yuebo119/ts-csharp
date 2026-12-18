@@ -285,7 +285,77 @@ internal sealed class FunctionDeclarations(TypeContext context, CheckerSymbols s
         }
     }
 
-    internal async ValueTask VariableAsync(SyntaxNode node, CancellationToken cancellation)
+    internal ValueTask VariableAsync(SyntaxNode node, CancellationToken cancellation)
+    {
+        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
+            return VariableAsyncYieldedAsync(node, cancellation);
+        cancellation.ThrowIfCancellationRequested();
+        if (node is VariableDeclarationNode declaration
+            && declaration.Name is IdentifierNode
+            && declaration.Type is TypeLiteralNode simpleAnnotation && Checker.IsSimpleKeywordTypeLiteral(simpleAnnotation)
+            && declaration.Initializer is { } initializer
+            && declaration.Parent?.Parent?.Kind != SyntaxKind.ForInStatement
+            && symbols.Declaration(declaration) is { } symbol
+            && ReferenceEquals(symbol.ValueDeclaration, declaration)
+            && (symbol.Flags & SymbolFlags.Alias) == 0)
+        {
+            host.CheckDeclarationFlags(declaration, symbol, cancellation);
+            var typePending = values.GetAsync(symbol, cancellation);
+            if (!typePending.IsCompletedSuccessfully)
+                return VariableAfterTypeAsync(declaration, initializer, typePending, cancellation);
+            var type = typePending.Result;
+            if (type == context.AutoType)
+                type = context.AnyType;
+            else if (type == host.AutoArray)
+                type = host.AnyArray;
+            var exprPending = host.CachedExpressionAsync(initializer, 0, cancellation);
+            if (!exprPending.IsCompletedSuccessfully)
+                return VariableAfterExpressionAsync(declaration, initializer, type, exprPending, cancellation);
+            var assignPending = host.CheckLiteralAssignableAsync(exprPending.Result, type, declaration, initializer, cancellation);
+            if (!assignPending.IsCompletedSuccessfully)
+                return VariableAfterAssignAsync(declaration, assignPending, cancellation);
+            assignPending.GetAwaiter().GetResult();
+            host.CheckVariableShadowing(declaration, cancellation);
+            return default;
+        }
+        return VariableAsyncSlow(node, cancellation);
+    }
+
+    private async ValueTask VariableAsyncYieldedAsync(SyntaxNode node, CancellationToken cancellation)
+    {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        await VariableAsync(node, cancellation).ConfigureAwait(false);
+    }
+
+    private async ValueTask VariableAfterTypeAsync(VariableDeclarationNode declaration, SyntaxNode initializer,
+        ValueTask<Type> pendingType, CancellationToken cancellation)
+    {
+        var type = await pendingType.ConfigureAwait(false);
+        if (type == context.AutoType)
+            type = context.AnyType;
+        else if (type == host.AutoArray)
+            type = host.AnyArray;
+        await VariableAfterExpressionAsync(
+            declaration, initializer, type, host.CachedExpressionAsync(initializer, 0, cancellation), cancellation)
+            .ConfigureAwait(false);
+    }
+
+    private async ValueTask VariableAfterExpressionAsync(VariableDeclarationNode declaration, SyntaxNode initializer,
+        Type type, ValueTask<Type> pendingExpression, CancellationToken cancellation)
+    {
+        var expressionType = await pendingExpression.ConfigureAwait(false);
+        await host.CheckLiteralAssignableAsync(expressionType, type, declaration, initializer, cancellation).ConfigureAwait(false);
+        host.CheckVariableShadowing(declaration, cancellation);
+    }
+
+    private async ValueTask VariableAfterAssignAsync(VariableDeclarationNode declaration, ValueTask<bool> pendingAssign,
+        CancellationToken cancellation)
+    {
+        await pendingAssign.ConfigureAwait(false);
+        host.CheckVariableShadowing(declaration, cancellation);
+    }
+
+    private async ValueTask VariableAsyncSlow(SyntaxNode node, CancellationToken cancellation)
     {
         if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
             await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);

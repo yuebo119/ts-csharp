@@ -197,10 +197,9 @@ public sealed partial class Binder
         // members only to have the checker discard the per-node member tables was pure overhead.
         if (node is TypeLiteralNode simpleLiteral && SemanticSyntax.IsSimpleKeywordTypeLiteral(simpleLiteral))
             return default;
-        // An object literal whose declared annotation is a simple keyword type literal and whose
-        // members are all identifier:literal assignments has no flow effect and no symbol consumer
-        // unless the checker falls back from its direct contextual-shape path; CheckerSymbols
-        // synthesizes the same symbol shape on demand in that case.
+        // Object literals whose members are all identifier:literal assignments have no flow
+        // effect and no symbol consumer unless the checker falls back from its direct
+        // contextual-shape path; CheckerSymbols synthesizes the same symbol shape on demand.
         if (node is ObjectLiteralExpressionNode simpleObject && CanSkipSimpleObjectLiteral(simpleObject))
             return default;
         DeclareNode(node);
@@ -286,9 +285,6 @@ public sealed partial class Binder
     {
         if ((literal.Flags & (NodeFlags.ThisNodeHasError | NodeFlags.ThisNodeOrAnySubNodesHasError)) != 0)
             return false;
-        if (literal.Parent is not VariableDeclarationNode { Type: TypeLiteralNode annotation } declaration
-            || declaration.Initializer != literal || !SemanticSyntax.IsSimpleKeywordTypeLiteral(annotation))
-            return false;
         if (literal.Properties is not { Count: > 0 } properties)
             return false;
         for (int i = 0; i < properties.Count; i++)
@@ -342,6 +338,8 @@ public sealed partial class Binder
                     Declare(symbol.ExportTable, symbol, file, S.Property, S.All);
                     Data(file).Symbol = symbol;
                 }
+                break;
+            case K.VariableDeclaration when node is VariableDeclarationNode fastVariable && TryFastExportedVariable(fastVariable):
                 break;
             case K.VariableDeclaration or K.BindingElement when node is (VariableDeclarationNode or BindingElementNode):
                 CheckEval(node, Name(node));
@@ -773,6 +771,39 @@ public sealed partial class Binder
             ModuleMember(node, flags, excludes);
         else
             Declare(Data(blockContainer).LocalTable, null, node, flags, excludes);
+    }
+
+    private bool TryFastExportedVariable(VariableDeclarationNode node)
+    {
+        if (file.ScriptKind is not (ScriptKind.TS or ScriptKind.TSX)
+            || blockContainer != file || container != file || !result.IsModule
+            || node.Name is not IdentifierNode identifier
+            || node.Parent is not VariableDeclarationListNode { Flags: var listFlags } list
+            || (listFlags & (NodeFlags.Let | NodeFlags.Const)) == 0
+            || (listFlags & (NodeFlags.Using | NodeFlags.AwaitUsing)) != 0
+            || list.Parent is not VariableStatementNode statement
+            || !SemanticSyntax.HasModifier(statement, K.ExportKeyword))
+            return false;
+        var locals = Data(file).LocalTable;
+        var sourceSymbol = SymbolOf(file);
+        if (sourceSymbol is null)
+            return false;
+        var exports = sourceSymbol.ExportTable;
+        var name = identifier.Text;
+        if (locals.ContainsKey(name) || exports.ContainsKey(name))
+            return false;
+        CheckEval(node, identifier);
+        var local = NewSymbol(S.ExportValue, name);
+        local.DeclarationList = new SymbolDeclarations(node);
+        var exported = NewSymbol(S.BlockScopedVariable, name, sourceSymbol);
+        exported.DeclarationList = new SymbolDeclarations(node);
+        exported.ValueDeclaration = node;
+        local.ExportSymbol = exported;
+        locals[name] = local;
+        exports[name] = exported;
+        Data(node).Symbol = exported;
+        Data(node).LocalSymbol = local;
+        return true;
     }
 
     private void FastObjectProperty(PropertyAssignmentNode node, IdentifierNode nameNode)

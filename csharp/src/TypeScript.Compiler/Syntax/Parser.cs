@@ -561,18 +561,45 @@ public sealed partial class Parser
     private readonly record struct ParserState(ScannerState Scanner, int Diagnostics, int ScannedDiagnostics,
         bool HasError, NodeFlags Context, NodeFlags SourceFlags, bool PossibleTopLevelAwait);
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     private static void SkipSimpleTrivia(byte[] bytes, ref int at)
     {
         while (at < bytes.Length && bytes[at] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
             at++;
     }
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     private static bool IsAsciiIdentifierStart(byte b) =>
         (uint)(b - (byte)'a') <= 25 || (uint)(b - (byte)'A') <= 25 || b is (byte)'_' or (byte)'$';
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     private static bool IsAsciiIdentifierPart(byte b) =>
         (uint)(b - (byte)'a') <= 25 || (uint)(b - (byte)'A') <= 25 || (uint)(b - (byte)'0') <= 9
         || b is (byte)'_' or (byte)'$';
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    private static bool IsSimpleLiteralKeyword(ReadOnlySpan<byte> word) =>
+        word.Length == 4 && word[0] == (byte)'t' && word.SequenceEqual("true"u8)
+        || word.Length == 5 && word[0] == (byte)'f' && word.SequenceEqual("false"u8)
+        || word.Length == 4 && word[0] == (byte)'n' && word.SequenceEqual("null"u8);
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    private static bool IsSimpleTypeKeyword(ReadOnlySpan<byte> word)
+    {
+        if (word.IsEmpty)
+            return false;
+        return word[0] switch
+        {
+            (byte)'a' => word.SequenceEqual("any"u8),
+            (byte)'u' => word.SequenceEqual("unknown"u8) || word.SequenceEqual("undefined"u8),
+            (byte)'s' => word.SequenceEqual("string"u8) || word.SequenceEqual("symbol"u8),
+            (byte)'n' => word.SequenceEqual("number"u8) || word.SequenceEqual("never"u8),
+            (byte)'b' => word.SequenceEqual("bigint"u8) || word.SequenceEqual("boolean"u8),
+            (byte)'o' => word.SequenceEqual("object"u8),
+            (byte)'v' => word.SequenceEqual("void"u8),
+            _ => false,
+        };
+    }
 
     private bool LooksLikeSimpleObjectLiteral(int minimum)
     {
@@ -622,7 +649,7 @@ public sealed partial class Parser
                 while (at < bytes.Length && IsAsciiIdentifierPart(bytes[at]))
                     at++;
                 ReadOnlySpan<byte> word = bytes.AsSpan(wordStart, at - wordStart);
-                if (!word.SequenceEqual("true"u8) && !word.SequenceEqual("false"u8) && !word.SequenceEqual("null"u8))
+                if (!IsSimpleLiteralKeyword(word))
                     return false;
             }
             else
@@ -689,10 +716,7 @@ public sealed partial class Parser
             while (at < bytes.Length && IsAsciiIdentifierPart(bytes[at]))
                 at++;
             ReadOnlySpan<byte> word = bytes.AsSpan(wordStart, at - wordStart);
-            if (!word.SequenceEqual("any"u8) && !word.SequenceEqual("unknown"u8) && !word.SequenceEqual("string"u8)
-                && !word.SequenceEqual("number"u8) && !word.SequenceEqual("bigint"u8) && !word.SequenceEqual("boolean"u8)
-                && !word.SequenceEqual("symbol"u8) && !word.SequenceEqual("undefined"u8) && !word.SequenceEqual("never"u8)
-                && !word.SequenceEqual("object"u8) && !word.SequenceEqual("void"u8))
+            if (!IsSimpleTypeKeyword(word))
                 return false;
             count++;
             SkipSimpleTrivia(bytes, ref at);

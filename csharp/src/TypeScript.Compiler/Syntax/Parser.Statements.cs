@@ -124,7 +124,42 @@ public sealed partial class Parser
             modifiers[i].Flags |= NodeFlags.Ambient;
     }
 
-    private async ValueTask<SyntaxNode> ParseStatementWorkerCore(NodeList? preparsedModifiers = null, int? originalStart = null)
+    private ValueTask<SyntaxNode> ParseStatementWorkerCore(NodeList? preparsedModifiers = null, int? originalStart = null)
+    {
+        if (!System.Runtime.CompilerServices.RuntimeHelpers.TryEnsureSufficientExecutionStack())
+            return ParseStatementWorkerCoreYieldedAsync(preparsedModifiers, originalStart);
+        if (preparsedModifiers is not null && Token is K.VarKeyword or K.ConstKeyword or K.LetKeyword)
+        {
+            int start = originalStart ?? Pos;
+            AmbientModifiers(preparsedModifiers);
+            var pending = VariableDeclarationsCore();
+            if (!pending.IsCompletedSuccessfully)
+                return FinishVariableStatementAsync(pending, preparsedModifiers, start);
+            var declarations = pending.Result;
+            Semicolon();
+            return ValueTask.FromResult<SyntaxNode>(
+                Finish(factory.NewVariableStatement(preparsedModifiers, declarations), start));
+        }
+        if (preparsedModifiers is null && Token == K.ExportKeyword)
+            return ExportCore();
+        return ParseStatementWorkerCoreSlow(preparsedModifiers, originalStart);
+    }
+
+    private async ValueTask<SyntaxNode> ParseStatementWorkerCoreYieldedAsync(NodeList? preparsedModifiers, int? originalStart)
+    {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return await ParseStatementWorkerCore(preparsedModifiers, originalStart).ConfigureAwait(false);
+    }
+
+    private async ValueTask<SyntaxNode> FinishVariableStatementAsync(ValueTask<VariableDeclarationListNode> pending,
+        NodeList modifiers, int start)
+    {
+        var declarations = await pending.ConfigureAwait(false);
+        Semicolon();
+        return Finish(factory.NewVariableStatement(modifiers, declarations), start);
+    }
+
+    private async ValueTask<SyntaxNode> ParseStatementWorkerCoreSlow(NodeList? preparsedModifiers = null, int? originalStart = null)
     {
         await ParseStack;
         int start = originalStart ?? Pos;
@@ -1449,13 +1484,27 @@ public sealed partial class Parser
         return Finish(factory.NewImportAttributes(token, attributes, multiline), start);
     }
 
-    private async ValueTask<SyntaxNode> ExportCore(NodeList? leadingModifiers = null, int? originalStart = null)
+    private ValueTask<SyntaxNode> ExportCore(NodeList? leadingModifiers = null, int? originalStart = null)
     {
-        await ParseStack;
+        if (!System.Runtime.CompilerServices.RuntimeHelpers.TryEnsureSufficientExecutionStack())
+            return ExportCoreYieldedAsync(leadingModifiers, originalStart);
         int start = originalStart ?? Pos;
         int exportStart = Pos;
         Expected(K.ExportKeyword);
         int exportEnd = Pos;
+        if (Token is not (K.AsKeyword or K.EqualsToken or K.DefaultKeyword or K.TypeKeyword or K.OpenBraceToken or K.AsteriskToken))
+            return DeclarationWithExportCore(leadingModifiers, start, exportStart, exportEnd);
+        return ExportCoreSlow(leadingModifiers, start, exportStart, exportEnd);
+    }
+
+    private async ValueTask<SyntaxNode> ExportCoreYieldedAsync(NodeList? leadingModifiers, int? originalStart)
+    {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return await ExportCore(leadingModifiers, originalStart).ConfigureAwait(false);
+    }
+
+    private async ValueTask<SyntaxNode> ExportCoreSlow(NodeList? leadingModifiers, int start, int exportStart, int exportEnd)
+    {
         if (Take(K.AsKeyword))
         {
             Expected(K.NamespaceKeyword);

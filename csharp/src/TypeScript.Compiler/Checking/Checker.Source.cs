@@ -157,8 +157,49 @@ internal sealed partial class Checker
                     break;
                 case VariableDeclarationListNode declarations:
                     await CheckVariableListAsync(declarations, cancellation).ConfigureAwait(false);
-                    foreach (var declaration in declarations.Declarations!)
-                        await CheckSourceElementAsync(declaration, cancellation).ConfigureAwait(false);
+                    foreach (var item in declarations.Declarations!)
+                    {
+                        if (item is VariableDeclarationNode declaration
+                            && capture is null && (declaration.Flags & NodeFlags.HasJSDoc) == 0)
+                        {
+                            var previousDeclaration = CurrentSourceNode;
+                            bool previousDeclarationUnreachable = withinUnreachable;
+                            CurrentSourceNode = declaration;
+                            Instantiation.Engine.ResetExpressionCount();
+                            try
+                            {
+                                BeforeSourceElement?.Invoke(declaration);
+                                var grammarTask = VariableGrammarAsync(declaration, cancellation);
+                                if (grammarTask.IsCompletedSuccessfully)
+                                    grammarTask.GetAwaiter().GetResult();
+                                else
+                                    await grammarTask.ConfigureAwait(false);
+                                CheckDeclarationName(declaration);
+                                var variableTask = FunctionDeclarations.VariableAsync(declaration, cancellation);
+                                if (variableTask.IsCompletedSuccessfully)
+                                    variableTask.GetAwaiter().GetResult();
+                                else
+                                    await variableTask.ConfigureAwait(false);
+                                var disposableTask = CheckDisposableInitializerAsync(declaration, cancellation);
+                                if (disposableTask.IsCompletedSuccessfully)
+                                    disposableTask.GetAwaiter().GetResult();
+                                else
+                                    await disposableTask.ConfigureAwait(false);
+                                var mergedTask = CheckMergedExportsAsync(declaration, cancellation);
+                                if (mergedTask.IsCompletedSuccessfully)
+                                    mergedTask.GetAwaiter().GetResult();
+                                else
+                                    await mergedTask.ConfigureAwait(false);
+                            }
+                            finally
+                            {
+                                CurrentSourceNode = previousDeclaration;
+                                withinUnreachable = previousDeclarationUnreachable;
+                            }
+                            continue;
+                        }
+                        await CheckSourceElementAsync(item, cancellation).ConfigureAwait(false);
+                    }
                     break;
                 case VariableDeclarationNode declaration:
                     await VariableGrammarAsync(declaration, cancellation).ConfigureAwait(false);

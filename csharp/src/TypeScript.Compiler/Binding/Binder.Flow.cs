@@ -208,7 +208,12 @@ public sealed partial class Binder
     {
         for (int i = 0, count = node.ChildCount; i < count; i++)
         {
-            var pending = Visit(node.GetChild(i));
+            var child = node.GetChild(i);
+            if (child is TypeLiteralNode simpleLiteral && SemanticSyntax.IsSimpleKeywordTypeLiteral(simpleLiteral))
+                continue;
+            if (child is ObjectLiteralExpressionNode simpleObject && CanSkipSimpleObjectLiteral(simpleObject))
+                continue;
+            var pending = Visit(child);
             if (!pending.IsCompletedSuccessfully) return ContinueEachChild(node, i, count, pending);
             pending.GetAwaiter().GetResult();
         }
