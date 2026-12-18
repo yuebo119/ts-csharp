@@ -1,32 +1,55 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 430" width="1160" height="430" font-family="'Segoe UI','Microsoft YaHei',sans-serif">
-<rect width="1160" height="430" fill="#ffffff"/>
-<text x="24" y="30" font-size="18" font-weight="700" fill="#111827">历轮对 tsrs PGO 的 21 项 geomean 趋势（纵轴从 1.00 截断）</text>
-
-<line x1="90" y1="340.0" x2="990" y2="340.0" stroke="#e2e8f0"/>
-<text x="80" y="344.0" font-size="12" text-anchor="end" fill="#6b7280">1.00</text>
-<line x1="90" y1="296.4" x2="990" y2="296.4" stroke="#e2e8f0"/>
-<text x="80" y="300.4" font-size="12" text-anchor="end" fill="#6b7280">1.10</text>
-<line x1="90" y1="252.7" x2="990" y2="252.7" stroke="#e2e8f0"/>
-<text x="80" y="256.7" font-size="12" text-anchor="end" fill="#6b7280">1.20</text>
-<line x1="90" y1="209.1" x2="990" y2="209.1" stroke="#e2e8f0"/>
-<text x="80" y="213.1" font-size="12" text-anchor="end" fill="#6b7280">1.30</text>
-<line x1="90" y1="165.5" x2="990" y2="165.5" stroke="#e2e8f0"/>
-<text x="80" y="169.5" font-size="12" text-anchor="end" fill="#6b7280">1.40</text>
-<line x1="90" y1="121.8" x2="990" y2="121.8" stroke="#e2e8f0"/>
-<text x="80" y="125.8" font-size="12" text-anchor="end" fill="#6b7280">1.50</text>
-<line x1="90" y1="340.0" x2="990" y2="340.0" stroke="#059669" stroke-width="1.5" stroke-dasharray="6 4"/>
-<text x="986" y="334.0" font-size="11" text-anchor="end" fill="#059669">追平 1.0</text>
-<rect x="174.0" y="141.5" width="120" height="198.5" fill="#94a3b8" rx="3"/>
-<text x="234.0" y="133.5" font-size="14" font-weight="700" text-anchor="middle" fill="#111827">1.4550</text>
-<text x="234.0" y="362" font-size="12" text-anchor="middle" fill="#374151">r92 (2026-12-02)</text>
-<rect x="378.0" y="157.2" width="120" height="182.8" fill="#94a3b8" rx="3"/>
-<text x="438.0" y="149.2" font-size="14" font-weight="700" text-anchor="middle" fill="#111827">1.4189</text>
-<text x="438.0" y="362" font-size="12" text-anchor="middle" fill="#374151">r93 (2026-12-02)</text>
-<rect x="582.0" y="179.6" width="120" height="160.4" fill="#94a3b8" rx="3"/>
-<text x="642.0" y="171.6" font-size="14" font-weight="700" text-anchor="middle" fill="#111827">1.3676</text>
-<text x="642.0" y="362" font-size="12" text-anchor="middle" fill="#374151">r105/r106 (2026-12-18)</text>
-<rect x="786.0" y="177.2" width="120" height="162.8" fill="#0ea5e9" rx="3"/>
-<text x="846.0" y="169.2" font-size="14" font-weight="700" text-anchor="middle" fill="#111827">1.3730</text>
-<text x="846.0" y="362" font-size="12" text-anchor="middle" fill="#374151">r107 (本次)</text>
-<text x="90" y="392" font-size="12" fill="#6b7280">21 项 geomean（本仓 ÷ tsrs，按历史口径排除 tiny-files-incremental-edit）；本次 r107 实测 1.3730，较 r93 锚点改善 3.23%</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 520" width="1280" height="520" role="img" aria-label="历轮对 tsrs PGO 的 21 项 geomean 趋势（越低越好）" font-family="'Inter','Segoe UI','Microsoft YaHei',sans-serif">
+<style>
+text{font-family:'Inter','Segoe UI','Microsoft YaHei',sans-serif;font-variant-numeric:tabular-nums}
+.title{font-size:22px;font-weight:700;fill:#0f172a;letter-spacing:-.2px}
+.sub{font-size:12.5px;fill:#64748b}
+.label{font-size:12px;fill:#334155}
+.label-strong{font-size:12.5px;font-weight:600;fill:#0f172a}
+.value{font-size:12px;font-weight:700;fill:#0f172a}
+.small{font-size:10.5px;fill:#64748b}
+.axis{font-size:11px;fill:#64748b}
+</style>
+<rect width="1280" height="520" fill="#ffffff"/>
+<text x="32" y="40" class="title">历轮对 tsrs PGO 的 21 项 geomean 趋势（越低越好）</text>
+<text x="32" y="62" class="sub">21 项负载几何平均（排除 tiny-files-incremental-edit）；当前 r107 = 1.3730</text>
+<defs><linearGradient id="gArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#2563eb" stop-opacity=".18"/><stop offset="100%" stop-color="#2563eb" stop-opacity="0"/></linearGradient></defs>
+<line x1="84" y1="420.0" x2="1214" y2="420.0" stroke="#e2e8f0"/>
+<text x="72" y="424.0" class="axis" text-anchor="end">1.00</text>
+<line x1="84" y1="358.0" x2="1214" y2="358.0" stroke="#e2e8f0"/>
+<text x="72" y="362.0" class="axis" text-anchor="end">1.10</text>
+<line x1="84" y1="296.0" x2="1214" y2="296.0" stroke="#e2e8f0"/>
+<text x="72" y="300.0" class="axis" text-anchor="end">1.20</text>
+<line x1="84" y1="234.0" x2="1214" y2="234.0" stroke="#e2e8f0"/>
+<text x="72" y="238.0" class="axis" text-anchor="end">1.30</text>
+<line x1="84" y1="172.0" x2="1214" y2="172.0" stroke="#e2e8f0"/>
+<text x="72" y="176.0" class="axis" text-anchor="end">1.40</text>
+<line x1="84" y1="110.0" x2="1214" y2="110.0" stroke="#e2e8f0"/>
+<text x="72" y="114.0" class="axis" text-anchor="end">1.50</text>
+<line x1="84" y1="327.0" x2="1214" y2="327.0" stroke="#d97706" stroke-width="1.2" stroke-dasharray="4 5" opacity=".8"/>
+<text x="1214" y="321.0" class="small" text-anchor="end" style="fill:#d97706">1.15 表示层阈值</text>
+<line x1="84" y1="420.0" x2="1214" y2="420.0" stroke="#059669" stroke-width="1.5" stroke-dasharray="6 5"/>
+<text x="1214" y="414.0" class="small" text-anchor="end" style="fill:#059669;font-weight:600">1.0 追平</text>
+<polygon points="84,420.0 84.0,137.9 460.7,160.3 837.3,192.1 1214.0,188.7 1214,420.0" fill="url(#gArea)"/>
+<polyline points="84.0,137.9 460.7,160.3 837.3,192.1 1214.0,188.7" fill="none" stroke="#2563eb" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<g><title>r92: 1.4550</title>
+<circle cx="84.0" cy="137.9" r="4.5" fill="#ffffff" stroke="#2563eb" stroke-width="2"/>
+<text x="84.0" y="124.9" class="small" text-anchor="middle" style="font-weight:600;fill:#334155">1.4550</text>
+<text x="84.0" y="444" class="axis" text-anchor="middle">r92</text>
+</g>
+<g><title>r93: 1.4189</title>
+<circle cx="460.7" cy="160.3" r="4.5" fill="#ffffff" stroke="#2563eb" stroke-width="2"/>
+<text x="460.7" y="147.3" class="small" text-anchor="middle" style="font-weight:600;fill:#334155">1.4189</text>
+<text x="460.7" y="444" class="axis" text-anchor="middle">r93</text>
+</g>
+<g><title>r105/106: 1.3676</title>
+<circle cx="837.3" cy="192.1" r="4.5" fill="#ffffff" stroke="#2563eb" stroke-width="2"/>
+<text x="837.3" y="179.1" class="small" text-anchor="middle" style="font-weight:600;fill:#334155">1.3676</text>
+<text x="837.3" y="444" class="axis" text-anchor="middle">r105/106</text>
+</g>
+<g><title>r107: 1.3730</title>
+<circle cx="1214.0" cy="188.7" r="6" fill="#2563eb" stroke="#2563eb" stroke-width="2.5"/>
+<text x="1214.0" y="175.7" class="small" text-anchor="middle" style="font-weight:700;fill:#2563eb">1.3730</text>
+<text x="1214.0" y="444" class="axis" text-anchor="middle">r107</text>
+</g>
+<text x="32" y="492" class="small">纵轴：21 项 geomean（本仓 ÷ tsrs，越低越好；排除 tiny-files-incremental-edit）。r107 控制组 p95 37.81%，外部噪声时段仅作方向参考。</text>
 </svg>

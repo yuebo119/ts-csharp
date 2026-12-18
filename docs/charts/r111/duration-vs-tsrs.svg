@@ -1,117 +1,231 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 862" width="1160" height="862" font-family="'Segoe UI','Microsoft YaHei',sans-serif">
-<rect width="1160" height="862" fill="#ffffff"/>
-<text x="24" y="30" font-size="18" font-weight="700" fill="#111827">r111 对 tsrs PGO：各负载绝对耗时（ms，中位数）</text>
-<text x="24" y="50" font-size="12" fill="#6b7280">蓝=本仓 r111-final，橙=tsrs PGO 重建版；控制组 p95 29.60%，本批受机器噪声污染，两端绝对耗时均偏高</text>
-<rect x="738" y="34" width="12" height="12" fill="#3b82f6" rx="2"/><text x="755" y="45" font-size="12" fill="#374151">本仓 r111-final</text>
-<rect x="908" y="34" width="12" height="12" fill="#f97316" rx="2"/><text x="925" y="45" font-size="12" fill="#374151">tsrs PGO</text>
-<text x="246" y="94" font-size="12" text-anchor="end" fill="#1f2937">version</text>
-<rect x="258" y="74" width="98.9" height="12" fill="#3b82f6" rx="2"/>
-<rect x="258" y="89" width="83.2" height="12" fill="#f97316" rx="2"/>
-<text x="362.9" y="84" font-size="11" fill="#3b82f6">79.2</text>
-<text x="347.2" y="99" font-size="11" fill="#f97316">66.6</text>
-<text x="246" y="128" font-size="12" text-anchor="end" fill="#1f2937">empty-project</text>
-<rect x="258" y="108" width="97.5" height="12" fill="#3b82f6" rx="2"/>
-<rect x="258" y="123" width="82.5" height="12" fill="#f97316" rx="2"/>
-<text x="361.5" y="118" font-size="11" fill="#3b82f6">78.1</text>
-<text x="346.5" y="133" font-size="11" fill="#f97316">66.1</text>
-<text x="246" y="162" font-size="12" text-anchor="end" fill="#1f2937">small-first-diagnostic</text>
-<rect x="258" y="142" width="119.9" height="12" fill="#3b82f6" rx="2"/>
-<rect x="258" y="157" width="84.5" height="12" fill="#f97316" rx="2"/>
-<text x="383.9" y="152" font-size="11" fill="#3b82f6">96.0</text>
-<text x="348.5" y="167" font-size="11" fill="#f97316">67.6</text>
-<text x="246" y="196" font-size="12" text-anchor="end" fill="#1f2937">medium</text>
-<rect x="258" y="176" width="187.9" height="12" fill="#3b82f6" rx="2"/>
-<rect x="258" y="191" width="154.2" height="12" fill="#f97316" rx="2"/>
-<text x="451.9" y="186" font-size="11" fill="#3b82f6">150.5</text>
-<text x="418.2" y="201" font-size="11" fill="#f97316">123.5</text>
-<text x="246" y="230" font-size="12" text-anchor="end" fill="#1f2937">declarations</text>
-<rect x="258" y="210" width="185.5" height="12" fill="#3b82f6" rx="2"/>
-<rect x="258" y="225" width="146.4" height="12" fill="#f97316" rx="2"/>
-<text x="449.5" y="220" font-size="11" fill="#3b82f6">148.5</text>
-<text x="410.4" y="235" font-size="11" fill="#f97316">117.2</text>
-<text x="246" y="264" font-size="12" text-anchor="end" fill="#1f2937">tiny-files</text>
-<rect x="258" y="244" width="558.7" height="12" fill="#3b82f6" rx="2"/>
-<rect x="258" y="259" width="488.8" height="12" fill="#f97316" rx="2"/>
-<text x="822.7" y="254" font-size="11" fill="#3b82f6">447.4</text>
-<text x="752.8" y="269" font-size="11" fill="#f97316">391.4</text>
-<text x="246" y="298" font-size="12" text-anchor="end" fill="#1f2937">huge-file</text>
-<rect x="258" y="278" width="586.4" height="12" fill="#3b82f6" rx="2"/>
-<rect x="258" y="293" width="406.2" height="12" fill="#f97316" rx="2"/>
-<text x="850.4" y="288" font-size="11" fill="#3b82f6">469.6</text>
-<text x="670.2" y="303" font-size="11" fill="#f97316">325.3</text>
-<text x="246" y="332" font-size="12" text-anchor="end" fill="#1f2937">host-paths</text>
-<rect x="258" y="312" width="132.8" height="12" fill="#3b82f6" rx="2"/>
-<rect x="258" y="327" width="107.8" height="12" fill="#f97316" rx="2"/>
-<text x="396.8" y="322" font-size="11" fill="#3b82f6">106.4</text>
-<text x="371.8" y="337" font-size="11" fill="#f97316">86.4</text>
-<text x="246" y="366" font-size="12" text-anchor="end" fill="#1f2937">tiny-files-noemit</text>
-<rect x="258" y="346" width="187.2" height="12" fill="#3b82f6" rx="2"/>
-<rect x="258" y="361" width="205.8" height="12" fill="#f97316" rx="2"/>
-<text x="451.2" y="356" font-size="11" fill="#3b82f6">149.9</text>
-<text x="469.8" y="371" font-size="11" fill="#f97316">164.8</text>
-<text x="246" y="400" font-size="12" text-anchor="end" fill="#1f2937">tiny-files-noemit-on-error</text>
-<rect x="258" y="380" width="640.7" height="12" fill="#3b82f6" rx="2"/>
-<rect x="258" y="395" width="517.2" height="12" fill="#f97316" rx="2"/>
-<text x="904.7" y="390" font-size="11" fill="#3b82f6">513.0</text>
-<text x="781.2" y="405" font-size="11" fill="#f97316">414.1</text>
-<text x="246" y="434" font-size="12" text-anchor="end" fill="#1f2937">tiny-files-incremental-edit</text>
-<rect x="258" y="414" width="648.1" height="12" fill="#3b82f6" rx="2"/>
-<rect x="258" y="429" width="591.8" height="12" fill="#f97316" rx="2"/>
-<text x="912.1" y="424" font-size="11" fill="#3b82f6">519.0</text>
-<text x="855.8" y="439" font-size="11" fill="#f97316">473.9</text>
-<text x="246" y="468" font-size="12" text-anchor="end" fill="#1f2937">medium-checkers-1</text>
-<rect x="258" y="448" width="203.9" height="12" fill="#3b82f6" rx="2"/>
-<rect x="258" y="463" width="142.2" height="12" fill="#f97316" rx="2"/>
-<text x="467.9" y="458" font-size="11" fill="#3b82f6">163.2</text>
-<text x="406.2" y="473" font-size="11" fill="#f97316">113.9</text>
-<text x="246" y="502" font-size="12" text-anchor="end" fill="#1f2937">medium-checkers-2</text>
-<rect x="258" y="482" width="267.4" height="12" fill="#3b82f6" rx="2"/>
-<rect x="258" y="497" width="185.7" height="12" fill="#f97316" rx="2"/>
-<text x="531.4" y="492" font-size="11" fill="#3b82f6">214.1</text>
-<text x="449.7" y="507" font-size="11" fill="#f97316">148.7</text>
-<text x="246" y="536" font-size="12" text-anchor="end" fill="#1f2937">medium-checkers-4</text>
-<rect x="258" y="516" width="242.2" height="12" fill="#3b82f6" rx="2"/>
-<rect x="258" y="531" width="186.1" height="12" fill="#f97316" rx="2"/>
-<text x="506.2" y="526" font-size="11" fill="#3b82f6">193.9</text>
-<text x="450.1" y="541" font-size="11" fill="#f97316">149.0</text>
-<text x="246" y="570" font-size="12" text-anchor="end" fill="#1f2937">medium-checkers-8</text>
-<rect x="258" y="550" width="220.1" height="12" fill="#3b82f6" rx="2"/>
-<rect x="258" y="565" width="168.1" height="12" fill="#f97316" rx="2"/>
-<text x="484.1" y="560" font-size="11" fill="#3b82f6">176.2</text>
-<text x="432.1" y="575" font-size="11" fill="#f97316">134.6</text>
-<text x="246" y="604" font-size="12" text-anchor="end" fill="#1f2937">medium-256m-heap-setting</text>
-<rect x="258" y="584" width="189.7" height="12" fill="#3b82f6" rx="2"/>
-<rect x="258" y="599" width="140.0" height="12" fill="#f97316" rx="2"/>
-<text x="453.7" y="594" font-size="11" fill="#3b82f6">151.9</text>
-<text x="404.0" y="609" font-size="11" fill="#f97316">112.1</text>
-<text x="246" y="638" font-size="12" text-anchor="end" fill="#1f2937">project-references-clean</text>
-<rect x="258" y="618" width="115.0" height="12" fill="#3b82f6" rx="2"/>
-<rect x="258" y="633" width="87.2" height="12" fill="#f97316" rx="2"/>
-<text x="379.0" y="628" font-size="11" fill="#3b82f6">92.1</text>
-<text x="351.2" y="643" font-size="11" fill="#f97316">69.8</text>
-<text x="246" y="672" font-size="12" text-anchor="end" fill="#1f2937">project-references-noop</text>
-<rect x="258" y="652" width="93.7" height="12" fill="#3b82f6" rx="2"/>
-<rect x="258" y="667" width="74.4" height="12" fill="#f97316" rx="2"/>
-<text x="357.7" y="662" font-size="11" fill="#3b82f6">75.1</text>
-<text x="338.4" y="677" font-size="11" fill="#f97316">59.6</text>
-<text x="246" y="706" font-size="12" text-anchor="end" fill="#1f2937">project-references-implementation</text>
-<rect x="258" y="686" width="121.2" height="12" fill="#3b82f6" rx="2"/>
-<rect x="258" y="701" width="98.2" height="12" fill="#f97316" rx="2"/>
-<text x="385.2" y="696" font-size="11" fill="#3b82f6">97.1</text>
-<text x="362.2" y="711" font-size="11" fill="#f97316">78.6</text>
-<text x="246" y="740" font-size="12" text-anchor="end" fill="#1f2937">project-references-declaration</text>
-<rect x="258" y="720" width="134.1" height="12" fill="#3b82f6" rx="2"/>
-<rect x="258" y="735" width="104.0" height="12" fill="#f97316" rx="2"/>
-<text x="398.1" y="730" font-size="11" fill="#3b82f6">107.4</text>
-<text x="368.0" y="745" font-size="11" fill="#f97316">83.3</text>
-<text x="246" y="774" font-size="12" text-anchor="end" fill="#1f2937">project-references-config</text>
-<rect x="258" y="754" width="123.1" height="12" fill="#3b82f6" rx="2"/>
-<rect x="258" y="769" width="95.2" height="12" fill="#f97316" rx="2"/>
-<text x="387.1" y="764" font-size="11" fill="#3b82f6">98.6</text>
-<text x="359.2" y="779" font-size="11" fill="#f97316">76.2</text>
-<text x="246" y="808" font-size="12" text-anchor="end" fill="#1f2937">project-references-package</text>
-<rect x="258" y="788" width="140.3" height="12" fill="#3b82f6" rx="2"/>
-<rect x="258" y="803" width="105.0" height="12" fill="#f97316" rx="2"/>
-<text x="404.3" y="798" font-size="11" fill="#3b82f6">112.3</text>
-<text x="369.0" y="813" font-size="11" fill="#f97316">84.1</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 1062" width="1280" height="1062" role="img" aria-label="r111 对 tsrs PGO：各负载绝对耗时中位数" font-family="'Inter','Segoe UI','Microsoft YaHei',sans-serif">
+<style>
+text{font-family:'Inter','Segoe UI','Microsoft YaHei',sans-serif;font-variant-numeric:tabular-nums}
+.title{font-size:22px;font-weight:700;fill:#0f172a;letter-spacing:-.2px}
+.sub{font-size:12.5px;fill:#64748b}
+.label{font-size:12px;fill:#334155}
+.label-strong{font-size:12.5px;font-weight:600;fill:#0f172a}
+.value{font-size:12px;font-weight:700;fill:#0f172a}
+.small{font-size:10.5px;fill:#64748b}
+.axis{font-size:11px;fill:#64748b}
+</style>
+<rect width="1280" height="1062" fill="#ffffff"/>
+<text x="32" y="40" class="title">r111 对 tsrs PGO：各负载绝对耗时中位数</text>
+<text x="32" y="62" class="sub">蓝 = 本仓 r111-final，橙 = tsrs PGO 本地重建；控制组 p95 29.60%，部分配对存在外部污染</text>
+<line x1="330.0" y1="88" x2="330.0" y2="978" stroke="#e2e8f0"/>
+<line x1="551.8" y1="88" x2="551.8" y2="978" stroke="#eef2f7"/>
+<line x1="773.5" y1="88" x2="773.5" y2="978" stroke="#eef2f7"/>
+<rect x="330" y="70" width="11" height="11" rx="2.5" fill="#2563eb"/><text x="347" y="80" class="small" style="font-size:11.5px;fill:#334155">本仓 r111-final</text><rect x="512.6" y="70" width="11" height="11" rx="2.5" fill="#ea580c"/><text x="529.6" y="80" class="small" style="font-size:11.5px;fill:#334155">tsrs PGO</text>
+<text x="1252" y="80" class="small" text-anchor="end" style="font-weight:600">耗时比</text>
+<rect x="20" y="97" width="1240" height="38" rx="5" fill="#f8fafc"/>
+<g><title>version: 本仓 r111-final 79.22 ms / tsrs PGO 66.59 ms</title>
+<rect x="34" y="111" width="4" height="10" rx="2" fill="#2563eb"/>
+<text x="52" y="120" class="label">version</text>
+<rect x="330" y="104" width="87.8" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="118" width="73.8" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="113" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">79.2</text>
+<text x="1000" y="127" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">66.6</text>
+<text x="1252" y="120" class="value" text-anchor="end" style="fill:#dc2626">1.190</text>
+</g>
+<g><title>empty-project: 本仓 r111-final 78.08 ms / tsrs PGO 66.07 ms</title>
+<rect x="34" y="151" width="4" height="10" rx="2" fill="#2563eb"/>
+<text x="52" y="160" class="label">empty-project</text>
+<rect x="330" y="144" width="86.6" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="158" width="73.3" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="153" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">78.1</text>
+<text x="1000" y="167" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">66.1</text>
+<text x="1252" y="160" class="value" text-anchor="end" style="fill:#dc2626">1.182</text>
+</g>
+<rect x="20" y="177" width="1240" height="38" rx="5" fill="#f8fafc"/>
+<g><title>small-first-diagnostic: 本仓 r111-final 96.01 ms / tsrs PGO 67.63 ms</title>
+<rect x="34" y="191" width="4" height="10" rx="2" fill="#2563eb"/>
+<text x="52" y="200" class="label">small-first-diagnostic</text>
+<rect x="330" y="184" width="106.4" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="198" width="75.0" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="193" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">96.0</text>
+<text x="1000" y="207" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">67.6</text>
+<text x="1252" y="200" class="value" text-anchor="end" style="fill:#dc2626">1.420</text>
+</g>
+<g><title>medium: 本仓 r111-final 150.50 ms / tsrs PGO 123.51 ms</title>
+<rect x="34" y="231" width="4" height="10" rx="2" fill="#d97706"/>
+<text x="52" y="240" class="label">medium</text>
+<rect x="330" y="224" width="166.9" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="238" width="136.9" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="233" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">150.5</text>
+<text x="1000" y="247" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">123.5</text>
+<text x="1252" y="240" class="value" text-anchor="end" style="fill:#dc2626">1.219</text>
+</g>
+<rect x="20" y="257" width="1240" height="38" rx="5" fill="#f8fafc"/>
+<g><title>declarations: 本仓 r111-final 148.54 ms / tsrs PGO 117.22 ms</title>
+<rect x="34" y="271" width="4" height="10" rx="2" fill="#d97706"/>
+<text x="52" y="280" class="label">declarations</text>
+<rect x="330" y="264" width="164.7" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="278" width="130.0" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="273" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">148.5</text>
+<text x="1000" y="287" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">117.2</text>
+<text x="1252" y="280" class="value" text-anchor="end" style="fill:#dc2626">1.267</text>
+</g>
+<g><title>tiny-files: 本仓 r111-final 447.38 ms / tsrs PGO 391.41 ms</title>
+<rect x="34" y="311" width="4" height="10" rx="2" fill="#0d9488"/>
+<text x="52" y="320" class="label">tiny-files</text>
+<rect x="330" y="304" width="496.0" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="318" width="434.0" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="313" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">447.4</text>
+<text x="1000" y="327" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">391.4</text>
+<text x="1252" y="320" class="value" text-anchor="end" style="fill:#dc2626">1.143</text>
+</g>
+<rect x="20" y="337" width="1240" height="38" rx="5" fill="#f8fafc"/>
+<g><title>huge-file: 本仓 r111-final 469.58 ms / tsrs PGO 325.26 ms</title>
+<rect x="34" y="351" width="4" height="10" rx="2" fill="#64748b"/>
+<text x="52" y="360" class="label">huge-file</text>
+<rect x="330" y="344" width="520.7" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="358" width="360.6" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="353" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">469.6</text>
+<text x="1000" y="367" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">325.3</text>
+<text x="1252" y="360" class="value" text-anchor="end" style="fill:#dc2626">1.444</text>
+</g>
+<g><title>host-paths: 本仓 r111-final 106.38 ms / tsrs PGO 86.36 ms</title>
+<rect x="34" y="391" width="4" height="10" rx="2" fill="#64748b"/>
+<text x="52" y="400" class="label">host-paths</text>
+<rect x="330" y="384" width="117.9" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="398" width="95.8" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="393" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">106.4</text>
+<text x="1000" y="407" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">86.4</text>
+<text x="1252" y="400" class="value" text-anchor="end" style="fill:#dc2626">1.232</text>
+</g>
+<rect x="20" y="417" width="1240" height="38" rx="5" fill="#f8fafc"/>
+<g><title>tiny-files-noemit: 本仓 r111-final 149.92 ms / tsrs PGO 164.77 ms</title>
+<rect x="34" y="431" width="4" height="10" rx="2" fill="#0d9488"/>
+<text x="52" y="440" class="label">tiny-files-noemit</text>
+<rect x="330" y="424" width="166.2" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="438" width="182.7" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="433" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">149.9</text>
+<text x="1000" y="447" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">164.8</text>
+<text x="1252" y="440" class="value" text-anchor="end" style="fill:#059669">0.910</text>
+</g>
+<g><title>tiny-files-noemit-on-error: 本仓 r111-final 513.03 ms / tsrs PGO 414.13 ms</title>
+<rect x="34" y="471" width="4" height="10" rx="2" fill="#0d9488"/>
+<text x="52" y="480" class="label">tiny-files-noemit-on-error</text>
+<rect x="330" y="464" width="568.8" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="478" width="459.2" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="473" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">513.0</text>
+<text x="1000" y="487" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">414.1</text>
+<text x="1252" y="480" class="value" text-anchor="end" style="fill:#dc2626">1.239</text>
+</g>
+<rect x="20" y="497" width="1240" height="38" rx="5" fill="#f8fafc"/>
+<g><title>tiny-files-incremental-edit: 本仓 r111-final 519.02 ms / tsrs PGO 473.88 ms</title>
+<rect x="34" y="511" width="4" height="10" rx="2" fill="#cbd5e1"/>
+<text x="52" y="520" class="label">tiny-files-incremental-edit</text>
+<rect x="330" y="504" width="575.5" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="518" width="525.4" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="513" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">519.0</text>
+<text x="1000" y="527" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">473.9</text>
+<text x="1252" y="520" class="value" text-anchor="end" style="fill:#dc2626">1.095</text>
+</g>
+<g><title>medium-checkers-1: 本仓 r111-final 163.25 ms / tsrs PGO 113.91 ms</title>
+<rect x="34" y="551" width="4" height="10" rx="2" fill="#d97706"/>
+<text x="52" y="560" class="label">medium-checkers-1</text>
+<rect x="330" y="544" width="181.0" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="558" width="126.3" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="553" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">163.2</text>
+<text x="1000" y="567" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">113.9</text>
+<text x="1252" y="560" class="value" text-anchor="end" style="fill:#dc2626">1.433</text>
+</g>
+<rect x="20" y="577" width="1240" height="38" rx="5" fill="#f8fafc"/>
+<g><title>medium-checkers-2: 本仓 r111-final 214.13 ms / tsrs PGO 148.74 ms</title>
+<rect x="34" y="591" width="4" height="10" rx="2" fill="#d97706"/>
+<text x="52" y="600" class="label">medium-checkers-2</text>
+<rect x="330" y="584" width="237.4" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="598" width="164.9" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="593" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">214.1</text>
+<text x="1000" y="607" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">148.7</text>
+<text x="1252" y="600" class="value" text-anchor="end" style="fill:#dc2626">1.440</text>
+</g>
+<g><title>medium-checkers-4: 本仓 r111-final 193.93 ms / tsrs PGO 149.00 ms</title>
+<rect x="34" y="631" width="4" height="10" rx="2" fill="#d97706"/>
+<text x="52" y="640" class="label">medium-checkers-4</text>
+<rect x="330" y="624" width="215.0" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="638" width="165.2" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="633" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">193.9</text>
+<text x="1000" y="647" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">149.0</text>
+<text x="1252" y="640" class="value" text-anchor="end" style="fill:#dc2626">1.301</text>
+</g>
+<rect x="20" y="657" width="1240" height="38" rx="5" fill="#f8fafc"/>
+<g><title>medium-checkers-8: 本仓 r111-final 176.23 ms / tsrs PGO 134.64 ms</title>
+<rect x="34" y="671" width="4" height="10" rx="2" fill="#d97706"/>
+<text x="52" y="680" class="label">medium-checkers-8</text>
+<rect x="330" y="664" width="195.4" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="678" width="149.3" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="673" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">176.2</text>
+<text x="1000" y="687" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">134.6</text>
+<text x="1252" y="680" class="value" text-anchor="end" style="fill:#dc2626">1.309</text>
+</g>
+<g><title>medium-256m-heap-setting: 本仓 r111-final 151.90 ms / tsrs PGO 112.08 ms</title>
+<rect x="34" y="711" width="4" height="10" rx="2" fill="#d97706"/>
+<text x="52" y="720" class="label">medium-256m-heap-setting</text>
+<rect x="330" y="704" width="168.4" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="718" width="124.3" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="713" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">151.9</text>
+<text x="1000" y="727" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">112.1</text>
+<text x="1252" y="720" class="value" text-anchor="end" style="fill:#dc2626">1.355</text>
+</g>
+<rect x="20" y="737" width="1240" height="38" rx="5" fill="#f8fafc"/>
+<g><title>project-references-clean: 本仓 r111-final 92.07 ms / tsrs PGO 69.79 ms</title>
+<rect x="34" y="751" width="4" height="10" rx="2" fill="#7c3aed"/>
+<text x="52" y="760" class="label">project-references-clean</text>
+<rect x="330" y="744" width="102.1" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="758" width="77.4" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="753" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">92.1</text>
+<text x="1000" y="767" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">69.8</text>
+<text x="1252" y="760" class="value" text-anchor="end" style="fill:#dc2626">1.319</text>
+</g>
+<g><title>project-references-noop: 本仓 r111-final 75.06 ms / tsrs PGO 59.57 ms</title>
+<rect x="34" y="791" width="4" height="10" rx="2" fill="#7c3aed"/>
+<text x="52" y="800" class="label">project-references-noop</text>
+<rect x="330" y="784" width="83.2" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="798" width="66.1" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="793" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">75.1</text>
+<text x="1000" y="807" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">59.6</text>
+<text x="1252" y="800" class="value" text-anchor="end" style="fill:#dc2626">1.260</text>
+</g>
+<rect x="20" y="817" width="1240" height="38" rx="5" fill="#f8fafc"/>
+<g><title>project-references-implementation: 本仓 r111-final 97.06 ms / tsrs PGO 78.63 ms</title>
+<rect x="34" y="831" width="4" height="10" rx="2" fill="#7c3aed"/>
+<text x="52" y="840" class="label">project-references-implementation</text>
+<rect x="330" y="824" width="107.6" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="838" width="87.2" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="833" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">97.1</text>
+<text x="1000" y="847" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">78.6</text>
+<text x="1252" y="840" class="value" text-anchor="end" style="fill:#dc2626">1.234</text>
+</g>
+<g><title>project-references-declaration: 本仓 r111-final 107.40 ms / tsrs PGO 83.25 ms</title>
+<rect x="34" y="871" width="4" height="10" rx="2" fill="#7c3aed"/>
+<text x="52" y="880" class="label">project-references-declaration</text>
+<rect x="330" y="864" width="119.1" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="878" width="92.3" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="873" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">107.4</text>
+<text x="1000" y="887" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">83.3</text>
+<text x="1252" y="880" class="value" text-anchor="end" style="fill:#dc2626">1.290</text>
+</g>
+<rect x="20" y="897" width="1240" height="38" rx="5" fill="#f8fafc"/>
+<g><title>project-references-config: 本仓 r111-final 98.58 ms / tsrs PGO 76.20 ms</title>
+<rect x="34" y="911" width="4" height="10" rx="2" fill="#7c3aed"/>
+<text x="52" y="920" class="label">project-references-config</text>
+<rect x="330" y="904" width="109.3" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="918" width="84.5" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="913" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">98.6</text>
+<text x="1000" y="927" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">76.2</text>
+<text x="1252" y="920" class="value" text-anchor="end" style="fill:#dc2626">1.294</text>
+</g>
+<g><title>project-references-package: 本仓 r111-final 112.34 ms / tsrs PGO 84.11 ms</title>
+<rect x="34" y="951" width="4" height="10" rx="2" fill="#7c3aed"/>
+<text x="52" y="960" class="label">project-references-package</text>
+<rect x="330" y="944" width="124.6" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="958" width="93.3" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="953" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">112.3</text>
+<text x="1000" y="967" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">84.1</text>
+<text x="1252" y="960" class="value" text-anchor="end" style="fill:#dc2626">1.336</text>
+</g>
+<line x1="330" y1="978" x2="940" y2="978" stroke="#e2e8f0"/><line x1="330.0" y1="978" x2="330.0" y2="983" stroke="#94a3b8"/><text x="330.0" y="998" class="axis" text-anchor="middle">0</text><line x1="551.8" y1="978" x2="551.8" y2="983" stroke="#94a3b8"/><text x="551.8" y="998" class="axis" text-anchor="middle">200</text><line x1="773.5" y1="978" x2="773.5" y2="983" stroke="#94a3b8"/><text x="773.5" y="998" class="axis" text-anchor="middle">400</text>
+<text x="32" y="1038" class="small">单位：ms；柱端数字为各负载中位耗时（ms），最右列为 本仓 ÷ tsrs</text>
 </svg>

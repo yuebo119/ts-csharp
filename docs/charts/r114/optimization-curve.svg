@@ -1,38 +1,82 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 526" width="1160" height="526" font-family="'Segoe UI','Microsoft YaHei',sans-serif">
-<rect width="1160" height="526" fill="#ffffff"/>
-<text x="24" y="30" font-size="18" font-weight="700" fill="#111827">r114 优化曲线：确定性分配（CLR allocated bytes，--checkers 1）逐轮下降</text>
-
-<line x1="90" y1="371.6" x2="1050" y2="371.6" stroke="#e2e8f0"/>
-<text x="80" y="375.6" font-size="11" text-anchor="end" fill="#6b7280">95</text>
-<line x1="90" y1="160.4" x2="1050" y2="160.4" stroke="#e2e8f0"/>
-<text x="80" y="164.4" font-size="11" text-anchor="end" fill="#6b7280">100</text>
-<line x1="90" y1="160.4" x2="1050" y2="160.4" stroke="#94a3b8" stroke-dasharray="4 4"/>
-<text x="90.0" y="476" font-size="11" text-anchor="middle" fill="#374151">r113</text>
-<text x="410.0" y="476" font-size="11" text-anchor="middle" fill="#374151">A</text>
-<text x="410.0" y="492" font-size="9" text-anchor="middle" fill="#9ca3af">-0.3/-0.9</text>
-<text x="730.0" y="476" font-size="11" text-anchor="middle" fill="#374151">B</text>
-<text x="730.0" y="492" font-size="9" text-anchor="middle" fill="#9ca3af">-1.0/-1.1</text>
-<text x="1050.0" y="476" font-size="11" text-anchor="middle" fill="#374151">final</text>
-<polyline points="90.0,160.4 410.0,173.5 730.0,217.0 1050.0,216.5" fill="none" stroke="#f59e0b" stroke-width="2.5"/>
-<circle cx="90.0" cy="160.4" r="3" fill="#f59e0b"/>
-<circle cx="410.0" cy="173.5" r="3" fill="#f59e0b"/>
-<circle cx="730.0" cy="217.0" r="3" fill="#f59e0b"/>
-<circle cx="1050.0" cy="216.5" r="3" fill="#f59e0b"/>
-<text x="1058.0" y="220.5" font-size="11" font-weight="600" fill="#f59e0b">medium 98.7</text>
-<polyline points="90.0,160.4 410.0,197.0 730.0,244.4 1050.0,244.4" fill="none" stroke="#ef4444" stroke-width="2.5"/>
-<circle cx="90.0" cy="160.4" r="3" fill="#ef4444"/>
-<circle cx="410.0" cy="197.0" r="3" fill="#ef4444"/>
-<circle cx="730.0" cy="244.4" r="3" fill="#ef4444"/>
-<circle cx="1050.0" cy="244.4" r="3" fill="#ef4444"/>
-<text x="1058.0" y="248.4" font-size="11" font-weight="600" fill="#ef4444">huge-file 98.0</text>
-<polyline points="90.0,160.4 410.0,174.3 730.0,219.5 1050.0,218.2" fill="none" stroke="#8b5cf6" stroke-width="2.5"/>
-<circle cx="90.0" cy="160.4" r="3" fill="#8b5cf6"/>
-<circle cx="410.0" cy="174.3" r="3" fill="#8b5cf6"/>
-<circle cx="730.0" cy="219.5" r="3" fill="#8b5cf6"/>
-<circle cx="1050.0" cy="218.2" r="3" fill="#8b5cf6"/>
-<text x="1058.0" y="222.2" font-size="11" font-weight="600" fill="#8b5cf6">declarations 98.6</text>
-<rect x="90" y="52" width="12" height="12" fill="#f59e0b" rx="2"/><text x="107" y="63" font-size="12" fill="#374151">medium</text>
-<rect x="230" y="52" width="12" height="12" fill="#ef4444" rx="2"/><text x="247" y="63" font-size="12" fill="#374151">huge-file</text>
-<rect x="370" y="52" width="12" height="12" fill="#8b5cf6" rx="2"/><text x="387" y="63" font-size="12" fill="#374151">declarations</text>
-<text x="90" y="512" font-size="11" fill="#6b7280">纵轴 = 相对 r113-final 的分配百分比（100 = r113）；每点下方小字为该轮相对上一轮的百分比变化（medium/huge-file/declarations）；final 与 B 同分配</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 570" width="1280" height="570" role="img" aria-label="r114 优化曲线：确定性分配逐轮下降" font-family="'Inter','Segoe UI','Microsoft YaHei',sans-serif">
+<style>
+text{font-family:'Inter','Segoe UI','Microsoft YaHei',sans-serif;font-variant-numeric:tabular-nums}
+.title{font-size:22px;font-weight:700;fill:#0f172a;letter-spacing:-.2px}
+.sub{font-size:12.5px;fill:#64748b}
+.label{font-size:12px;fill:#334155}
+.label-strong{font-size:12.5px;font-weight:600;fill:#0f172a}
+.value{font-size:12px;font-weight:700;fill:#0f172a}
+.small{font-size:10.5px;fill:#64748b}
+.axis{font-size:11px;fill:#64748b}
+</style>
+<rect width="1280" height="570" fill="#ffffff"/>
+<text x="32" y="40" class="title">r114 优化曲线：确定性分配逐轮下降</text>
+<text x="32" y="62" class="sub">CLR allocated bytes，--checkers 1，3 次交替中位；纵轴为相对首轮基准的百分比（越低越好）</text>
+<line x1="84" y1="442.0" x2="1114" y2="442.0" stroke="#e2e8f0" stroke-dasharray="0"/>
+<text x="72" y="446.0" class="axis" text-anchor="end">97.5</text>
+<line x1="84" y1="387.0" x2="1114" y2="387.0" stroke="#e2e8f0" stroke-dasharray="0"/>
+<text x="72" y="391.0" class="axis" text-anchor="end">98.0</text>
+<line x1="84" y1="332.0" x2="1114" y2="332.0" stroke="#e2e8f0" stroke-dasharray="0"/>
+<text x="72" y="336.0" class="axis" text-anchor="end">98.5</text>
+<line x1="84" y1="277.0" x2="1114" y2="277.0" stroke="#e2e8f0" stroke-dasharray="0"/>
+<text x="72" y="281.0" class="axis" text-anchor="end">99.0</text>
+<line x1="84" y1="222.0" x2="1114" y2="222.0" stroke="#e2e8f0" stroke-dasharray="0"/>
+<text x="72" y="226.0" class="axis" text-anchor="end">99.5</text>
+<line x1="84" y1="167.0" x2="1114" y2="167.0" stroke="#94a3b8" stroke-dasharray="4 4"/>
+<text x="72" y="171.0" class="axis" text-anchor="end">100.0</text>
+<line x1="84" y1="112.0" x2="1114" y2="112.0" stroke="#e2e8f0" stroke-dasharray="0"/>
+<text x="72" y="116.0" class="axis" text-anchor="end">100.5</text>
+<text x="72" y="98" class="axis" text-anchor="end" style="font-weight:600">%</text>
+<line x1="84.0" y1="112" x2="84.0" y2="442" stroke="#f1f5f9"/>
+<text x="84.0" y="466" class="axis" text-anchor="middle" style="fill:#64748b;font-weight:400">r113-final</text>
+<line x1="427.3" y1="112" x2="427.3" y2="442" stroke="#f1f5f9"/>
+<text x="427.3" y="466" class="axis" text-anchor="middle" style="fill:#64748b;font-weight:400">A</text>
+<text x="427.3" y="484" class="small" text-anchor="middle" style="font-size:9.5px">-0.3 / -0.9 / -0.3</text>
+<line x1="770.7" y1="112" x2="770.7" y2="442" stroke="#f1f5f9"/>
+<text x="770.7" y="466" class="axis" text-anchor="middle" style="fill:#64748b;font-weight:400">B</text>
+<text x="770.7" y="484" class="small" text-anchor="middle" style="font-size:9.5px">-1.0 / -1.1 / -1.1</text>
+<line x1="1114.0" y1="112" x2="1114.0" y2="442" stroke="#f1f5f9"/>
+<text x="1114.0" y="466" class="axis" text-anchor="middle" style="fill:#0f172a;font-weight:700">final</text>
+<text x="1114.0" y="484" class="small" text-anchor="middle" style="font-size:9.5px">+0.0 / +0.0 / +0.0</text>
+<polyline points="84.0,167.0 427.3,200.9 770.7,314.4 1114.0,313.0" fill="none" stroke="#d97706" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<g><title>r113-final medium: 100.00%（30,266,312 B）</title>
+<circle cx="84.0" cy="167.0" r="3.8" fill="#ffffff" stroke="#d97706" stroke-width="2.3"/>
+</g>
+<g><title>A medium: 99.69%（30,173,008 B）</title>
+<circle cx="427.3" cy="200.9" r="3.8" fill="#ffffff" stroke="#d97706" stroke-width="2.3"/>
+</g>
+<g><title>B medium: 98.66%（29,860,632 B）</title>
+<circle cx="770.7" cy="314.4" r="3.8" fill="#ffffff" stroke="#d97706" stroke-width="2.3"/>
+</g>
+<g><title>final medium: 98.67%（29,864,472 B）</title>
+<circle cx="1114.0" cy="313.0" r="5" fill="#ffffff" stroke="#d97706" stroke-width="2.3"/>
+</g>
+<polyline points="84.0,167.0 427.3,262.1 770.7,385.8 1114.0,385.6" fill="none" stroke="#dc2626" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<g><title>r113-final huge-file: 100.00%（119,066,464 B）</title>
+<circle cx="84.0" cy="167.0" r="3.8" fill="#ffffff" stroke="#dc2626" stroke-width="2.3"/>
+</g>
+<g><title>A huge-file: 99.14%（118,036,616 B）</title>
+<circle cx="427.3" cy="262.1" r="3.8" fill="#ffffff" stroke="#dc2626" stroke-width="2.3"/>
+</g>
+<g><title>B huge-file: 98.01%（116,697,688 B）</title>
+<circle cx="770.7" cy="385.8" r="3.8" fill="#ffffff" stroke="#dc2626" stroke-width="2.3"/>
+</g>
+<g><title>final huge-file: 98.01%（116,700,288 B）</title>
+<circle cx="1114.0" cy="385.6" r="5" fill="#ffffff" stroke="#dc2626" stroke-width="2.3"/>
+</g>
+<polyline points="84.0,167.0 427.3,203.1 770.7,320.9 1114.0,317.5" fill="none" stroke="#7c3aed" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<g><title>r113-final declarations: 100.00%（27,510,040 B）</title>
+<circle cx="84.0" cy="167.0" r="3.8" fill="#ffffff" stroke="#7c3aed" stroke-width="2.3"/>
+</g>
+<g><title>A declarations: 99.67%（27,419,688 B）</title>
+<circle cx="427.3" cy="203.1" r="3.8" fill="#ffffff" stroke="#7c3aed" stroke-width="2.3"/>
+</g>
+<g><title>B declarations: 98.60%（27,125,208 B）</title>
+<circle cx="770.7" cy="320.9" r="3.8" fill="#ffffff" stroke="#7c3aed" stroke-width="2.3"/>
+</g>
+<g><title>final declarations: 98.63%（27,133,720 B）</title>
+<circle cx="1114.0" cy="317.5" r="5" fill="#ffffff" stroke="#7c3aed" stroke-width="2.3"/>
+</g>
+<rect x="84" y="76" width="11" height="11" rx="2.5" fill="#d97706"/><text x="101" y="86" class="small" style="font-size:11.5px;fill:#334155">medium 98.7%</text><rect x="254.39999999999998" y="76" width="11" height="11" rx="2.5" fill="#dc2626"/><text x="271.4" y="86" class="small" style="font-size:11.5px;fill:#334155">huge-file 98.0%</text><rect x="461.4" y="76" width="11" height="11" rx="2.5" fill="#7c3aed"/><text x="478.4" y="86" class="small" style="font-size:11.5px;fill:#334155">declarations 98.6%</text>
+<text x="32" y="544" class="small">纵轴 = 相对首轮基准的分配百分比（100 = 基准）；横轴下方小字 = 相对上一轮的百分比变化（medium / huge-file / declarations）；final 相对基线：medium -1.33% / huge-file -1.99% / declarations -1.37%</text>
 </svg>

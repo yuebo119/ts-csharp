@@ -1,59 +1,90 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 430" width="1160" height="430" font-family="'Segoe UI','Microsoft YaHei',sans-serif">
-<rect width="1160" height="430" fill="#ffffff"/>
-<text x="24" y="30" font-size="18" font-weight="700" fill="#111827">历轮对 tsrs PGO 的 21 项 geomean 趋势（纵轴从 1.00 截断）</text>
-
-<line x1="90" y1="340.0" x2="1050" y2="340.0" stroke="#e2e8f0"/>
-<text x="80" y="344.0" font-size="12" text-anchor="end" fill="#6b7280">1.00</text>
-<line x1="90" y1="296.4" x2="1050" y2="296.4" stroke="#e2e8f0"/>
-<text x="80" y="300.4" font-size="12" text-anchor="end" fill="#6b7280">1.10</text>
-<line x1="90" y1="252.7" x2="1050" y2="252.7" stroke="#e2e8f0"/>
-<text x="80" y="256.7" font-size="12" text-anchor="end" fill="#6b7280">1.20</text>
-<line x1="90" y1="209.1" x2="1050" y2="209.1" stroke="#e2e8f0"/>
-<text x="80" y="213.1" font-size="12" text-anchor="end" fill="#6b7280">1.30</text>
-<line x1="90" y1="165.5" x2="1050" y2="165.5" stroke="#e2e8f0"/>
-<text x="80" y="169.5" font-size="12" text-anchor="end" fill="#6b7280">1.40</text>
-<line x1="90" y1="121.8" x2="1050" y2="121.8" stroke="#e2e8f0"/>
-<text x="80" y="125.8" font-size="12" text-anchor="end" fill="#6b7280">1.50</text>
-<line x1="90" y1="340.0" x2="1050" y2="340.0" stroke="#059669" stroke-width="1.5" stroke-dasharray="6 4"/>
-<text x="1046" y="334.0" font-size="11" text-anchor="end" fill="#059669">追平 1.0</text>
-<rect x="104.7" y="141.5" width="58" height="198.5" fill="#94a3b8" rx="3"/>
-<text x="133.7" y="133.5" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.4550</text>
-<text x="133.7" y="362" font-size="11" text-anchor="middle" fill="#374151">r92</text>
-<rect x="177.4" y="157.2" width="58" height="182.8" fill="#94a3b8" rx="3"/>
-<text x="206.4" y="149.2" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.4189</text>
-<text x="206.4" y="362" font-size="11" text-anchor="middle" fill="#374151">r93</text>
-<rect x="250.1" y="179.6" width="58" height="160.4" fill="#94a3b8" rx="3"/>
-<text x="279.1" y="171.6" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.3676</text>
-<text x="279.1" y="362" font-size="11" text-anchor="middle" fill="#374151">r105/106</text>
-<rect x="322.9" y="177.2" width="58" height="162.8" fill="#94a3b8" rx="3"/>
-<text x="351.9" y="169.2" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.3730</text>
-<text x="351.9" y="362" font-size="11" text-anchor="middle" fill="#374151">r107 批1</text>
-<rect x="395.6" y="180.9" width="58" height="159.1" fill="#94a3b8" rx="3"/>
-<text x="424.6" y="172.9" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.3647</text>
-<text x="424.6" y="362" font-size="11" text-anchor="middle" fill="#374151">r107 批2</text>
-<rect x="468.3" y="205.5" width="58" height="134.5" fill="#94a3b8" rx="3"/>
-<text x="497.3" y="197.5" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.3082</text>
-<text x="497.3" y="362" font-size="11" text-anchor="middle" fill="#374151">r108 批1</text>
-<rect x="541.0" y="204.5" width="58" height="135.5" fill="#94a3b8" rx="3"/>
-<text x="570.0" y="196.5" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.3106</text>
-<text x="570.0" y="362" font-size="11" text-anchor="middle" fill="#374151">r108 批2</text>
-<rect x="613.7" y="210.3" width="58" height="129.7" fill="#94a3b8" rx="3"/>
-<text x="642.7" y="202.3" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.2973</text>
-<text x="642.7" y="362" font-size="11" text-anchor="middle" fill="#374151">r109</text>
-<rect x="686.4" y="207.7" width="58" height="132.3" fill="#94a3b8" rx="3"/>
-<text x="715.4" y="199.7" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.3031</text>
-<text x="715.4" y="362" font-size="11" text-anchor="middle" fill="#374151">r110</text>
-<rect x="759.1" y="221.7" width="58" height="118.3" fill="#94a3b8" rx="3"/>
-<text x="788.1" y="213.7" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.2710</text>
-<text x="788.1" y="362" font-size="11" text-anchor="middle" fill="#374151">r111</text>
-<rect x="831.9" y="229.6" width="58" height="110.4" fill="#94a3b8" rx="3"/>
-<text x="860.9" y="221.6" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.2530</text>
-<text x="860.9" y="362" font-size="11" text-anchor="middle" fill="#374151">r112</text>
-<rect x="904.6" y="227.1" width="58" height="112.9" fill="#94a3b8" rx="3"/>
-<text x="933.6" y="219.1" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.2588</text>
-<text x="933.6" y="362" font-size="11" text-anchor="middle" fill="#374151">r113</text>
-<rect x="977.3" y="217.3" width="58" height="122.7" fill="#0ea5e9" rx="3"/>
-<text x="1006.3" y="209.3" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.2813</text>
-<text x="1006.3" y="362" font-size="11" text-anchor="middle" fill="#374151">r114*</text>
-<text x="90" y="392" font-size="12" fill="#6b7280">21 项 geomean（本仓 ÷ tsrs，排除 tiny-files-incremental-edit）；r114* 控制组 p95 47.94%，部分 pair 外部污染，仅作方向</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 520" width="1280" height="520" role="img" aria-label="历轮对 tsrs PGO 的 21 项 geomean 趋势（越低越好）" font-family="'Inter','Segoe UI','Microsoft YaHei',sans-serif">
+<style>
+text{font-family:'Inter','Segoe UI','Microsoft YaHei',sans-serif;font-variant-numeric:tabular-nums}
+.title{font-size:22px;font-weight:700;fill:#0f172a;letter-spacing:-.2px}
+.sub{font-size:12.5px;fill:#64748b}
+.label{font-size:12px;fill:#334155}
+.label-strong{font-size:12.5px;font-weight:600;fill:#0f172a}
+.value{font-size:12px;font-weight:700;fill:#0f172a}
+.small{font-size:10.5px;fill:#64748b}
+.axis{font-size:11px;fill:#64748b}
+</style>
+<rect width="1280" height="520" fill="#ffffff"/>
+<text x="32" y="40" class="title">历轮对 tsrs PGO 的 21 项 geomean 趋势（越低越好）</text>
+<text x="32" y="62" class="sub">21 项负载几何平均（排除 tiny-files-incremental-edit）；当前 r114 = 1.2813</text>
+<defs><linearGradient id="gArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#2563eb" stop-opacity=".18"/><stop offset="100%" stop-color="#2563eb" stop-opacity="0"/></linearGradient></defs>
+<line x1="84" y1="420.0" x2="1214" y2="420.0" stroke="#e2e8f0"/>
+<text x="72" y="424.0" class="axis" text-anchor="end">1.00</text>
+<line x1="84" y1="358.0" x2="1214" y2="358.0" stroke="#e2e8f0"/>
+<text x="72" y="362.0" class="axis" text-anchor="end">1.10</text>
+<line x1="84" y1="296.0" x2="1214" y2="296.0" stroke="#e2e8f0"/>
+<text x="72" y="300.0" class="axis" text-anchor="end">1.20</text>
+<line x1="84" y1="234.0" x2="1214" y2="234.0" stroke="#e2e8f0"/>
+<text x="72" y="238.0" class="axis" text-anchor="end">1.30</text>
+<line x1="84" y1="172.0" x2="1214" y2="172.0" stroke="#e2e8f0"/>
+<text x="72" y="176.0" class="axis" text-anchor="end">1.40</text>
+<line x1="84" y1="110.0" x2="1214" y2="110.0" stroke="#e2e8f0"/>
+<text x="72" y="114.0" class="axis" text-anchor="end">1.50</text>
+<line x1="84" y1="327.0" x2="1214" y2="327.0" stroke="#d97706" stroke-width="1.2" stroke-dasharray="4 5" opacity=".8"/>
+<text x="1214" y="321.0" class="small" text-anchor="end" style="fill:#d97706">1.15 表示层阈值</text>
+<line x1="84" y1="420.0" x2="1214" y2="420.0" stroke="#059669" stroke-width="1.5" stroke-dasharray="6 5"/>
+<text x="1214" y="414.0" class="small" text-anchor="end" style="fill:#059669;font-weight:600">1.0 追平</text>
+<polygon points="84,420.0 84.0,137.9 197.0,160.3 310.0,192.1 423.0,188.7 536.0,228.9 649.0,235.7 762.0,232.1 875.0,252.0 988.0,263.1 1101.0,259.5 1214.0,245.6 1214,420.0" fill="url(#gArea)"/>
+<polyline points="84.0,137.9 197.0,160.3 310.0,192.1 423.0,188.7 536.0,228.9 649.0,235.7 762.0,232.1 875.0,252.0 988.0,263.1 1101.0,259.5 1214.0,245.6" fill="none" stroke="#2563eb" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<g><title>r92: 1.4550</title>
+<circle cx="84.0" cy="137.9" r="4.5" fill="#ffffff" stroke="#2563eb" stroke-width="2"/>
+<text x="84.0" y="124.9" class="small" text-anchor="middle" style="font-weight:600;fill:#334155">1.4550</text>
+<text x="84.0" y="444" class="axis" text-anchor="middle">r92</text>
+</g>
+<g><title>r93: 1.4189</title>
+<circle cx="197.0" cy="160.3" r="4.5" fill="#ffffff" stroke="#2563eb" stroke-width="2"/>
+<text x="197.0" y="147.3" class="small" text-anchor="middle" style="font-weight:600;fill:#334155">1.4189</text>
+<text x="197.0" y="444" class="axis" text-anchor="middle">r93</text>
+</g>
+<g><title>r105/106: 1.3676</title>
+<circle cx="310.0" cy="192.1" r="4.5" fill="#ffffff" stroke="#2563eb" stroke-width="2"/>
+<text x="310.0" y="179.1" class="small" text-anchor="middle" style="font-weight:600;fill:#334155">1.3676</text>
+<text x="310.0" y="444" class="axis" text-anchor="middle">r105/106</text>
+</g>
+<g><title>r107: 1.3730</title>
+<circle cx="423.0" cy="188.7" r="4.5" fill="#ffffff" stroke="#2563eb" stroke-width="2"/>
+<text x="423.0" y="175.7" class="small" text-anchor="middle" style="font-weight:600;fill:#334155">1.3730</text>
+<text x="423.0" y="444" class="axis" text-anchor="middle">r107</text>
+</g>
+<g><title>r108: 1.3082</title>
+<circle cx="536.0" cy="228.9" r="4.5" fill="#ffffff" stroke="#2563eb" stroke-width="2"/>
+<text x="536.0" y="215.9" class="small" text-anchor="middle" style="font-weight:600;fill:#334155">1.3082</text>
+<text x="536.0" y="444" class="axis" text-anchor="middle">r108</text>
+</g>
+<g><title>r109: 1.2973</title>
+<circle cx="649.0" cy="235.7" r="4.5" fill="#ffffff" stroke="#2563eb" stroke-width="2"/>
+<text x="649.0" y="222.7" class="small" text-anchor="middle" style="font-weight:600;fill:#334155">1.2973</text>
+<text x="649.0" y="444" class="axis" text-anchor="middle">r109</text>
+</g>
+<g><title>r110: 1.3031</title>
+<circle cx="762.0" cy="232.1" r="4.5" fill="#ffffff" stroke="#2563eb" stroke-width="2"/>
+<text x="762.0" y="219.1" class="small" text-anchor="middle" style="font-weight:600;fill:#334155">1.3031</text>
+<text x="762.0" y="444" class="axis" text-anchor="middle">r110</text>
+</g>
+<g><title>r111: 1.2710</title>
+<circle cx="875.0" cy="252.0" r="4.5" fill="#ffffff" stroke="#2563eb" stroke-width="2"/>
+<text x="875.0" y="239.0" class="small" text-anchor="middle" style="font-weight:600;fill:#334155">1.2710</text>
+<text x="875.0" y="444" class="axis" text-anchor="middle">r111</text>
+</g>
+<g><title>r112: 1.2530</title>
+<circle cx="988.0" cy="263.1" r="4.5" fill="#ffffff" stroke="#2563eb" stroke-width="2"/>
+<text x="988.0" y="250.1" class="small" text-anchor="middle" style="font-weight:600;fill:#334155">1.2530</text>
+<text x="988.0" y="444" class="axis" text-anchor="middle">r112</text>
+</g>
+<g><title>r113: 1.2588</title>
+<circle cx="1101.0" cy="259.5" r="4.5" fill="#ffffff" stroke="#2563eb" stroke-width="2"/>
+<text x="1101.0" y="246.5" class="small" text-anchor="middle" style="font-weight:600;fill:#334155">1.2588</text>
+<text x="1101.0" y="444" class="axis" text-anchor="middle">r113</text>
+</g>
+<g><title>r114: 1.2813</title>
+<circle cx="1214.0" cy="245.6" r="6" fill="#2563eb" stroke="#2563eb" stroke-width="2.5"/>
+<text x="1214.0" y="232.6" class="small" text-anchor="middle" style="font-weight:700;fill:#2563eb">1.2813</text>
+<text x="1214.0" y="444" class="axis" text-anchor="middle">r114</text>
+</g>
+<text x="32" y="492" class="small">纵轴：21 项 geomean（本仓 ÷ tsrs，越低越好；排除 tiny-files-incremental-edit）。r114 控制组 p95 47.94%，外部噪声时段仅作方向参考。</text>
 </svg>

@@ -1,36 +1,81 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 414" width="1160" height="414" font-family="'Segoe UI','Microsoft YaHei',sans-serif">
-<rect width="1160" height="414" fill="#ffffff"/>
-<text x="24" y="30" font-size="18" font-weight="700" fill="#111827">确定性分配：CLR allocated bytes（--checkers 1，3 次交替中位）</text>
-<text x="24" y="50" font-size="12" fill="#6b7280">同一夹具、同参数、逐字节产物一致；不受机器负载影响</text>
-<text x="90" y="76" font-size="13" font-weight="600" fill="#111827">medium（r111 35.14 MB → r112 31.04 MB，-11.68%；对 r93 -55.56%）</text>
-<rect x="90" y="84" width="168.4" height="13" fill="#94a3b8" rx="2"/>
-<text x="264.4" y="94" font-size="11" fill="#374151">r93 69,843,384 B</text>
-<rect x="90" y="101" width="87.6" height="13" fill="#38bdf8" rx="2"/>
-<text x="183.6" y="111" font-size="11" fill="#374151">r110 36,318,664 B</text>
-<rect x="90" y="118" width="84.7" height="13" fill="#0ea5e9" rx="2"/>
-<text x="180.7" y="128" font-size="11" fill="#374151">r111 35,141,632 B</text>
-<rect x="90" y="135" width="74.8" height="13" fill="#6366f1" rx="2"/>
-<text x="170.8" y="145" font-size="11" fill="#374151">r112 31,036,840 B</text>
-<text x="90" y="168" font-size="13" font-weight="600" fill="#111827">huge-file（r111 132.07 MB → r112 122.10 MB，-7.55%；对 r93 -64.01%）</text>
-<rect x="90" y="176" width="818.2" height="13" fill="#94a3b8" rx="2"/>
-<text x="914.2" y="186" font-size="11" fill="#374151">r93 339,276,064 B</text>
-<rect x="90" y="193" width="343.9" height="13" fill="#38bdf8" rx="2"/>
-<text x="439.9" y="203" font-size="11" fill="#374151">r110 142,625,656 B</text>
-<rect x="90" y="210" width="318.5" height="13" fill="#0ea5e9" rx="2"/>
-<text x="414.5" y="220" font-size="11" fill="#374151">r111 132,072,584 B</text>
-<rect x="90" y="227" width="294.5" height="13" fill="#6366f1" rx="2"/>
-<text x="390.5" y="237" font-size="11" fill="#374151">r112 122,099,896 B</text>
-<text x="90" y="260" font-size="13" font-weight="600" fill="#111827">declarations（r111 32.37 MB → r112 28.28 MB，-12.63%；对 r93 -49.78%）</text>
-<rect x="90" y="268" width="135.8" height="13" fill="#94a3b8" rx="2"/>
-<text x="231.8" y="278" font-size="11" fill="#374151">r93 56,320,808 B</text>
-<rect x="90" y="285" width="80.9" height="13" fill="#38bdf8" rx="2"/>
-<text x="176.9" y="295" font-size="11" fill="#374151">r110 33,559,504 B</text>
-<rect x="90" y="302" width="78.1" height="13" fill="#0ea5e9" rx="2"/>
-<text x="174.1" y="312" font-size="11" fill="#374151">r111 32,372,536 B</text>
-<rect x="90" y="319" width="68.2" height="13" fill="#6366f1" rx="2"/>
-<text x="164.2" y="329" font-size="11" fill="#374151">r112 28,282,688 B</text>
-<rect x="90" y="378" width="12" height="12" fill="#94a3b8" rx="2"/><text x="107" y="388" font-size="12" fill="#374151">r93 基线</text>
-<rect x="240" y="378" width="12" height="12" fill="#38bdf8" rx="2"/><text x="257" y="388" font-size="12" fill="#374151">r110-final</text>
-<rect x="390" y="378" width="12" height="12" fill="#0ea5e9" rx="2"/><text x="407" y="388" font-size="12" fill="#374151">r111-final</text>
-<rect x="540" y="378" width="12" height="12" fill="#6366f1" rx="2"/><text x="557" y="388" font-size="12" fill="#374151">r112-final</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 574" width="1280" height="574" role="img" aria-label="确定性分配：CLR allocated bytes（r93 基线对比）" font-family="'Inter','Segoe UI','Microsoft YaHei',sans-serif">
+<style>
+text{font-family:'Inter','Segoe UI','Microsoft YaHei',sans-serif;font-variant-numeric:tabular-nums}
+.title{font-size:22px;font-weight:700;fill:#0f172a;letter-spacing:-.2px}
+.sub{font-size:12.5px;fill:#64748b}
+.label{font-size:12px;fill:#334155}
+.label-strong{font-size:12.5px;font-weight:600;fill:#0f172a}
+.value{font-size:12px;font-weight:700;fill:#0f172a}
+.small{font-size:10.5px;fill:#64748b}
+.axis{font-size:11px;fill:#64748b}
+</style>
+<rect width="1280" height="574" fill="#ffffff"/>
+<text x="32" y="40" class="title">确定性分配：CLR allocated bytes（r93 基线对比）</text>
+<text x="32" y="62" class="sub">同一夹具、同参数、逐字节产物一致；112 相对 r93 的下降幅度见左侧标注</text>
+<line x1="190.0" y1="120" x2="190.0" y2="496" stroke="#e2e8f0"/>
+<text x="190.0" y="112" class="axis" text-anchor="middle">0.0M</text>
+<line x1="445.1" y1="120" x2="445.1" y2="496" stroke="#eef2f7"/>
+<text x="445.1" y="112" class="axis" text-anchor="middle">100M</text>
+<line x1="700.1" y1="120" x2="700.1" y2="496" stroke="#eef2f7"/>
+<text x="700.1" y="112" class="axis" text-anchor="middle">200M</text>
+<line x1="955.2" y1="120" x2="955.2" y2="496" stroke="#eef2f7"/>
+<text x="955.2" y="112" class="axis" text-anchor="middle">300M</text>
+<rect x="190" y="72" width="11" height="11" rx="2.5" fill="#94a3b8"/><text x="207" y="82" class="small" style="font-size:11.5px;fill:#334155">r93 基线</text><rect x="287.2" y="72" width="11" height="11" rx="2.5" fill="#93c5fd"/><text x="304.2" y="82" class="small" style="font-size:11.5px;fill:#334155">r110-final</text><rect x="433.2" y="72" width="11" height="11" rx="2.5" fill="#93c5fd"/><text x="450.2" y="82" class="small" style="font-size:11.5px;fill:#334155">r111-final</text><rect x="579.2" y="72" width="11" height="11" rx="2.5" fill="#2563eb"/><text x="596.2" y="82" class="small" style="font-size:11.5px;fill:#334155">r112-final</text>
+<rect x="20" y="129" width="1240" height="120" rx="6" fill="#f8fafc"/>
+<text x="52" y="148" class="label-strong" style="font-size:14px">medium</text>
+<text x="52" y="167" class="small">对 r93 -55.56%</text>
+<g><title>medium · r93 基线: 69,843,384 B</title>
+<rect x="190" y="138" width="178.1" height="14" rx="4" fill="#94a3b8"/>
+<text x="376.1" y="149.5" class="small" style="fill:#334155;font-weight:600">69.84 MB</text>
+</g>
+<g><title>medium · r110-final: 36,318,664 B</title>
+<rect x="190" y="160" width="92.6" height="14" rx="4" fill="#93c5fd"/>
+<text x="290.6" y="171.5" class="small" style="fill:#334155;font-weight:600">36.32 MB</text>
+</g>
+<g><title>medium · r111-final: 35,141,632 B</title>
+<rect x="190" y="182" width="89.6" height="14" rx="4" fill="#93c5fd"/>
+<text x="287.6" y="193.5" class="small" style="fill:#334155;font-weight:600">35.14 MB</text>
+</g>
+<g><title>medium · r112-final: 31,036,840 B</title>
+<rect x="190" y="204" width="79.2" height="14" rx="4" fill="#2563eb"/>
+<text x="277.2" y="215.5" class="small" style="fill:#334155;font-weight:600">31.04 MB</text>
+</g>
+<text x="52" y="270" class="label-strong" style="font-size:14px">huge-file</text>
+<text x="52" y="289" class="small">对 r93 -64.01%</text>
+<g><title>huge-file · r93 基线: 339,276,064 B</title>
+<rect x="190" y="260" width="865.4" height="14" rx="4" fill="#94a3b8"/>
+<text x="1063.4" y="271.5" class="small" style="fill:#334155;font-weight:600">339.28 MB</text>
+</g>
+<g><title>huge-file · r110-final: 142,625,656 B</title>
+<rect x="190" y="282" width="363.8" height="14" rx="4" fill="#93c5fd"/>
+<text x="561.8" y="293.5" class="small" style="fill:#334155;font-weight:600">142.63 MB</text>
+</g>
+<g><title>huge-file · r111-final: 132,072,584 B</title>
+<rect x="190" y="304" width="336.9" height="14" rx="4" fill="#93c5fd"/>
+<text x="534.9" y="315.5" class="small" style="fill:#334155;font-weight:600">132.07 MB</text>
+</g>
+<g><title>huge-file · r112-final: 122,099,896 B</title>
+<rect x="190" y="326" width="311.4" height="14" rx="4" fill="#2563eb"/>
+<text x="509.4" y="337.5" class="small" style="fill:#334155;font-weight:600">122.10 MB</text>
+</g>
+<rect x="20" y="373" width="1240" height="120" rx="6" fill="#f8fafc"/>
+<text x="52" y="392" class="label-strong" style="font-size:14px">declarations</text>
+<text x="52" y="411" class="small">对 r93 -49.78%</text>
+<g><title>declarations · r93 基线: 56,320,808 B</title>
+<rect x="190" y="382" width="143.7" height="14" rx="4" fill="#94a3b8"/>
+<text x="341.7" y="393.5" class="small" style="fill:#334155;font-weight:600">56.32 MB</text>
+</g>
+<g><title>declarations · r110-final: 33,559,504 B</title>
+<rect x="190" y="404" width="85.6" height="14" rx="4" fill="#93c5fd"/>
+<text x="283.6" y="415.5" class="small" style="fill:#334155;font-weight:600">33.56 MB</text>
+</g>
+<g><title>declarations · r111-final: 32,372,536 B</title>
+<rect x="190" y="426" width="82.6" height="14" rx="4" fill="#93c5fd"/>
+<text x="280.6" y="437.5" class="small" style="fill:#334155;font-weight:600">32.37 MB</text>
+</g>
+<g><title>declarations · r112-final: 28,282,688 B</title>
+<rect x="190" y="448" width="72.1" height="14" rx="4" fill="#2563eb"/>
+<text x="270.1" y="459.5" class="small" style="fill:#334155;font-weight:600">28.28 MB</text>
+</g>
+<text x="32" y="550" class="small">CLR allocated bytes（--checkers 1，3 次交替中位）；不受机器负载影响，是强证据；数值为 3 次交替运行的中位数</text>
 </svg>

@@ -1,95 +1,275 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 664" width="1160" height="664" font-family="'Segoe UI','Microsoft YaHei',sans-serif">
-<rect width="1160" height="664" fill="#ffffff"/>
-<text x="24" y="30" font-size="18" font-weight="700" fill="#111827">r110-final 对 r109-final：各负载中位耗时比（after ÷ before，&lt;1 表示本仓更快）</text>
-<text x="24" y="50" font-size="12" fill="#6b7280">15 对交替、同批；本批外部负载导致部分短负载严重抖动（控制组 p95 19.39%），仅作方向</text>
-<line x1="796.5" y1="64" x2="796.5" y2="626" stroke="#059669" stroke-width="1.5" stroke-dasharray="5 4"/>
-<text x="800.5" y="61" font-size="10" fill="#059669">1.0 无变化</text>
-<text x="246" y="87" font-size="12" text-anchor="end" fill="#1f2937">version</text>
-<rect x="258" y="75" width="700" height="16" fill="#f1f5f9"/>
-<rect x="258" y="75" width="NaN" height="16" fill="#ef4444" rx="2"/>
-<text x="NaN" y="88" font-size="12" fill="#111827">1.050 [0.935, 1.117]</text>
-<text x="246" y="112" font-size="12" text-anchor="end" fill="#1f2937">empty-project</text>
-<rect x="258" y="100" width="700" height="16" fill="#f1f5f9"/>
-<rect x="258" y="100" width="NaN" height="16" fill="#10b981" rx="2"/>
-<text x="NaN" y="113" font-size="12" fill="#111827">0.982 [0.896, 1.115]</text>
-<text x="246" y="137" font-size="12" text-anchor="end" fill="#1f2937">small-first-diagnostic</text>
-<rect x="258" y="125" width="700" height="16" fill="#f1f5f9"/>
-<rect x="258" y="125" width="NaN" height="16" fill="#10b981" rx="2"/>
-<text x="NaN" y="138" font-size="12" fill="#111827">0.789 [0.778, 1.170]</text>
-<text x="246" y="162" font-size="12" text-anchor="end" fill="#1f2937">medium</text>
-<rect x="258" y="150" width="700" height="16" fill="#f1f5f9"/>
-<rect x="258" y="150" width="NaN" height="16" fill="#ef4444" rx="2"/>
-<text x="NaN" y="163" font-size="12" fill="#111827">1.026 [0.962, 1.561]</text>
-<text x="246" y="187" font-size="12" text-anchor="end" fill="#1f2937">declarations</text>
-<rect x="258" y="175" width="700" height="16" fill="#f1f5f9"/>
-<rect x="258" y="175" width="NaN" height="16" fill="#10b981" rx="2"/>
-<text x="NaN" y="188" font-size="12" fill="#111827">0.978 [0.954, 1.010]</text>
-<text x="246" y="212" font-size="12" text-anchor="end" fill="#1f2937">tiny-files</text>
-<rect x="258" y="200" width="700" height="16" fill="#f1f5f9"/>
-<rect x="258" y="200" width="NaN" height="16" fill="#10b981" rx="2"/>
-<text x="NaN" y="213" font-size="12" fill="#111827">0.990 [0.962, 1.033]</text>
-<text x="246" y="237" font-size="12" text-anchor="end" fill="#1f2937">huge-file</text>
-<rect x="258" y="225" width="700" height="16" fill="#f1f5f9"/>
-<rect x="258" y="225" width="NaN" height="16" fill="#10b981" rx="2"/>
-<text x="NaN" y="238" font-size="12" fill="#111827">0.935 [0.766, 0.996]</text>
-<text x="246" y="262" font-size="12" text-anchor="end" fill="#1f2937">host-paths</text>
-<rect x="258" y="250" width="700" height="16" fill="#f1f5f9"/>
-<rect x="258" y="250" width="NaN" height="16" fill="#ef4444" rx="2"/>
-<text x="NaN" y="263" font-size="12" fill="#111827">1.010 [0.970, 1.026]</text>
-<text x="246" y="287" font-size="12" text-anchor="end" fill="#1f2937">tiny-files-noemit</text>
-<rect x="258" y="275" width="700" height="16" fill="#f1f5f9"/>
-<rect x="258" y="275" width="NaN" height="16" fill="#ef4444" rx="2"/>
-<text x="NaN" y="288" font-size="12" fill="#111827">1.007 [0.890, 1.016]</text>
-<text x="246" y="312" font-size="12" text-anchor="end" fill="#1f2937">tiny-files-noemit-on-error</text>
-<rect x="258" y="300" width="700" height="16" fill="#f1f5f9"/>
-<rect x="258" y="300" width="NaN" height="16" fill="#10b981" rx="2"/>
-<text x="NaN" y="313" font-size="12" fill="#111827">0.962 [0.952, 1.037]</text>
-<text x="246" y="337" font-size="12" text-anchor="end" fill="#1f2937">tiny-files-incremental-edit</text>
-<rect x="258" y="325" width="700" height="16" fill="#f1f5f9"/>
-<rect x="258" y="325" width="NaN" height="16" fill="#9ca3af" rx="2"/>
-<text x="NaN" y="338" font-size="12" fill="#111827">0.991 [0.919, 1.033]</text>
-<text x="246" y="362" font-size="12" text-anchor="end" fill="#1f2937">medium-checkers-1</text>
-<rect x="258" y="350" width="700" height="16" fill="#f1f5f9"/>
-<rect x="258" y="350" width="NaN" height="16" fill="#10b981" rx="2"/>
-<text x="NaN" y="363" font-size="12" fill="#111827">0.974 [0.933, 1.017]</text>
-<text x="246" y="387" font-size="12" text-anchor="end" fill="#1f2937">medium-checkers-2</text>
-<rect x="258" y="375" width="700" height="16" fill="#f1f5f9"/>
-<rect x="258" y="375" width="NaN" height="16" fill="#10b981" rx="2"/>
-<text x="NaN" y="388" font-size="12" fill="#111827">0.996 [0.932, 1.077]</text>
-<text x="246" y="412" font-size="12" text-anchor="end" fill="#1f2937">medium-checkers-4</text>
-<rect x="258" y="400" width="700" height="16" fill="#f1f5f9"/>
-<rect x="258" y="400" width="NaN" height="16" fill="#10b981" rx="2"/>
-<text x="NaN" y="413" font-size="12" fill="#111827">0.996 [0.926, 1.055]</text>
-<text x="246" y="437" font-size="12" text-anchor="end" fill="#1f2937">medium-checkers-8</text>
-<rect x="258" y="425" width="700" height="16" fill="#f1f5f9"/>
-<rect x="258" y="425" width="NaN" height="16" fill="#10b981" rx="2"/>
-<text x="NaN" y="438" font-size="12" fill="#111827">0.957 [0.884, 1.082]</text>
-<text x="246" y="462" font-size="12" text-anchor="end" fill="#1f2937">medium-256m-heap-setting</text>
-<rect x="258" y="450" width="700" height="16" fill="#f1f5f9"/>
-<rect x="258" y="450" width="NaN" height="16" fill="#ef4444" rx="2"/>
-<text x="NaN" y="463" font-size="12" fill="#111827">1.014 [0.978, 1.031]</text>
-<text x="246" y="487" font-size="12" text-anchor="end" fill="#1f2937">project-references-clean</text>
-<rect x="258" y="475" width="700" height="16" fill="#f1f5f9"/>
-<rect x="258" y="475" width="NaN" height="16" fill="#10b981" rx="2"/>
-<text x="NaN" y="488" font-size="12" fill="#111827">0.990 [0.960, 1.031]</text>
-<text x="246" y="512" font-size="12" text-anchor="end" fill="#1f2937">project-references-noop</text>
-<rect x="258" y="500" width="700" height="16" fill="#f1f5f9"/>
-<rect x="258" y="500" width="NaN" height="16" fill="#ef4444" rx="2"/>
-<text x="NaN" y="513" font-size="12" fill="#111827">1.033 [0.942, 1.086]</text>
-<text x="246" y="537" font-size="12" text-anchor="end" fill="#1f2937">project-references-implementation</text>
-<rect x="258" y="525" width="700" height="16" fill="#f1f5f9"/>
-<rect x="258" y="525" width="NaN" height="16" fill="#ef4444" rx="2"/>
-<text x="NaN" y="538" font-size="12" fill="#111827">1.008 [0.957, 1.031]</text>
-<text x="246" y="562" font-size="12" text-anchor="end" fill="#1f2937">project-references-declaration</text>
-<rect x="258" y="550" width="700" height="16" fill="#f1f5f9"/>
-<rect x="258" y="550" width="NaN" height="16" fill="#ef4444" rx="2"/>
-<text x="NaN" y="563" font-size="12" fill="#111827">1.023 [0.951, 1.052]</text>
-<text x="246" y="587" font-size="12" text-anchor="end" fill="#1f2937">project-references-config</text>
-<rect x="258" y="575" width="700" height="16" fill="#f1f5f9"/>
-<rect x="258" y="575" width="NaN" height="16" fill="#ef4444" rx="2"/>
-<text x="NaN" y="588" font-size="12" fill="#111827">1.006 [0.954, 1.038]</text>
-<text x="246" y="612" font-size="12" text-anchor="end" fill="#1f2937">project-references-package</text>
-<rect x="258" y="600" width="700" height="16" fill="#f1f5f9"/>
-<rect x="258" y="600" width="NaN" height="16" fill="#10b981" rx="2"/>
-<text x="NaN" y="613" font-size="12" fill="#111827">0.997 [0.892, 1.022]</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 848" width="1280" height="848" role="img" aria-label="r110-final 对 r109-final：各负载中位耗时比（after ÷ before，越低越好）" font-family="'Inter','Segoe UI','Microsoft YaHei',sans-serif">
+<style>
+text{font-family:'Inter','Segoe UI','Microsoft YaHei',sans-serif;font-variant-numeric:tabular-nums}
+.title{font-size:22px;font-weight:700;fill:#0f172a;letter-spacing:-.2px}
+.sub{font-size:12.5px;fill:#64748b}
+.label{font-size:12px;fill:#334155}
+.label-strong{font-size:12.5px;font-weight:600;fill:#0f172a}
+.value{font-size:12px;font-weight:700;fill:#0f172a}
+.small{font-size:10.5px;fill:#64748b}
+.axis{font-size:11px;fill:#64748b}
+</style>
+<rect width="1280" height="848" fill="#ffffff"/>
+<text x="32" y="40" class="title">r110-final 对 r109-final：各负载中位耗时比（after ÷ before，越低越好）</text>
+<text x="32" y="62" class="sub">15 对交替、同批；控制组 p95 19.39%；绿色 = 更快，红色 = 更慢</text>
+<line x1="330.0" y1="88" x2="330.0" y2="758" stroke="#e2e8f0"/>
+<line x1="600.4" y1="88" x2="600.4" y2="758" stroke="#eef2f7"/>
+<line x1="870.7" y1="88" x2="870.7" y2="758" stroke="#eef2f7"/>
+<line x1="870.7" y1="78" x2="870.7" y2="758" stroke="#059669" stroke-width="1.5" stroke-dasharray="5 4"/>
+<text x="875.7" y="76" class="small" style="fill:#059669;font-weight:600">1.0 无变化</text>
+<g><title>version: before 159.8 ms → after 167.8 ms = 1.050</title>
+<rect x="20" y="97" width="1240" height="28" rx="5" fill="#f8fafc"/>
+<rect x="34" y="106" width="4" height="10" rx="2" fill="#2563eb"/>
+<text x="52" y="115" class="label">version</text>
+<rect x="330" y="104" width="730" height="14" rx="4" fill="#eef2f7"/>
+<rect x="330" y="104" width="567.8" height="14" rx="4" fill="#dc2626"/>
+<line x1="835.5" y1="111" x2="934.0" y2="111" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<line x1="835.5" y1="107" x2="835.5" y2="115" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<line x1="934.0" y1="107" x2="934.0" y2="115" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<text x="1082" y="115" class="value" text-anchor="end">1.050</text>
+<text x="1092" y="115" class="small">[0.93, 1.12]</text>
+</g>
+<g><title>empty-project: before 167.1 ms → after 164.1 ms = 0.982</title>
+<rect x="34" y="136" width="4" height="10" rx="2" fill="#2563eb"/>
+<text x="52" y="145" class="label">empty-project</text>
+<rect x="330" y="134" width="730" height="14" rx="4" fill="#eef2f7"/>
+<rect x="330" y="134" width="531.2" height="14" rx="4" fill="#059669"/>
+<line x1="814.6" y1="141" x2="932.9" y2="141" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<line x1="814.6" y1="137" x2="814.6" y2="145" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<line x1="932.9" y1="137" x2="932.9" y2="145" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<text x="1082" y="145" class="value" text-anchor="end">0.982</text>
+<text x="1092" y="145" class="small">[0.90, 1.12]</text>
+</g>
+<g><title>small-first-diagnostic: before 507.2 ms → after 400.2 ms = 0.789</title>
+<rect x="20" y="157" width="1240" height="28" rx="5" fill="#f8fafc"/>
+<rect x="34" y="166" width="4" height="10" rx="2" fill="#2563eb"/>
+<text x="52" y="175" class="label">small-first-diagnostic</text>
+<rect x="330" y="164" width="730" height="14" rx="4" fill="#eef2f7"/>
+<rect x="330" y="164" width="426.6" height="14" rx="4" fill="#059669"/>
+<line x1="750.6" y1="171" x2="962.9" y2="171" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<line x1="750.6" y1="167" x2="750.6" y2="175" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<line x1="962.9" y1="167" x2="962.9" y2="175" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<text x="1082" y="175" class="value" text-anchor="end">0.789</text>
+<text x="1092" y="175" class="small">[0.78, 1.17]</text>
+</g>
+<g><title>medium: before 825.1 ms → after 846.3 ms = 1.026</title>
+<rect x="34" y="196" width="4" height="10" rx="2" fill="#d97706"/>
+<text x="52" y="205" class="label">medium</text>
+<rect x="330" y="194" width="730" height="14" rx="4" fill="#eef2f7"/>
+<rect x="330" y="194" width="554.6" height="14" rx="4" fill="#dc2626"/>
+<line x1="850.0" y1="201" x2="1060.0" y2="201" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<line x1="850.0" y1="197" x2="850.0" y2="205" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<line x1="1060.0" y1="197" x2="1060.0" y2="205" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<text x="1082" y="205" class="value" text-anchor="end">1.026</text>
+<text x="1092" y="205" class="small">[0.96, 1.56]</text>
+</g>
+<g><title>declarations: before 106.7 ms → after 104.3 ms = 0.978</title>
+<rect x="20" y="217" width="1240" height="28" rx="5" fill="#f8fafc"/>
+<rect x="34" y="226" width="4" height="10" rx="2" fill="#d97706"/>
+<text x="52" y="235" class="label">declarations</text>
+<rect x="330" y="224" width="730" height="14" rx="4" fill="#eef2f7"/>
+<rect x="330" y="224" width="528.7" height="14" rx="4" fill="#059669"/>
+<line x1="845.7" y1="231" x2="876.3" y2="231" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<line x1="845.7" y1="227" x2="845.7" y2="235" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<line x1="876.3" y1="227" x2="876.3" y2="235" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<text x="1082" y="235" class="value" text-anchor="end">0.978</text>
+<text x="1092" y="235" class="small">[0.95, 1.01]</text>
+</g>
+<g><title>tiny-files: before 2654.3 ms → after 2628.0 ms = 0.990</title>
+<rect x="34" y="256" width="4" height="10" rx="2" fill="#0d9488"/>
+<text x="52" y="265" class="label">tiny-files</text>
+<rect x="330" y="254" width="730" height="14" rx="4" fill="#eef2f7"/>
+<rect x="330" y="254" width="535.4" height="14" rx="4" fill="#059669"/>
+<line x1="850.3" y1="261" x2="888.8" y2="261" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<line x1="850.3" y1="257" x2="850.3" y2="265" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<line x1="888.8" y1="257" x2="888.8" y2="265" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<text x="1082" y="265" class="value" text-anchor="end">0.990</text>
+<text x="1092" y="265" class="small">[0.96, 1.03]</text>
+</g>
+<g><title>huge-file: before 368.6 ms → after 344.5 ms = 0.935</title>
+<rect x="20" y="277" width="1240" height="28" rx="5" fill="#f8fafc"/>
+<rect x="34" y="286" width="4" height="10" rx="2" fill="#64748b"/>
+<text x="52" y="295" class="label">huge-file</text>
+<rect x="330" y="284" width="730" height="14" rx="4" fill="#eef2f7"/>
+<rect x="330" y="284" width="505.4" height="14" rx="4" fill="#059669"/>
+<line x1="744.3" y1="291" x2="868.8" y2="291" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<line x1="744.3" y1="287" x2="744.3" y2="295" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<line x1="868.8" y1="287" x2="868.8" y2="295" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<text x="1082" y="295" class="value" text-anchor="end">0.935</text>
+<text x="1092" y="295" class="small">[0.77, 1.00]</text>
+</g>
+<g><title>host-paths: before 78.7 ms → after 79.4 ms = 1.010</title>
+<rect x="34" y="316" width="4" height="10" rx="2" fill="#64748b"/>
+<text x="52" y="325" class="label">host-paths</text>
+<rect x="330" y="314" width="730" height="14" rx="4" fill="#eef2f7"/>
+<rect x="330" y="314" width="546.0" height="14" rx="4" fill="#dc2626"/>
+<line x1="854.7" y1="321" x2="884.9" y2="321" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<line x1="854.7" y1="317" x2="854.7" y2="325" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<line x1="884.9" y1="317" x2="884.9" y2="325" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<text x="1082" y="325" class="value" text-anchor="end">1.010</text>
+<text x="1092" y="325" class="small">[0.97, 1.03]</text>
+</g>
+<g><title>tiny-files-noemit: before 121.8 ms → after 122.6 ms = 1.007</title>
+<rect x="20" y="337" width="1240" height="28" rx="5" fill="#f8fafc"/>
+<rect x="34" y="346" width="4" height="10" rx="2" fill="#0d9488"/>
+<text x="52" y="355" class="label">tiny-files-noemit</text>
+<rect x="330" y="344" width="730" height="14" rx="4" fill="#eef2f7"/>
+<rect x="330" y="344" width="544.3" height="14" rx="4" fill="#dc2626"/>
+<line x1="811.5" y1="351" x2="879.4" y2="351" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<line x1="811.5" y1="347" x2="811.5" y2="355" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<line x1="879.4" y1="347" x2="879.4" y2="355" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<text x="1082" y="355" class="value" text-anchor="end">1.007</text>
+<text x="1092" y="355" class="small">[0.89, 1.02]</text>
+</g>
+<g><title>tiny-files-noemit-on-error: before 359.4 ms → after 345.7 ms = 0.962</title>
+<rect x="34" y="376" width="4" height="10" rx="2" fill="#0d9488"/>
+<text x="52" y="385" class="label">tiny-files-noemit-on-error</text>
+<rect x="330" y="374" width="730" height="14" rx="4" fill="#eef2f7"/>
+<rect x="330" y="374" width="520.1" height="14" rx="4" fill="#059669"/>
+<line x1="844.6" y1="381" x2="890.7" y2="381" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<line x1="844.6" y1="377" x2="844.6" y2="385" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<line x1="890.7" y1="377" x2="890.7" y2="385" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<text x="1082" y="385" class="value" text-anchor="end">0.962</text>
+<text x="1092" y="385" class="small">[0.95, 1.04]</text>
+</g>
+<g><title>tiny-files-incremental-edit: before 385.2 ms → after 381.6 ms = 0.991</title>
+<rect x="20" y="397" width="1240" height="28" rx="5" fill="#f8fafc"/>
+<rect x="34" y="406" width="4" height="10" rx="2" fill="#cbd5e1"/>
+<text x="52" y="415" class="label">tiny-files-incremental-edit *</text>
+<rect x="330" y="404" width="730" height="14" rx="4" fill="#eef2f7"/>
+<rect x="330" y="404" width="535.6" height="14" rx="4" fill="#cbd5e1"/>
+<line x1="826.9" y1="411" x2="888.6" y2="411" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<line x1="826.9" y1="407" x2="826.9" y2="415" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<line x1="888.6" y1="407" x2="888.6" y2="415" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<text x="1082" y="415" class="value" text-anchor="end">0.991</text>
+<text x="1092" y="415" class="small">[0.92, 1.03]</text>
+</g>
+<g><title>medium-checkers-1: before 159.1 ms → after 155.0 ms = 0.974</title>
+<rect x="34" y="436" width="4" height="10" rx="2" fill="#d97706"/>
+<text x="52" y="445" class="label">medium-checkers-1</text>
+<rect x="330" y="434" width="730" height="14" rx="4" fill="#eef2f7"/>
+<rect x="330" y="434" width="526.8" height="14" rx="4" fill="#059669"/>
+<line x1="834.7" y1="441" x2="880.0" y2="441" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<line x1="834.7" y1="437" x2="834.7" y2="445" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<line x1="880.0" y1="437" x2="880.0" y2="445" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<text x="1082" y="445" class="value" text-anchor="end">0.974</text>
+<text x="1092" y="445" class="small">[0.93, 1.02]</text>
+</g>
+<g><title>medium-checkers-2: before 139.5 ms → after 139.0 ms = 0.996</title>
+<rect x="20" y="457" width="1240" height="28" rx="5" fill="#f8fafc"/>
+<rect x="34" y="466" width="4" height="10" rx="2" fill="#d97706"/>
+<text x="52" y="475" class="label">medium-checkers-2</text>
+<rect x="330" y="464" width="730" height="14" rx="4" fill="#eef2f7"/>
+<rect x="330" y="464" width="538.6" height="14" rx="4" fill="#059669"/>
+<line x1="834.1" y1="471" x2="912.4" y2="471" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<line x1="834.1" y1="467" x2="834.1" y2="475" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<line x1="912.4" y1="467" x2="912.4" y2="475" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<text x="1082" y="475" class="value" text-anchor="end">0.996</text>
+<text x="1092" y="475" class="small">[0.93, 1.08]</text>
+</g>
+<g><title>medium-checkers-4: before 146.5 ms → after 145.9 ms = 0.996</title>
+<rect x="34" y="496" width="4" height="10" rx="2" fill="#d97706"/>
+<text x="52" y="505" class="label">medium-checkers-4</text>
+<rect x="330" y="494" width="730" height="14" rx="4" fill="#eef2f7"/>
+<rect x="330" y="494" width="538.3" height="14" rx="4" fill="#059669"/>
+<line x1="830.7" y1="501" x2="900.3" y2="501" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<line x1="830.7" y1="497" x2="830.7" y2="505" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<line x1="900.3" y1="497" x2="900.3" y2="505" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<text x="1082" y="505" class="value" text-anchor="end">0.996</text>
+<text x="1092" y="505" class="small">[0.93, 1.05]</text>
+</g>
+<g><title>medium-checkers-8: before 144.4 ms → after 138.2 ms = 0.957</title>
+<rect x="20" y="517" width="1240" height="28" rx="5" fill="#f8fafc"/>
+<rect x="34" y="526" width="4" height="10" rx="2" fill="#d97706"/>
+<text x="52" y="535" class="label">medium-checkers-8</text>
+<rect x="330" y="524" width="730" height="14" rx="4" fill="#eef2f7"/>
+<rect x="330" y="524" width="517.7" height="14" rx="4" fill="#059669"/>
+<line x1="808.0" y1="531" x2="915.2" y2="531" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<line x1="808.0" y1="527" x2="808.0" y2="535" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<line x1="915.2" y1="527" x2="915.2" y2="535" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<text x="1082" y="535" class="value" text-anchor="end">0.957</text>
+<text x="1092" y="535" class="small">[0.88, 1.08]</text>
+</g>
+<g><title>medium-256m-heap-setting: before 117.6 ms → after 119.2 ms = 1.014</title>
+<rect x="34" y="556" width="4" height="10" rx="2" fill="#d97706"/>
+<text x="52" y="565" class="label">medium-256m-heap-setting</text>
+<rect x="330" y="554" width="730" height="14" rx="4" fill="#eef2f7"/>
+<rect x="330" y="554" width="548.2" height="14" rx="4" fill="#dc2626"/>
+<line x1="858.8" y1="561" x2="887.5" y2="561" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<line x1="858.8" y1="557" x2="858.8" y2="565" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<line x1="887.5" y1="557" x2="887.5" y2="565" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<text x="1082" y="565" class="value" text-anchor="end">1.014</text>
+<text x="1092" y="565" class="small">[0.98, 1.03]</text>
+</g>
+<g><title>project-references-clean: before 84.2 ms → after 83.3 ms = 0.990</title>
+<rect x="20" y="577" width="1240" height="28" rx="5" fill="#f8fafc"/>
+<rect x="34" y="586" width="4" height="10" rx="2" fill="#7c3aed"/>
+<text x="52" y="595" class="label">project-references-clean</text>
+<rect x="330" y="584" width="730" height="14" rx="4" fill="#eef2f7"/>
+<rect x="330" y="584" width="535.3" height="14" rx="4" fill="#059669"/>
+<line x1="849.1" y1="591" x2="887.4" y2="591" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<line x1="849.1" y1="587" x2="849.1" y2="595" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<line x1="887.4" y1="587" x2="887.4" y2="595" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<text x="1082" y="595" class="value" text-anchor="end">0.990</text>
+<text x="1092" y="595" class="small">[0.96, 1.03]</text>
+</g>
+<g><title>project-references-noop: before 73.2 ms → after 75.6 ms = 1.033</title>
+<rect x="34" y="616" width="4" height="10" rx="2" fill="#7c3aed"/>
+<text x="52" y="625" class="label">project-references-noop</text>
+<rect x="330" y="614" width="730" height="14" rx="4" fill="#eef2f7"/>
+<rect x="330" y="614" width="558.4" height="14" rx="4" fill="#dc2626"/>
+<line x1="839.6" y1="621" x2="917.0" y2="621" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<line x1="839.6" y1="617" x2="839.6" y2="625" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<line x1="917.0" y1="617" x2="917.0" y2="625" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<text x="1082" y="625" class="value" text-anchor="end">1.033</text>
+<text x="1092" y="625" class="small">[0.94, 1.09]</text>
+</g>
+<g><title>project-references-implementation: before 88.1 ms → after 88.8 ms = 1.008</title>
+<rect x="20" y="637" width="1240" height="28" rx="5" fill="#f8fafc"/>
+<rect x="34" y="646" width="4" height="10" rx="2" fill="#7c3aed"/>
+<text x="52" y="655" class="label">project-references-implementation</text>
+<rect x="330" y="644" width="730" height="14" rx="4" fill="#eef2f7"/>
+<rect x="330" y="644" width="545.1" height="14" rx="4" fill="#dc2626"/>
+<line x1="847.6" y1="651" x2="887.5" y2="651" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<line x1="847.6" y1="647" x2="847.6" y2="655" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<line x1="887.5" y1="647" x2="887.5" y2="655" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<text x="1082" y="655" class="value" text-anchor="end">1.008</text>
+<text x="1092" y="655" class="small">[0.96, 1.03]</text>
+</g>
+<g><title>project-references-declaration: before 91.1 ms → after 93.1 ms = 1.023</title>
+<rect x="34" y="676" width="4" height="10" rx="2" fill="#7c3aed"/>
+<text x="52" y="685" class="label">project-references-declaration</text>
+<rect x="330" y="674" width="730" height="14" rx="4" fill="#eef2f7"/>
+<rect x="330" y="674" width="553.0" height="14" rx="4" fill="#dc2626"/>
+<line x1="844.4" y1="681" x2="898.8" y2="681" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<line x1="844.4" y1="677" x2="844.4" y2="685" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<line x1="898.8" y1="677" x2="898.8" y2="685" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<text x="1082" y="685" class="value" text-anchor="end">1.023</text>
+<text x="1092" y="685" class="small">[0.95, 1.05]</text>
+</g>
+<g><title>project-references-config: before 76.7 ms → after 77.1 ms = 1.006</title>
+<rect x="20" y="697" width="1240" height="28" rx="5" fill="#f8fafc"/>
+<rect x="34" y="706" width="4" height="10" rx="2" fill="#7c3aed"/>
+<text x="52" y="715" class="label">project-references-config</text>
+<rect x="330" y="704" width="730" height="14" rx="4" fill="#eef2f7"/>
+<rect x="330" y="704" width="543.9" height="14" rx="4" fill="#dc2626"/>
+<line x1="845.9" y1="711" x2="891.5" y2="711" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<line x1="845.9" y1="707" x2="845.9" y2="715" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<line x1="891.5" y1="707" x2="891.5" y2="715" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<text x="1082" y="715" class="value" text-anchor="end">1.006</text>
+<text x="1092" y="715" class="small">[0.95, 1.04]</text>
+</g>
+<g><title>project-references-package: before 81.8 ms → after 81.6 ms = 0.997</title>
+<rect x="34" y="736" width="4" height="10" rx="2" fill="#7c3aed"/>
+<text x="52" y="745" class="label">project-references-package</text>
+<rect x="330" y="734" width="730" height="14" rx="4" fill="#eef2f7"/>
+<rect x="330" y="734" width="539.1" height="14" rx="4" fill="#059669"/>
+<line x1="812.4" y1="741" x2="882.7" y2="741" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<line x1="812.4" y1="737" x2="812.4" y2="745" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<line x1="882.7" y1="737" x2="882.7" y2="745" stroke="#0f172a" stroke-width="1.2" opacity=".55"/>
+<text x="1082" y="745" class="value" text-anchor="end">0.997</text>
+<text x="1092" y="745" class="small">[0.89, 1.02]</text>
+</g>
+<line x1="330" y1="758" x2="1060" y2="758" stroke="#e2e8f0"/><line x1="330.0" y1="758" x2="330.0" y2="763" stroke="#94a3b8"/><text x="330.0" y="778" class="axis" text-anchor="middle">0</text><line x1="600.4" y1="758" x2="600.4" y2="763" stroke="#94a3b8"/><text x="600.4" y="778" class="axis" text-anchor="middle">0.5</text><line x1="870.7" y1="758" x2="870.7" y2="763" stroke="#94a3b8"/><text x="870.7" y="778" class="axis" text-anchor="middle">1</text>
+<text x="32" y="800" class="small">横轴：相对基准比值；参考线：1.0 无变化；竖线为 95% 配对 bootstrap 置信区间</text>
 </svg>

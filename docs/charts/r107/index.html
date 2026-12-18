@@ -1,11 +1,66 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>r107 全量性能对比图表</title>
-<style>body{font-family:'Segoe UI','Microsoft YaHei',sans-serif;margin:24px;color:#111827;background:#f8fafc}h1{font-size:22px}h2{font-size:17px;margin-top:28px}img{max-width:100%;background:#fff;border:1px solid #e2e8f0;border-radius:6px}code{background:#eef2ff;padding:1px 5px;border-radius:4px}</style></head><body>
-<h1>r107 全量对比性能图表（2026-12-18）</h1>
-<p>本仓 <code>r107-final</code>（HEAD 79f9526）对 <code>tsrs PGO</code>（3779050 本地 PGO 重建）与 <code>r93 基线</code>（5a2e0bc 重建）。21 项 geomean = <b>1.3730</b>；控制组 p95 = 37.81%。</p>
-<h2>1. 各负载耗时比值（本仓 ÷ tsrs）</h2><img src="ratio-vs-tsrs.svg" alt="ratio-vs-tsrs">
-<h2>2. 绝对耗时对比</h2><img src="duration-vs-tsrs.svg" alt="duration-vs-tsrs">
-<h2>3. 历轮 geomean 趋势</h2><img src="geomean-history.svg" alt="geomean-history">
-<h2>4. 最新对 r93 基线</h2><img src="vs-r93-ratio.svg" alt="vs-r93-ratio">
-<h2>5. 峰值 RSS 对比</h2><img src="rss-vs-tsrs.svg" alt="rss-vs-tsrs">
-<h2>6. 确定性分配</h2><img src="alloc.svg" alt="alloc">
-</body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>r107 性能图表总览</title>
+<style>
+:root{--ink:#0f172a;--body:#334155;--muted:#64748b;--line:#e2e8f0;--blue:#2563eb;--green:#059669;--red:#dc2626;--amber:#d97706;--card:#ffffff;--bg:#f1f5f9}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--body);font-family:'Inter','Segoe UI','Microsoft YaHei',sans-serif;line-height:1.55}
+.hero{background:linear-gradient(135deg,#0f172a 0%,#1e3a8a 100%);color:#fff;padding:38px 24px 30px}
+.wrap{max-width:1320px;margin:0 auto;padding:0 24px}
+.hero h1{margin:0 0 8px;font-size:30px;letter-spacing:-.4px}
+.hero p{margin:0;color:#cbd5e1;font-size:14px;max-width:980px}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:24px}
+.kpi{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.16);border-radius:12px;padding:14px 16px;backdrop-filter:blur(4px)}
+.kpi .label{font-size:12px;color:#cbd5e1;margin-bottom:4px}
+.kpi .num{font-size:25px;font-weight:750;letter-spacing:-.5px;font-variant-numeric:tabular-nums}
+.kpi .num.sm{font-size:21px}
+.kpi .note{font-size:11.5px;color:#94a3b8;margin-top:2px}
+main{padding:26px 0 48px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px 16px;margin:0 0 20px;box-shadow:0 1px 2px rgba(15,23,42,.04),0 8px 24px rgba(15,23,42,.04)}
+.card h2{margin:0 0 4px;font-size:17px;color:var(--ink);letter-spacing:-.2px}
+.card .desc{margin:0 0 12px;font-size:12.5px;color:var(--muted)}
+.card img{display:block;width:100%;height:auto;border-radius:8px}
+.nav{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 0}
+.nav a{color:#dbeafe;text-decoration:none;font-size:12px;border:1px solid rgba(255,255,255,.2);border-radius:999px;padding:4px 11px}
+.nav a:hover{background:rgba(255,255,255,.12)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.grid .card{margin:0}
+.insight{background:#eff6ff;border:1px solid #bfdbfe;border-radius:12px;padding:14px 16px;font-size:13px;color:#1e3a8a;margin-bottom:20px}
+.insight b{color:#1d4ed8}
+.foot{font-size:12px;color:var(--muted);border-top:1px solid var(--line);margin-top:26px;padding-top:16px}
+.foot code{background:#e2e8f0;padding:1px 6px;border-radius:4px;color:#334155}
+@media (max-width:900px){.kpis{grid-template-columns:1fr 1fr}.grid{grid-template-columns:1fr}.hero h1{font-size:24px}}
+@media print{body{background:#fff}.hero{background:#0f172a}.card{box-shadow:none;break-inside:avoid}.nav{display:none}}
+</style>
+</head>
+<body>
+<header class="hero"><div class="wrap">
+<h1>r107 性能图表总览</h1>
+<p>本仓 <code>r107-final</code> 对 <code>tsrs PGO</code>（3779050 本地 PGO 重建）与 <code>r93-final</code>。对 tsrs 的 21 项 geomean = <b>1.3730</b>（控制组 p95 37.81%），对 r93-final geomean = <b>0.9645</b>（控制组 p95 24.46%）。耗时受外部噪声影响时仅作方向参考，确定性分配与逐字节门禁为强证据。</p>
+<div class="kpis">
+<div class="kpi"><div class="label">对 tsrs geomean</div><div class="num">1.3730</div><div class="note">1.0 = 追平 · 越低越好</div></div>
+<div class="kpi"><div class="label">对 r93 geomean</div><div class="num">0.9645</div><div class="note">本轮整体更快 · 控制组 p95 24.46%</div></div>
+<div class="kpi"><div class="label">确定性分配（对 r93）</div><div class="num sm">-32.7% / -25.8% / -26.9%</div><div class="note">medium / huge-file / declarations</div></div>
+<div class="kpi"><div class="label">峰值 RSS 对 tsrs</div><div class="num">1.98×</div><div class="note">21 项几何倍数，越低越好</div></div>
+</div>
+<nav class="nav">
+
+<a href="#alloc">确定性分配</a><a href="#ratio">耗时比值</a><a href="#duration">绝对耗时</a><a href="#rss">峰值 RSS</a><a href="#vs">对 r93</a><a href="#history">geomean 趋势</a>
+</nav>
+</div></header>
+<main class="wrap">
+<div class="insight"><b>怎么读：</b>比值图越靠左越好（1.0 绿色虚线 = 与 tsrs 追平，1.15 红色虚线 = 表示层改造参考阈值）；确定性分配图不受机器负载影响，是判断真实优化幅度的主证据；控制组 p95 越接近 0 说明测量窗口越干净。</div>
+
+<section class="card" id="alloc"><h2>1. 确定性分配：r93 基线 vs 后续各轮</h2><p class="desc">CLR allocated bytes，--checkers 1、3 次交替中位；同一夹具同参数、逐字节产物一致，完全可复现。</p><img src="alloc.svg" alt="alloc"></section>
+<section class="card" id="ratio"><h2>2. 各负载耗时比值（本仓 ÷ tsrs，从慢到快排序）</h2><p class="desc">柱越短越好；颜色区分负载族，黑色竖线为 95% 配对 bootstrap 置信区间；带 * 的 tiny-files-incremental-edit 不计入 21 项 geomean。</p><img src="ratio-vs-tsrs.svg" alt="ratio-vs-tsrs"></section>
+<section class="card" id="duration"><h2>3. 绝对耗时对比（ms，中位数）</h2><p class="desc">蓝色为本仓、橙色为 tsrs PGO；最右列给出单负载耗时比，便于直接定位差距最大的负载。</p><img src="duration-vs-tsrs.svg" alt="duration-vs-tsrs"></section>
+<section class="card" id="rss"><h2>4. 峰值 RSS 对比（MiB）</h2><p class="desc">同批配对中位数；最右列为 RSS 倍数，≥1.5× 标红。</p><img src="rss-vs-tsrs.svg" alt="rss-vs-tsrs"></section>
+<section class="card" id="vs"><h2>5. r107-final 对 r93-final 的逐负载耗时比</h2><p class="desc">after ÷ before，低于 1.0 表示本轮更快（绿色），高于 1.0 表示更慢（红色）。</p><img src="vs-r93-ratio.svg" alt="vs-r93-ratio"></section>
+<section class="card" id="history"><h2>6. 历轮对 tsrs 的 21 项 geomean 趋势</h2><p class="desc">从 r92 到 r107 的总体差距变化；1.0 为追平线，1.15 为表示层改造阈值参考线。</p><img src="geomean-history.svg" alt="geomean-history"></section>
+<footer class="foot">
+<p>测量协议：<code>docs/csharp-perf-method.md</code>；原始数据：<code>built/perf-r107/</code>；报告：<code>docs/csharp-perf-report-r107-full-comparison.md</code>。当前控制组 p95 为 37.81%，若大于 10% 表示测量窗口噪声超过 G0 目标，绝对值需谨慎解读。</p>
+</footer>
+</main></body></html>

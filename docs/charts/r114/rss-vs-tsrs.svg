@@ -1,117 +1,231 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 862" width="1160" height="862" font-family="'Segoe UI','Microsoft YaHei',sans-serif">
-<rect width="1160" height="862" fill="#ffffff"/>
-<text x="24" y="30" font-size="18" font-weight="700" fill="#111827">峰值 RSS 对比：本仓 r114-final vs tsrs PGO（MiB）</text>
-<text x="24" y="50" font-size="12" fill="#6b7280">同批配对中位数；蓝=本仓，橙=tsrs；本仓对 tsrs 几何 1.733×（r113 为 1.734×）</text>
-<rect x="738" y="34" width="12" height="12" fill="#3b82f6" rx="2"/><text x="755" y="45" font-size="12" fill="#374151">本仓 r114-final</text>
-<rect x="908" y="34" width="12" height="12" fill="#f97316" rx="2"/><text x="925" y="45" font-size="12" fill="#374151">tsrs PGO</text>
-<text x="246" y="94" font-size="12" text-anchor="end" fill="#1f2937">version</text>
-<rect x="258" y="74" width="63.3" height="12" fill="#3b82f6" rx="2"/>
-<rect x="258" y="89" width="26.8" height="12" fill="#f97316" rx="2"/>
-<text x="327.3" y="84" font-size="11" fill="#3b82f6">12.4</text>
-<text x="290.8" y="99" font-size="11" fill="#f97316">5.3</text>
-<text x="246" y="128" font-size="12" text-anchor="end" fill="#1f2937">empty-project</text>
-<rect x="258" y="108" width="85.1" height="12" fill="#3b82f6" rx="2"/>
-<rect x="258" y="123" width="45.0" height="12" fill="#f97316" rx="2"/>
-<text x="349.1" y="118" font-size="11" fill="#3b82f6">16.7</text>
-<text x="309.0" y="133" font-size="11" fill="#f97316">8.8</text>
-<text x="246" y="162" font-size="12" text-anchor="end" fill="#1f2937">small-first-diagnostic</text>
-<rect x="258" y="142" width="114.7" height="12" fill="#3b82f6" rx="2"/>
-<rect x="258" y="157" width="65.4" height="12" fill="#f97316" rx="2"/>
-<text x="378.7" y="152" font-size="11" fill="#3b82f6">22.5</text>
-<text x="329.4" y="167" font-size="11" fill="#f97316">12.8</text>
-<text x="246" y="196" font-size="12" text-anchor="end" fill="#1f2937">medium</text>
-<rect x="258" y="176" width="255.3" height="12" fill="#3b82f6" rx="2"/>
-<rect x="258" y="191" width="144.5" height="12" fill="#f97316" rx="2"/>
-<text x="519.3" y="186" font-size="11" fill="#3b82f6">50.2</text>
-<text x="408.5" y="201" font-size="11" fill="#f97316">28.4</text>
-<text x="246" y="230" font-size="12" text-anchor="end" fill="#1f2937">declarations</text>
-<rect x="258" y="210" width="243.9" height="12" fill="#3b82f6" rx="2"/>
-<rect x="258" y="225" width="134.8" height="12" fill="#f97316" rx="2"/>
-<text x="507.9" y="220" font-size="11" fill="#3b82f6">47.9</text>
-<text x="398.8" y="235" font-size="11" fill="#f97316">26.5</text>
-<text x="246" y="264" font-size="12" text-anchor="end" fill="#1f2937">tiny-files</text>
-<rect x="258" y="244" width="254.8" height="12" fill="#3b82f6" rx="2"/>
-<rect x="258" y="259" width="188.4" height="12" fill="#f97316" rx="2"/>
-<text x="518.8" y="254" font-size="11" fill="#3b82f6">50.1</text>
-<text x="452.4" y="269" font-size="11" fill="#f97316">37.0</text>
-<text x="246" y="298" font-size="12" text-anchor="end" fill="#1f2937">huge-file</text>
-<rect x="258" y="278" width="648.1" height="12" fill="#3b82f6" rx="2"/>
-<rect x="258" y="293" width="412.7" height="12" fill="#f97316" rx="2"/>
-<text x="912.1" y="288" font-size="11" fill="#3b82f6">127.4</text>
-<text x="676.7" y="303" font-size="11" fill="#f97316">81.1</text>
-<text x="246" y="332" font-size="12" text-anchor="end" fill="#1f2937">host-paths</text>
-<rect x="258" y="312" width="121.0" height="12" fill="#3b82f6" rx="2"/>
-<rect x="258" y="327" width="68.1" height="12" fill="#f97316" rx="2"/>
-<text x="385.0" y="322" font-size="11" fill="#3b82f6">23.8</text>
-<text x="332.1" y="337" font-size="11" fill="#f97316">13.4</text>
-<text x="246" y="366" font-size="12" text-anchor="end" fill="#1f2937">tiny-files-noemit</text>
-<rect x="258" y="346" width="202.7" height="12" fill="#3b82f6" rx="2"/>
-<rect x="258" y="361" width="102.8" height="12" fill="#f97316" rx="2"/>
-<text x="466.7" y="356" font-size="11" fill="#3b82f6">39.8</text>
-<text x="366.8" y="371" font-size="11" fill="#f97316">20.2</text>
-<text x="246" y="400" font-size="12" text-anchor="end" fill="#1f2937">tiny-files-noemit-on-error</text>
-<rect x="258" y="380" width="287.6" height="12" fill="#3b82f6" rx="2"/>
-<rect x="258" y="395" width="190.3" height="12" fill="#f97316" rx="2"/>
-<text x="551.6" y="390" font-size="11" fill="#3b82f6">56.5</text>
-<text x="454.3" y="405" font-size="11" fill="#f97316">37.4</text>
-<text x="246" y="434" font-size="12" text-anchor="end" fill="#1f2937">tiny-files-incremental-edit</text>
-<rect x="258" y="414" width="275.4" height="12" fill="#3b82f6" rx="2"/>
-<rect x="258" y="429" width="198.2" height="12" fill="#f97316" rx="2"/>
-<text x="539.4" y="424" font-size="11" fill="#3b82f6">54.1</text>
-<text x="462.2" y="439" font-size="11" fill="#f97316">38.9</text>
-<text x="246" y="468" font-size="12" text-anchor="end" fill="#1f2937">medium-checkers-1</text>
-<rect x="258" y="448" width="244.8" height="12" fill="#3b82f6" rx="2"/>
-<rect x="258" y="463" width="133.3" height="12" fill="#f97316" rx="2"/>
-<text x="508.8" y="458" font-size="11" fill="#3b82f6">48.1</text>
-<text x="397.3" y="473" font-size="11" fill="#f97316">26.2</text>
-<text x="246" y="502" font-size="12" text-anchor="end" fill="#1f2937">medium-checkers-2</text>
-<rect x="258" y="482" width="247.4" height="12" fill="#3b82f6" rx="2"/>
-<rect x="258" y="497" width="140.3" height="12" fill="#f97316" rx="2"/>
-<text x="511.4" y="492" font-size="11" fill="#3b82f6">48.6</text>
-<text x="404.3" y="507" font-size="11" fill="#f97316">27.6</text>
-<text x="246" y="536" font-size="12" text-anchor="end" fill="#1f2937">medium-checkers-4</text>
-<rect x="258" y="516" width="246.8" height="12" fill="#3b82f6" rx="2"/>
-<rect x="258" y="531" width="144.6" height="12" fill="#f97316" rx="2"/>
-<text x="510.8" y="526" font-size="11" fill="#3b82f6">48.5</text>
-<text x="408.6" y="541" font-size="11" fill="#f97316">28.4</text>
-<text x="246" y="570" font-size="12" text-anchor="end" fill="#1f2937">medium-checkers-8</text>
-<rect x="258" y="550" width="255.3" height="12" fill="#3b82f6" rx="2"/>
-<rect x="258" y="565" width="154.6" height="12" fill="#f97316" rx="2"/>
-<text x="519.3" y="560" font-size="11" fill="#3b82f6">50.2</text>
-<text x="418.6" y="575" font-size="11" fill="#f97316">30.4</text>
-<text x="246" y="604" font-size="12" text-anchor="end" fill="#1f2937">medium-256m-heap-setting</text>
-<rect x="258" y="584" width="255.3" height="12" fill="#3b82f6" rx="2"/>
-<rect x="258" y="599" width="144.6" height="12" fill="#f97316" rx="2"/>
-<text x="519.3" y="594" font-size="11" fill="#3b82f6">50.2</text>
-<text x="408.6" y="609" font-size="11" fill="#f97316">28.4</text>
-<text x="246" y="638" font-size="12" text-anchor="end" fill="#1f2937">project-references-clean</text>
-<rect x="258" y="618" width="131.9" height="12" fill="#3b82f6" rx="2"/>
-<rect x="258" y="633" width="82.0" height="12" fill="#f97316" rx="2"/>
-<text x="395.9" y="628" font-size="11" fill="#3b82f6">25.9</text>
-<text x="346.0" y="643" font-size="11" fill="#f97316">16.1</text>
-<text x="246" y="672" font-size="12" text-anchor="end" fill="#1f2937">project-references-noop</text>
-<rect x="258" y="652" width="78.7" height="12" fill="#3b82f6" rx="2"/>
-<rect x="258" y="667" width="34.3" height="12" fill="#f97316" rx="2"/>
-<text x="342.7" y="662" font-size="11" fill="#3b82f6">15.5</text>
-<text x="298.3" y="677" font-size="11" fill="#f97316">6.7</text>
-<text x="246" y="706" font-size="12" text-anchor="end" fill="#1f2937">project-references-implementation</text>
-<rect x="258" y="686" width="121.0" height="12" fill="#3b82f6" rx="2"/>
-<rect x="258" y="701" width="79.2" height="12" fill="#f97316" rx="2"/>
-<text x="385.0" y="696" font-size="11" fill="#3b82f6">23.8</text>
-<text x="343.2" y="711" font-size="11" fill="#f97316">15.6</text>
-<text x="246" y="740" font-size="12" text-anchor="end" fill="#1f2937">project-references-declaration</text>
-<rect x="258" y="720" width="136.2" height="12" fill="#3b82f6" rx="2"/>
-<rect x="258" y="735" width="84.2" height="12" fill="#f97316" rx="2"/>
-<text x="400.2" y="730" font-size="11" fill="#3b82f6">26.8</text>
-<text x="348.2" y="745" font-size="11" fill="#f97316">16.5</text>
-<text x="246" y="774" font-size="12" text-anchor="end" fill="#1f2937">project-references-config</text>
-<rect x="258" y="754" width="119.1" height="12" fill="#3b82f6" rx="2"/>
-<rect x="258" y="769" width="78.0" height="12" fill="#f97316" rx="2"/>
-<text x="383.1" y="764" font-size="11" fill="#3b82f6">23.4</text>
-<text x="342.0" y="779" font-size="11" fill="#f97316">15.3</text>
-<text x="246" y="808" font-size="12" text-anchor="end" fill="#1f2937">project-references-package</text>
-<rect x="258" y="788" width="125.4" height="12" fill="#3b82f6" rx="2"/>
-<rect x="258" y="803" width="76.7" height="12" fill="#f97316" rx="2"/>
-<text x="389.4" y="798" font-size="11" fill="#3b82f6">24.6</text>
-<text x="340.7" y="813" font-size="11" fill="#f97316">15.1</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 1062" width="1280" height="1062" role="img" aria-label="r114 峰值 RSS：本仓 vs tsrs PGO" font-family="'Inter','Segoe UI','Microsoft YaHei',sans-serif">
+<style>
+text{font-family:'Inter','Segoe UI','Microsoft YaHei',sans-serif;font-variant-numeric:tabular-nums}
+.title{font-size:22px;font-weight:700;fill:#0f172a;letter-spacing:-.2px}
+.sub{font-size:12.5px;fill:#64748b}
+.label{font-size:12px;fill:#334155}
+.label-strong{font-size:12.5px;font-weight:600;fill:#0f172a}
+.value{font-size:12px;font-weight:700;fill:#0f172a}
+.small{font-size:10.5px;fill:#64748b}
+.axis{font-size:11px;fill:#64748b}
+</style>
+<rect width="1280" height="1062" fill="#ffffff"/>
+<text x="32" y="40" class="title">r114 峰值 RSS：本仓 vs tsrs PGO</text>
+<text x="32" y="62" class="sub">同批配对中位数；本仓对 tsrs 的 21 项 RSS 几何倍数 = 1.733×</text>
+<line x1="330.0" y1="88" x2="330.0" y2="978" stroke="#e2e8f0"/>
+<line x1="555.9" y1="88" x2="555.9" y2="978" stroke="#eef2f7"/>
+<line x1="781.8" y1="88" x2="781.8" y2="978" stroke="#eef2f7"/>
+<rect x="330" y="70" width="11" height="11" rx="2.5" fill="#2563eb"/><text x="347" y="80" class="small" style="font-size:11.5px;fill:#334155">本仓 r114-final</text><rect x="512.6" y="70" width="11" height="11" rx="2.5" fill="#ea580c"/><text x="529.6" y="80" class="small" style="font-size:11.5px;fill:#334155">tsrs PGO</text>
+<text x="1252" y="80" class="small" text-anchor="end" style="font-weight:600">RSS 倍数</text>
+<rect x="20" y="97" width="1240" height="38" rx="5" fill="#f8fafc"/>
+<g><title>version: 本仓 r114-final 12.44 MiB / tsrs PGO 5.27 MiB</title>
+<rect x="34" y="111" width="4" height="10" rx="2" fill="#2563eb"/>
+<text x="52" y="120" class="label">version</text>
+<rect x="330" y="104" width="56.2" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="118" width="23.8" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="113" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">12.4</text>
+<text x="1000" y="127" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">5.3</text>
+<text x="1252" y="120" class="value" text-anchor="end" style="fill:#dc2626">2.36×</text>
+</g>
+<g><title>empty-project: 本仓 r114-final 16.72 MiB / tsrs PGO 8.85 MiB</title>
+<rect x="34" y="151" width="4" height="10" rx="2" fill="#2563eb"/>
+<text x="52" y="160" class="label">empty-project</text>
+<rect x="330" y="144" width="75.5" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="158" width="40.0" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="153" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">16.7</text>
+<text x="1000" y="167" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">8.8</text>
+<text x="1252" y="160" class="value" text-anchor="end" style="fill:#dc2626">1.89×</text>
+</g>
+<rect x="20" y="177" width="1240" height="38" rx="5" fill="#f8fafc"/>
+<g><title>small-first-diagnostic: 本仓 r114-final 22.55 MiB / tsrs PGO 12.84 MiB</title>
+<rect x="34" y="191" width="4" height="10" rx="2" fill="#2563eb"/>
+<text x="52" y="200" class="label">small-first-diagnostic</text>
+<rect x="330" y="184" width="101.9" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="198" width="58.0" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="193" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">22.5</text>
+<text x="1000" y="207" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">12.8</text>
+<text x="1252" y="200" class="value" text-anchor="end" style="fill:#dc2626">1.76×</text>
+</g>
+<g><title>medium: 本仓 r114-final 50.17 MiB / tsrs PGO 28.39 MiB</title>
+<rect x="34" y="231" width="4" height="10" rx="2" fill="#d97706"/>
+<text x="52" y="240" class="label">medium</text>
+<rect x="330" y="224" width="226.7" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="238" width="128.3" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="233" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">50.2</text>
+<text x="1000" y="247" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">28.4</text>
+<text x="1252" y="240" class="value" text-anchor="end" style="fill:#dc2626">1.77×</text>
+</g>
+<rect x="20" y="257" width="1240" height="38" rx="5" fill="#f8fafc"/>
+<g><title>declarations: 本仓 r114-final 47.93 MiB / tsrs PGO 26.49 MiB</title>
+<rect x="34" y="271" width="4" height="10" rx="2" fill="#d97706"/>
+<text x="52" y="280" class="label">declarations</text>
+<rect x="330" y="264" width="216.5" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="278" width="119.7" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="273" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">47.9</text>
+<text x="1000" y="287" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">26.5</text>
+<text x="1252" y="280" class="value" text-anchor="end" style="fill:#dc2626">1.81×</text>
+</g>
+<g><title>tiny-files: 本仓 r114-final 50.07 MiB / tsrs PGO 37.02 MiB</title>
+<rect x="34" y="311" width="4" height="10" rx="2" fill="#0d9488"/>
+<text x="52" y="320" class="label">tiny-files</text>
+<rect x="330" y="304" width="226.2" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="318" width="167.3" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="313" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">50.1</text>
+<text x="1000" y="327" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">37.0</text>
+<text x="1252" y="320" class="value" text-anchor="end" style="fill:#334155">1.35×</text>
+</g>
+<rect x="20" y="337" width="1240" height="38" rx="5" fill="#f8fafc"/>
+<g><title>huge-file: 本仓 r114-final 127.37 MiB / tsrs PGO 81.11 MiB</title>
+<rect x="34" y="351" width="4" height="10" rx="2" fill="#64748b"/>
+<text x="52" y="360" class="label">huge-file</text>
+<rect x="330" y="344" width="575.5" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="358" width="366.5" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="353" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">127.4</text>
+<text x="1000" y="367" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">81.1</text>
+<text x="1252" y="360" class="value" text-anchor="end" style="fill:#dc2626">1.57×</text>
+</g>
+<g><title>host-paths: 本仓 r114-final 23.78 MiB / tsrs PGO 13.39 MiB</title>
+<rect x="34" y="391" width="4" height="10" rx="2" fill="#64748b"/>
+<text x="52" y="400" class="label">host-paths</text>
+<rect x="330" y="384" width="107.4" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="398" width="60.5" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="393" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">23.8</text>
+<text x="1000" y="407" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">13.4</text>
+<text x="1252" y="400" class="value" text-anchor="end" style="fill:#dc2626">1.78×</text>
+</g>
+<rect x="20" y="417" width="1240" height="38" rx="5" fill="#f8fafc"/>
+<g><title>tiny-files-noemit: 本仓 r114-final 39.83 MiB / tsrs PGO 20.20 MiB</title>
+<rect x="34" y="431" width="4" height="10" rx="2" fill="#0d9488"/>
+<text x="52" y="440" class="label">tiny-files-noemit</text>
+<rect x="330" y="424" width="180.0" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="438" width="91.2" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="433" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">39.8</text>
+<text x="1000" y="447" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">20.2</text>
+<text x="1252" y="440" class="value" text-anchor="end" style="fill:#dc2626">1.97×</text>
+</g>
+<g><title>tiny-files-noemit-on-error: 本仓 r114-final 56.52 MiB / tsrs PGO 37.39 MiB</title>
+<rect x="34" y="471" width="4" height="10" rx="2" fill="#0d9488"/>
+<text x="52" y="480" class="label">tiny-files-noemit-on-error</text>
+<rect x="330" y="464" width="255.4" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="478" width="169.0" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="473" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">56.5</text>
+<text x="1000" y="487" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">37.4</text>
+<text x="1252" y="480" class="value" text-anchor="end" style="fill:#dc2626">1.51×</text>
+</g>
+<rect x="20" y="497" width="1240" height="38" rx="5" fill="#f8fafc"/>
+<g><title>tiny-files-incremental-edit: 本仓 r114-final 54.11 MiB / tsrs PGO 38.95 MiB</title>
+<rect x="34" y="511" width="4" height="10" rx="2" fill="#cbd5e1"/>
+<text x="52" y="520" class="label">tiny-files-incremental-edit</text>
+<rect x="330" y="504" width="244.5" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="518" width="176.0" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="513" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">54.1</text>
+<text x="1000" y="527" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">38.9</text>
+<text x="1252" y="520" class="value" text-anchor="end" style="fill:#334155">1.39×</text>
+</g>
+<g><title>medium-checkers-1: 本仓 r114-final 48.10 MiB / tsrs PGO 26.20 MiB</title>
+<rect x="34" y="551" width="4" height="10" rx="2" fill="#d97706"/>
+<text x="52" y="560" class="label">medium-checkers-1</text>
+<rect x="330" y="544" width="217.3" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="558" width="118.4" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="553" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">48.1</text>
+<text x="1000" y="567" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">26.2</text>
+<text x="1252" y="560" class="value" text-anchor="end" style="fill:#dc2626">1.84×</text>
+</g>
+<rect x="20" y="577" width="1240" height="38" rx="5" fill="#f8fafc"/>
+<g><title>medium-checkers-2: 本仓 r114-final 48.61 MiB / tsrs PGO 27.56 MiB</title>
+<rect x="34" y="591" width="4" height="10" rx="2" fill="#d97706"/>
+<text x="52" y="600" class="label">medium-checkers-2</text>
+<rect x="330" y="584" width="219.6" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="598" width="124.5" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="593" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">48.6</text>
+<text x="1000" y="607" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">27.6</text>
+<text x="1252" y="600" class="value" text-anchor="end" style="fill:#dc2626">1.76×</text>
+</g>
+<g><title>medium-checkers-4: 本仓 r114-final 48.51 MiB / tsrs PGO 28.42 MiB</title>
+<rect x="34" y="631" width="4" height="10" rx="2" fill="#d97706"/>
+<text x="52" y="640" class="label">medium-checkers-4</text>
+<rect x="330" y="624" width="219.2" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="638" width="128.4" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="633" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">48.5</text>
+<text x="1000" y="647" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">28.4</text>
+<text x="1252" y="640" class="value" text-anchor="end" style="fill:#dc2626">1.71×</text>
+</g>
+<rect x="20" y="657" width="1240" height="38" rx="5" fill="#f8fafc"/>
+<g><title>medium-checkers-8: 本仓 r114-final 50.16 MiB / tsrs PGO 30.38 MiB</title>
+<rect x="34" y="671" width="4" height="10" rx="2" fill="#d97706"/>
+<text x="52" y="680" class="label">medium-checkers-8</text>
+<rect x="330" y="664" width="226.6" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="678" width="137.3" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="673" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">50.2</text>
+<text x="1000" y="687" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">30.4</text>
+<text x="1252" y="680" class="value" text-anchor="end" style="fill:#dc2626">1.65×</text>
+</g>
+<g><title>medium-256m-heap-setting: 本仓 r114-final 50.17 MiB / tsrs PGO 28.42 MiB</title>
+<rect x="34" y="711" width="4" height="10" rx="2" fill="#d97706"/>
+<text x="52" y="720" class="label">medium-256m-heap-setting</text>
+<rect x="330" y="704" width="226.7" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="718" width="128.4" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="713" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">50.2</text>
+<text x="1000" y="727" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">28.4</text>
+<text x="1252" y="720" class="value" text-anchor="end" style="fill:#dc2626">1.77×</text>
+</g>
+<rect x="20" y="737" width="1240" height="38" rx="5" fill="#f8fafc"/>
+<g><title>project-references-clean: 本仓 r114-final 25.93 MiB / tsrs PGO 16.11 MiB</title>
+<rect x="34" y="751" width="4" height="10" rx="2" fill="#7c3aed"/>
+<text x="52" y="760" class="label">project-references-clean</text>
+<rect x="330" y="744" width="117.1" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="758" width="72.8" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="753" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">25.9</text>
+<text x="1000" y="767" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">16.1</text>
+<text x="1252" y="760" class="value" text-anchor="end" style="fill:#dc2626">1.61×</text>
+</g>
+<g><title>project-references-noop: 本仓 r114-final 15.46 MiB / tsrs PGO 6.73 MiB</title>
+<rect x="34" y="791" width="4" height="10" rx="2" fill="#7c3aed"/>
+<text x="52" y="800" class="label">project-references-noop</text>
+<rect x="330" y="784" width="69.9" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="798" width="30.4" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="793" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">15.5</text>
+<text x="1000" y="807" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">6.7</text>
+<text x="1252" y="800" class="value" text-anchor="end" style="fill:#dc2626">2.30×</text>
+</g>
+<rect x="20" y="817" width="1240" height="38" rx="5" fill="#f8fafc"/>
+<g><title>project-references-implementation: 本仓 r114-final 23.78 MiB / tsrs PGO 15.55 MiB</title>
+<rect x="34" y="831" width="4" height="10" rx="2" fill="#7c3aed"/>
+<text x="52" y="840" class="label">project-references-implementation</text>
+<rect x="330" y="824" width="107.4" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="838" width="70.3" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="833" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">23.8</text>
+<text x="1000" y="847" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">15.6</text>
+<text x="1252" y="840" class="value" text-anchor="end" style="fill:#dc2626">1.53×</text>
+</g>
+<g><title>project-references-declaration: 本仓 r114-final 26.76 MiB / tsrs PGO 16.55 MiB</title>
+<rect x="34" y="871" width="4" height="10" rx="2" fill="#7c3aed"/>
+<text x="52" y="880" class="label">project-references-declaration</text>
+<rect x="330" y="864" width="120.9" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="878" width="74.8" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="873" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">26.8</text>
+<text x="1000" y="887" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">16.5</text>
+<text x="1252" y="880" class="value" text-anchor="end" style="fill:#dc2626">1.62×</text>
+</g>
+<rect x="20" y="897" width="1240" height="38" rx="5" fill="#f8fafc"/>
+<g><title>project-references-config: 本仓 r114-final 23.40 MiB / tsrs PGO 15.34 MiB</title>
+<rect x="34" y="911" width="4" height="10" rx="2" fill="#7c3aed"/>
+<text x="52" y="920" class="label">project-references-config</text>
+<rect x="330" y="904" width="105.7" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="918" width="69.3" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="913" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">23.4</text>
+<text x="1000" y="927" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">15.3</text>
+<text x="1252" y="920" class="value" text-anchor="end" style="fill:#dc2626">1.53×</text>
+</g>
+<g><title>project-references-package: 本仓 r114-final 24.63 MiB / tsrs PGO 15.08 MiB</title>
+<rect x="34" y="951" width="4" height="10" rx="2" fill="#7c3aed"/>
+<text x="52" y="960" class="label">project-references-package</text>
+<rect x="330" y="944" width="111.3" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="958" width="68.1" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="953" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">24.6</text>
+<text x="1000" y="967" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">15.1</text>
+<text x="1252" y="960" class="value" text-anchor="end" style="fill:#dc2626">1.63×</text>
+</g>
+<line x1="330" y1="978" x2="940" y2="978" stroke="#e2e8f0"/><line x1="330.0" y1="978" x2="330.0" y2="983" stroke="#94a3b8"/><text x="330.0" y="998" class="axis" text-anchor="middle">0</text><line x1="555.9" y1="978" x2="555.9" y2="983" stroke="#94a3b8"/><text x="555.9" y="998" class="axis" text-anchor="middle">50</text><line x1="781.8" y1="978" x2="781.8" y2="983" stroke="#94a3b8"/><text x="781.8" y="998" class="axis" text-anchor="middle">100</text>
+<text x="32" y="1038" class="small">单位：MiB；柱端数字为峰值 RSS（MiB），最右列为 本仓 ÷ tsrs；≥1.5× 标红</text>
 </svg>

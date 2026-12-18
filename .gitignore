@@ -42,8 +42,10 @@ coverage*.xml
 .mimocode/
 .serena/
 .cortex/
+.zcode/
 .ai/brain-data/
 .ai/state.md
+.ai/scratch/
 
 # 编译器增量状态与探针产物
 *.tsbuildinfo
