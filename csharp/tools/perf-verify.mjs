@@ -2,8 +2,9 @@
 // 与发射文件（.js/.d.ts/.map）哈希；可选与既有记录对比。tsbuildinfo 与源码树不参与比较。
 // errdense 把 5000 行诊断文本纳入 stdout 哈希；errdense-clean 是其 clean 双胞胎；
 // tiny512/small3 是 noEmit，改跑 --listFiles，让文件图进入 stdout 哈希（此前只看退出码）。
+// --all 追加仓内其余 5 个夹具（bigapp/editbig/genericdeep/inc512/mapped1），共 15 个。
 // 用法：
-//   node csharp/tools/perf-verify.mjs --label <标签> --binary <构建输出目录> [--compare <标签>] [--directory <dir>]
+//   node csharp/tools/perf-verify.mjs --label <标签> --binary <构建输出目录> [--compare <标签>] [--directory <dir>] [--all]
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
@@ -23,8 +24,10 @@ if (!label || !binaryDirectory) {
     process.exit(1);
 }
 
-const specs = ["medium", "huge", "tiny512", "dtsheavy", "small3", "longline", "errdense", "errdense-clean", "comment-shapes", "typescope"];
-const noEmit = new Set(["tiny512", "small3"]);
+const allFixtures = process.argv.includes("--all");
+const specs = ["medium", "huge", "tiny512", "dtsheavy", "small3", "longline", "errdense", "errdense-clean", "comment-shapes", "typescope",
+    ...allFixtures ? ["bigapp", "editbig", "genericdeep", "inc512", "mapped1"] : []];
+const noEmit = new Set(["tiny512", "small3", ...allFixtures ? ["bigapp", "genericdeep", "mapped1"] : []]);
 const sha = data => createHash("sha256").update(data).digest("hex");
 const exe = process.platform === "win32" ? "tsgo-cs.exe" : "tsgo-cs";
 const binary = path.resolve(binaryDirectory, exe);

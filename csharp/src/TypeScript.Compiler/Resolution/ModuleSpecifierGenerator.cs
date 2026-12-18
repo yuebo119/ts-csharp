@@ -46,16 +46,32 @@ internal sealed partial class ModuleSpecifierGenerator(IModuleSpecifierHost host
     private readonly ModuleSpecifierPackages packages = new(host.FileSystem, options, host.CurrentDirectory,
         host.CommonSourceDirectory, host.ContentMapperExtensions);
     private readonly PackageJsonCache packageJson = new(host.FileSystem, host.CurrentDirectory);
+    // Declaration emit asks for the same (enclosing file, target module, preference, mode) specifier
+    // once per referenced symbol; cache the finished result while the program is immutable. Results
+    // with a caller-supplied Excluded predicate stay uncached because delegate identity is not a key.
+    private readonly Dictionary<ForFileKey, ModuleSpecifierResult> forFileCache = new();
+    private const int ForFileCacheLimit = 16384;
+
+    private readonly record struct ForFileKey(SourceFileNode Source, Utf8String Target, Utf8String Relative, Utf8String Ending,
+        ReferenceResolutionMode Mode, bool ForAutoImport);
 
     internal ModuleSpecifierResult ForFile(SourceFileNode source, Utf8String target, ModuleSpecifierPreferences? preferences = null,
-        ReferenceResolutionMode overrideMode = 0, bool forAutoImport = false, CancellationToken cancellation = default) =>
-        Select(
-            AllPaths(host.OriginalSourceFileName(source), target, cancellation),
-            source,
-            preferences,
-            overrideMode,
-            forAutoImport,
-            cancellation);
+        ReferenceResolutionMode overrideMode = 0, bool forAutoImport = false, CancellationToken cancellation = default)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        if (preferences?.Excluded is not null)
+            return Select(AllPaths(host.OriginalSourceFileName(source), target, cancellation), source, preferences,
+                overrideMode, forAutoImport, cancellation);
+        var prefs = preferences ?? new();
+        var key = new ForFileKey(source, target, prefs.Relative, prefs.Ending, overrideMode, forAutoImport);
+        if (forFileCache.TryGetValue(key, out var cached))
+            return cached;
+        var result = Select(AllPaths(host.OriginalSourceFileName(source), target, cancellation), source, preferences,
+            overrideMode, forAutoImport, cancellation);
+        if (forFileCache.Count < ForFileCacheLimit)
+            forFileCache[key] = result;
+        return result;
+    }
 
     internal ModuleSpecifierResult Select(IReadOnlyList<ModuleSpecifierPath> paths, SourceFileNode source,
         ModuleSpecifierPreferences? preferences = null, ReferenceResolutionMode overrideMode = 0, bool forAutoImport = false,
