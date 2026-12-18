@@ -140,7 +140,7 @@ internal sealed partial class FlowTypes(TypeContext context, TypeAlgebra algebra
     internal ValueTask<Type> StableAsync(Func<ValueTask<Type>> check, CancellationToken cancellation = default) =>
         StableAsync(check, static callback => callback(), cancellation);
 
-    internal async ValueTask<Type> StableAsync<TState>(TState state, Func<TState, ValueTask<Type>> check,
+    internal ValueTask<Type> StableAsync<TState>(TState state, Func<TState, ValueTask<Type>> check,
         CancellationToken cancellation = default)
     {
         cancellation.ThrowIfCancellationRequested();
@@ -148,9 +148,34 @@ internal sealed partial class FlowTypes(TypeContext context, TypeAlgebra algebra
         var savedCache = ExpressionCache;
         loopStack = null;
         ExpressionCache = null;
+        ValueTask<Type> pending;
         try
         {
-            return await check(state).ConfigureAwait(false);
+            pending = check(state);
+        }
+        catch
+        {
+            loopStack = savedStack;
+            ExpressionCache = savedCache;
+            throw;
+        }
+        if (pending.IsCompletedSuccessfully)
+        {
+            var result = pending.Result;
+            loopStack = savedStack;
+            ExpressionCache = savedCache;
+            return ValueTask.FromResult(result);
+        }
+        return FinishStableAsync(pending, savedStack, savedCache);
+    }
+
+    private async ValueTask<Type> FinishStableAsync(ValueTask<Type> pending,
+        List<((FlowNode Node, Utf8String Key) Key, List<Type> Types)>? savedStack,
+        Dictionary<SyntaxNode, Type>? savedCache)
+    {
+        try
+        {
+            return await pending.ConfigureAwait(false);
         }
         finally
         {

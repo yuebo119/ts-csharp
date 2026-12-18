@@ -107,8 +107,8 @@ internal sealed partial class Checker
     {
         if (node is null)
             return;
-        await Task.CompletedTask.ConfigureAwait(
-            RuntimeHelpers.TryEnsureSufficientExecutionStack() ? ConfigureAwaitOptions.None : ConfigureAwaitOptions.ForceYielding);
+        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
+            await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
         cancellation.ThrowIfCancellationRequested();
         var previous = CurrentSourceNode;
         bool previousUnreachable = withinUnreachable;
@@ -132,7 +132,7 @@ internal sealed partial class Checker
                             && ((INamedNode)part).Name is IdentifierNode or QualifiedNameNode)
                             await DocumentationMemberAsync(((INamedNode)part).Name!, cancellation).ConfigureAwait(false);
             if (!withinUnreachable && program.Symbols.Program.Configuration.Options.AllowUnreachableCode != true
-                && await CheckUnreachableAsync(node, cancellation).ConfigureAwait(false))
+                && Executable(node) && await CheckUnreachableAsync(node, cancellation).ConfigureAwait(false))
                 withinUnreachable = true;
             switch (node)
             {

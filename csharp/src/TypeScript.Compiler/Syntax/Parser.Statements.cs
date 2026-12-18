@@ -564,12 +564,40 @@ public sealed partial class Parser
         return Finish(factory.NewTryStatement(block, catchClause, finallyBlock), start);
     }
 
-    private async ValueTask<VariableDeclarationListNode> VariableDeclarationsCore()
+    private ValueTask<VariableDeclarationListNode> VariableDeclarationsCore()
     {
+        if (!System.Runtime.CompilerServices.RuntimeHelpers.TryEnsureSufficientExecutionStack())
+            return VariableDeclarationsCoreYieldedAsync();
         variableDeclarationDepth++;
         try
         {
-            return await VariableDeclarationsWorkerCore().ConfigureAwait(false);
+            var pending = VariableDeclarationsWorkerCore();
+            if (pending.IsCompletedSuccessfully)
+            {
+                var result = pending.Result;
+                variableDeclarationDepth--;
+                return ValueTask.FromResult(result);
+            }
+            return FinishVariableDeclarationsCoreAsync(pending);
+        }
+        catch
+        {
+            variableDeclarationDepth--;
+            throw;
+        }
+    }
+
+    private async ValueTask<VariableDeclarationListNode> VariableDeclarationsCoreYieldedAsync()
+    {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return await VariableDeclarationsCore().ConfigureAwait(false);
+    }
+
+    private async ValueTask<VariableDeclarationListNode> FinishVariableDeclarationsCoreAsync(ValueTask<VariableDeclarationListNode> pending)
+    {
+        try
+        {
+            return await pending.ConfigureAwait(false);
         }
         finally
         {
@@ -656,23 +684,82 @@ public sealed partial class Parser
         return result;
     }
 
-    private async ValueTask<VariableDeclarationNode> VariableDeclarationCore()
+    private ValueTask<VariableDeclarationNode> VariableDeclarationCore()
     {
-        await ParseStack;
+        if (!System.Runtime.CompilerServices.RuntimeHelpers.TryEnsureSufficientExecutionStack())
+            return VariableDeclarationCoreYieldedAsync();
         int start = Pos;
         TokenFlags trivia = scanner.Flags;
-        return await WithJSDocCore(
-            Finish(
-                factory.NewVariableDeclaration(
-                    await BindingNameCore().ConfigureAwait(false),
-                    OptionalToken(K.ExclamationToken),
-                    await AnnotationCore().ConfigureAwait(false),
-                    await InitializerCore().ConfigureAwait(false)),
-                start),
-            trivia).ConfigureAwait(false);
+        var namePending = BindingNameCore();
+        if (!namePending.IsCompletedSuccessfully)
+            return VariableDeclarationAwaitNameAsync(start, trivia, namePending);
+        SyntaxNode? exclamation = OptionalToken(K.ExclamationToken);
+        var annotationPending = AnnotationCore();
+        if (!annotationPending.IsCompletedSuccessfully)
+            return VariableDeclarationAwaitAnnotationAsync(start, trivia, namePending.Result, exclamation, annotationPending);
+        SyntaxNode? annotation = annotationPending.Result;
+        var initializerPending = InitializerCore();
+        if (!initializerPending.IsCompletedSuccessfully)
+            return VariableDeclarationAwaitInitializerAsync(start, trivia, namePending.Result, exclamation, annotation, initializerPending);
+        var node = Finish(
+            factory.NewVariableDeclaration(namePending.Result, exclamation, annotation, initializerPending.Result), start);
+        var doc = WithJSDocCore(node, trivia);
+        return doc.IsCompletedSuccessfully ? ValueTask.FromResult(doc.Result) : AwaitVariableDeclarationDocAsync(doc);
     }
 
-    private async ValueTask<SyntaxNode> BindingNameCore(DiagnosticMessage? privateIdentifierDiagnostic = null)
+    private async ValueTask<VariableDeclarationNode> VariableDeclarationCoreYieldedAsync()
+    {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return await VariableDeclarationCore().ConfigureAwait(false);
+    }
+
+    private async ValueTask<VariableDeclarationNode> VariableDeclarationAwaitNameAsync(int start, TokenFlags trivia,
+        ValueTask<SyntaxNode> namePending)
+    {
+        var name = await namePending.ConfigureAwait(false);
+        var exclamation = OptionalToken(K.ExclamationToken);
+        var annotation = await AnnotationCore().ConfigureAwait(false);
+        var initializer = await InitializerCore().ConfigureAwait(false);
+        return await WithJSDocCore(Finish(factory.NewVariableDeclaration(name, exclamation, annotation, initializer), start), trivia)
+            .ConfigureAwait(false);
+    }
+
+    private async ValueTask<VariableDeclarationNode> VariableDeclarationAwaitAnnotationAsync(int start, TokenFlags trivia,
+        SyntaxNode name, SyntaxNode? exclamation, ValueTask<SyntaxNode?> annotationPending)
+    {
+        var annotation = await annotationPending.ConfigureAwait(false);
+        var initializer = await InitializerCore().ConfigureAwait(false);
+        return await WithJSDocCore(Finish(factory.NewVariableDeclaration(name, exclamation, annotation, initializer), start), trivia)
+            .ConfigureAwait(false);
+    }
+
+    private async ValueTask<VariableDeclarationNode> VariableDeclarationAwaitInitializerAsync(int start, TokenFlags trivia,
+        SyntaxNode name, SyntaxNode? exclamation, SyntaxNode? annotation, ValueTask<SyntaxNode?> initializerPending)
+    {
+        var initializer = await initializerPending.ConfigureAwait(false);
+        return await WithJSDocCore(Finish(factory.NewVariableDeclaration(name, exclamation, annotation, initializer), start), trivia)
+            .ConfigureAwait(false);
+    }
+
+    private static async ValueTask<VariableDeclarationNode> AwaitVariableDeclarationDocAsync(ValueTask<VariableDeclarationNode> pending)
+        => await pending.ConfigureAwait(false);
+
+    private ValueTask<SyntaxNode> BindingNameCore(DiagnosticMessage? privateIdentifierDiagnostic = null)
+    {
+        if (!System.Runtime.CompilerServices.RuntimeHelpers.TryEnsureSufficientExecutionStack())
+            return BindingNameCoreYieldedAsync(privateIdentifierDiagnostic);
+        if (Token is not (K.OpenBraceToken or K.OpenBracketToken))
+            return new ValueTask<SyntaxNode>(Identifier(binding: true, privateIdentifierDiagnostic: privateIdentifierDiagnostic));
+        return BindingNameCoreSlow(privateIdentifierDiagnostic);
+    }
+
+    private async ValueTask<SyntaxNode> BindingNameCoreYieldedAsync(DiagnosticMessage? privateIdentifierDiagnostic)
+    {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return await BindingNameCore(privateIdentifierDiagnostic).ConfigureAwait(false);
+    }
+
+    private async ValueTask<SyntaxNode> BindingNameCoreSlow(DiagnosticMessage? privateIdentifierDiagnostic = null)
     {
         await ParseStack;
         if (Token is not (K.OpenBraceToken or K.OpenBracketToken))
@@ -899,7 +986,45 @@ public sealed partial class Parser
         or K.FunctionKeyword or K.ClassKeyword or K.NewKeyword or K.SlashToken or K.SlashEqualsToken
         || Token == K.ImportKeyword && Peek(static parser => parser.Next() is K.OpenParenToken or K.LessThanToken or K.DotToken);
 
-    private async ValueTask<SyntaxNode> TypeMemberCore(bool inClass)
+    private ValueTask<SyntaxNode> TypeMemberCore(bool inClass)
+    {
+        if (!System.Runtime.CompilerServices.RuntimeHelpers.TryEnsureSufficientExecutionStack())
+            return TypeMemberCoreYieldedAsync(inClass);
+        TokenFlags trivia = scanner.Flags;
+        if (!inClass && (trivia & (TokenFlags.PrecedingJSDocComment | TokenFlags.PrecedingJSDocWithDeprecated)) == 0
+            && Token == K.Identifier && NextSignificantByte() == (byte)':')
+        {
+            NodeFlags saved = context;
+            var state = SaveState();
+            int start = Pos;
+            SyntaxNode name = Identifier();
+            if (Token == K.ColonToken)
+            {
+                Next();
+                if (TryKeywordTypeCore(out var type))
+                {
+                    if (Token is K.SemicolonToken or K.CommaToken or K.CloseBraceToken or K.EndOfFile || LineBreak)
+                    {
+                        if (Token is K.SemicolonToken or K.CommaToken)
+                            Next();
+                        var member = Finish(factory.NewPropertySignatureDeclaration(null, name, null, type, null), start);
+                        context = saved;
+                        return new ValueTask<SyntaxNode>(member);
+                    }
+                }
+            }
+            RestoreState(state);
+        }
+        return TypeMemberCoreSlow(inClass);
+    }
+
+    private async ValueTask<SyntaxNode> TypeMemberCoreYieldedAsync(bool inClass)
+    {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return await TypeMemberCore(inClass).ConfigureAwait(false);
+    }
+
+    private async ValueTask<SyntaxNode> TypeMemberCoreSlow(bool inClass)
     {
         await ParseStack;
         NodeFlags saved = context;

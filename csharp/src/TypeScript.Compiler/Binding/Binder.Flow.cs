@@ -222,52 +222,137 @@ public sealed partial class Binder
             await Visit(node.GetChild(i)).ConfigureAwait(false);
     }
 
-    private async ValueTask Children(SyntaxNode node)
+    private ValueTask Children(SyntaxNode node)
     {
         bool savedPattern = assignmentPattern;
         if (currentFlow == unreachable)
-        {
-            Data(node).Flow = null;
-            bool executable = node.Kind >= K.FirstStatement && node.Kind <= K.LastStatement;
-            if (node is VariableStatementNode statement)
-                executable = statement.DeclarationList is { } list && ((list.Flags & NodeFlags.BlockScoped) != 0
-                    || list.Declarations?.Any(d => d is IInitializedNode { Initializer: not null }) == true);
-            if (executable || node.Kind is K.ClassDeclaration or K.EnumDeclaration or K.ModuleDeclaration)
-                Data(node).Flags |= NodeFlags.Unreachable;
-            assignmentPattern = false;
-            await EachChild(node).ConfigureAwait(false);
-            assignmentPattern = savedPattern;
-            return;
-        }
+            return ChildrenUnreachableAsync(node, savedPattern);
         if (node.Kind >= K.FirstStatement && node.Kind <= K.LastStatement)
             Data(node).Flow = currentFlow;
         if (node is BinaryExpressionNode { OperatorToken.Kind: K.EqualsToken } destructuring
             && destructuring.Left is ObjectLiteralExpressionNode or ArrayLiteralExpressionNode)
-        {
-            if (savedPattern)
-            {
-                assignmentPattern = false;
-                await Visit(destructuring.OperatorToken).ConfigureAwait(false);
-                await Visit(destructuring.Right).ConfigureAwait(false);
-                assignmentPattern = true;
-                await Visit(destructuring.Left).ConfigureAwait(false);
-                await Visit(destructuring.Type).ConfigureAwait(false);
-            }
-            else
-            {
-                assignmentPattern = true;
-                await Visit(destructuring.Left).ConfigureAwait(false);
-                await Visit(destructuring.Type).ConfigureAwait(false);
-                assignmentPattern = false;
-                await Visit(destructuring.OperatorToken).ConfigureAwait(false);
-                await Visit(destructuring.Right).ConfigureAwait(false);
-            }
-            AssignmentFlow(destructuring.Left);
-            assignmentPattern = savedPattern;
-            return;
-        }
+            return ChildrenDestructuringAsync(destructuring, savedPattern);
         if (node.Kind is not (K.ObjectLiteralExpression or K.ArrayLiteralExpression or K.PropertyAssignment or K.SpreadElement))
             assignmentPattern = false;
+        if (node is SourceFileNode sourceFile)
+        {
+            var statements = Each(sourceFile.Statements, true);
+            if (statements.IsCompletedSuccessfully)
+            {
+                statements.GetAwaiter().GetResult();
+                var eof = Visit(sourceFile.EndOfFileToken);
+                if (eof.IsCompletedSuccessfully)
+                {
+                    eof.GetAwaiter().GetResult();
+                    assignmentPattern = savedPattern;
+                    return default;
+                }
+                return FinishSourceFileChildrenAsync(eof, savedPattern);
+            }
+            return ContinueSourceFileChildrenAsync(sourceFile, statements, savedPattern);
+        }
+        if (node is VariableDeclarationNode variable)
+        {
+            var pending = EachChild(node);
+            if (pending.IsCompletedSuccessfully)
+            {
+                pending.GetAwaiter().GetResult();
+                if (variable.Initializer is not null || variable.Parent?.Parent?.Kind is K.ForInStatement or K.ForOfStatement)
+                    Initialized(variable);
+                assignmentPattern = savedPattern;
+                return default;
+            }
+            return FinishVariableChildrenAsync(variable, pending, savedPattern);
+        }
+        switch (node.Kind)
+        {
+            case K.Block or K.ModuleBlock or K.IfStatement or K.WhileStatement or K.DoStatement or K.ForStatement
+                or K.ForInStatement or K.ForOfStatement or K.ReturnStatement or K.ThrowStatement or K.BreakStatement
+                or K.ContinueStatement or K.LabeledStatement or K.TryStatement or K.SwitchStatement or K.CaseBlock
+                or K.CaseClause or K.DefaultClause or K.ExpressionStatement or K.PrefixUnaryExpression
+                or K.PostfixUnaryExpression or K.BinaryExpression or K.ConditionalExpression or K.DeleteExpression
+                or K.BindingElement or K.Parameter or K.PropertyAccessExpression or K.ElementAccessExpression
+                or K.NonNullExpression or K.CallExpression:
+                return ChildrenCoreAsync(node, savedPattern);
+            default:
+                var pendingChildren = EachChild(node);
+                if (pendingChildren.IsCompletedSuccessfully)
+                {
+                    pendingChildren.GetAwaiter().GetResult();
+                    assignmentPattern = savedPattern;
+                    return default;
+                }
+                return FinishChildrenAsync(pendingChildren, savedPattern);
+        }
+    }
+
+    private async ValueTask FinishSourceFileChildrenAsync(ValueTask pending, bool savedPattern)
+    {
+        await pending.ConfigureAwait(false);
+        assignmentPattern = savedPattern;
+    }
+
+    private async ValueTask ContinueSourceFileChildrenAsync(SourceFileNode fileNode, ValueTask pending, bool savedPattern)
+    {
+        await pending.ConfigureAwait(false);
+        await Visit(fileNode.EndOfFileToken).ConfigureAwait(false);
+        assignmentPattern = savedPattern;
+    }
+
+    private async ValueTask FinishVariableChildrenAsync(VariableDeclarationNode variable, ValueTask pending, bool savedPattern)
+    {
+        await pending.ConfigureAwait(false);
+        if (variable.Initializer is not null || variable.Parent?.Parent?.Kind is K.ForInStatement or K.ForOfStatement)
+            Initialized(variable);
+        assignmentPattern = savedPattern;
+    }
+
+    private async ValueTask FinishChildrenAsync(ValueTask pending, bool savedPattern)
+    {
+        await pending.ConfigureAwait(false);
+        assignmentPattern = savedPattern;
+    }
+
+    private async ValueTask ChildrenUnreachableAsync(SyntaxNode node, bool savedPattern)
+    {
+        Data(node).Flow = null;
+        bool executable = node.Kind >= K.FirstStatement && node.Kind <= K.LastStatement;
+        if (node is VariableStatementNode statement)
+            executable = statement.DeclarationList is { } list && ((list.Flags & NodeFlags.BlockScoped) != 0
+                || list.Declarations?.Any(d => d is IInitializedNode { Initializer: not null }) == true);
+        if (executable || node.Kind is K.ClassDeclaration or K.EnumDeclaration or K.ModuleDeclaration)
+            Data(node).Flags |= NodeFlags.Unreachable;
+        assignmentPattern = false;
+        await EachChild(node).ConfigureAwait(false);
+        assignmentPattern = savedPattern;
+    }
+
+    private async ValueTask ChildrenDestructuringAsync(BinaryExpressionNode destructuring, bool savedPattern)
+    {
+        if (savedPattern)
+        {
+            assignmentPattern = false;
+            await Visit(destructuring.OperatorToken).ConfigureAwait(false);
+            await Visit(destructuring.Right).ConfigureAwait(false);
+            assignmentPattern = true;
+            await Visit(destructuring.Left).ConfigureAwait(false);
+            await Visit(destructuring.Type).ConfigureAwait(false);
+        }
+        else
+        {
+            assignmentPattern = true;
+            await Visit(destructuring.Left).ConfigureAwait(false);
+            await Visit(destructuring.Type).ConfigureAwait(false);
+            assignmentPattern = false;
+            await Visit(destructuring.OperatorToken).ConfigureAwait(false);
+            await Visit(destructuring.Right).ConfigureAwait(false);
+        }
+        AssignmentFlow(destructuring.Left);
+        assignmentPattern = savedPattern;
+    }
+
+    private async ValueTask ChildrenCoreAsync(SyntaxNode node, bool savedPattern)
+    {
         switch (node.Kind)
         {
             case K.SourceFile when node is SourceFileNode:

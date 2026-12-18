@@ -227,7 +227,18 @@ internal sealed partial class Checker : ISignatureHost, IStructuredMemberHost, I
 
     public ValueTask<Type> SymbolTypeAsync(Symbol symbol, CancellationToken cancellation) => Values.GetAsync(symbol, cancellation);
 
-    public async ValueTask<Type> VariableAsync(Symbol symbol, bool reportErrors, CancellationToken cancellation)
+    public ValueTask<Type> VariableAsync(Symbol symbol, bool reportErrors, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        if (VariableBody is null && (symbol.Flags & SymbolFlags.ModuleExports) == 0
+            && symbol.ValueDeclaration is { } declaration
+            && declaration is VariableDeclarationNode or ParameterDeclarationNode or PropertyDeclarationNode
+                or PropertySignatureDeclarationNode or BindingElementNode)
+            return Variables.GetAsync(declaration, reportErrors, cancellation);
+        return VariableSlowAsync(symbol, reportErrors, cancellation);
+    }
+
+    private async ValueTask<Type> VariableSlowAsync(Symbol symbol, bool reportErrors, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
         if (VariableBody is not null)

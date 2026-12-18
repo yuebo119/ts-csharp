@@ -516,16 +516,78 @@ public sealed partial class Parser
         return Identifier(true);
     }
 
-    private async ValueTask<SyntaxNode?> AnnotationCore()
+    private ValueTask<SyntaxNode?> AnnotationCore()
     {
-        await ParseStack;
-        return Take(K.ColonToken) ? (await TypeCore().ConfigureAwait(false)) : null;
+        if (!System.Runtime.CompilerServices.RuntimeHelpers.TryEnsureSufficientExecutionStack())
+            return AnnotationCoreYieldedAsync();
+        if (!Take(K.ColonToken))
+            return ValueTask.FromResult<SyntaxNode?>(null);
+        var pending = TypeCore();
+        return pending.IsCompletedSuccessfully
+            ? ValueTask.FromResult<SyntaxNode?>(pending.Result)
+            : AwaitAnnotationAsync(pending);
     }
 
-    private async ValueTask<SyntaxNode?> InitializerCore()
+    private async ValueTask<SyntaxNode?> AnnotationCoreYieldedAsync()
     {
-        await ParseStack;
-        return Take(K.EqualsToken) ? (await ExpressionCore(2).ConfigureAwait(false)) : null;
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return await AnnotationCore().ConfigureAwait(false);
+    }
+
+    private static async ValueTask<SyntaxNode?> AwaitAnnotationAsync(ValueTask<SyntaxNode> pending)
+        => await pending.ConfigureAwait(false);
+
+    private ValueTask<SyntaxNode?> InitializerCore()
+    {
+        if (!System.Runtime.CompilerServices.RuntimeHelpers.TryEnsureSufficientExecutionStack())
+            return InitializerCoreYieldedAsync();
+        if (!Take(K.EqualsToken))
+            return ValueTask.FromResult<SyntaxNode?>(null);
+        var pending = ExpressionCore(2);
+        return pending.IsCompletedSuccessfully
+            ? ValueTask.FromResult<SyntaxNode?>(pending.Result)
+            : AwaitInitializerAsync(pending);
+    }
+
+    private async ValueTask<SyntaxNode?> InitializerCoreYieldedAsync()
+    {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return await InitializerCore().ConfigureAwait(false);
+    }
+
+    private static async ValueTask<SyntaxNode?> AwaitInitializerAsync(ValueTask<SyntaxNode> pending)
+        => await pending.ConfigureAwait(false);
+
+    private readonly record struct ParserState(ScannerState Scanner, int Diagnostics, int ScannedDiagnostics,
+        bool HasError, NodeFlags Context, NodeFlags SourceFlags, bool PossibleTopLevelAwait);
+
+    private int NextSignificantByte()
+    {
+        byte[] bytes = source.Buffer;
+        for (int at = scanner.Position; at < bytes.Length; at++)
+        {
+            byte b = bytes[at];
+            if (b is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+                continue;
+            if (b >= 128 || b is (byte)'/' or (byte)'*')
+                return -1;
+            return b;
+        }
+        return -1;
+    }
+
+    private ParserState SaveState() =>
+        new(scanner.Mark(), diagnostics.Count, scannedDiagnostics, hasError, context, sourceFlags, possibleTopLevelAwait);
+
+    private void RestoreState(in ParserState state)
+    {
+        scanner.Rewind(state.Scanner);
+        diagnostics.RemoveRange(state.Diagnostics, diagnostics.Count - state.Diagnostics);
+        scannedDiagnostics = state.ScannedDiagnostics;
+        hasError = state.HasError;
+        context = state.Context;
+        sourceFlags = state.SourceFlags;
+        possibleTopLevelAwait = state.PossibleTopLevelAwait;
     }
 
     private static bool HasNonPrefixModifier(NodeBuilder? nodes, SyntaxNode first)

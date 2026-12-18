@@ -15,8 +15,6 @@ internal sealed partial class Checker
 
     private ValueTask<bool> CheckUnreachableAsync(SyntaxNode node, CancellationToken cancellation)
     {
-        if (!Executable(node))
-            return ValueTask.FromResult(false);
         if (reportedUnreachable.Contains(node))
             return ValueTask.FromResult(true);
         var pending = UnreachableAsync(node, cancellation);

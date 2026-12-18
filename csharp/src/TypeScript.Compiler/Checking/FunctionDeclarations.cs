@@ -287,14 +287,15 @@ internal sealed class FunctionDeclarations(TypeContext context, CheckerSymbols s
 
     internal async ValueTask VariableAsync(SyntaxNode node, CancellationToken cancellation)
     {
-        await Task.CompletedTask.ConfigureAwait(RuntimeHelpers.TryEnsureSufficientExecutionStack()
-            ? ConfigureAwaitOptions.None : ConfigureAwaitOptions.ForceYielding);
+        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
+            await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
         cancellation.ThrowIfCancellationRequested();
         var name = ((INamedNode)node).Name;
         if (name is null)
             return;
         var initializer = (node as IInitializedNode)?.Initializer;
-        if (node is not BindingElementNode && node is ITypedNode { Type: { } annotation } && annotation is not KeywordTypeNode)
+        if (node is not BindingElementNode && node is ITypedNode { Type: { } annotation } && annotation is not KeywordTypeNode
+            && !(annotation is TypeLiteralNode simpleAnnotation && Checker.IsSimpleKeywordTypeLiteral(simpleAnnotation)))
             await host.CheckedFunctionTypeAsync(annotation, cancellation).ConfigureAwait(false);
         // A plain property signature with a primitive keyword type and no initializer has no
         // possible diagnostic here: the grammar pass already ran, a single declaration cannot

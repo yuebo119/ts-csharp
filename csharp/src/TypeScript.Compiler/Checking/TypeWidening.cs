@@ -46,7 +46,24 @@ internal sealed class TypeWidening(TypeContext context, TypeAlgebra algebra, Typ
         }
     }
 
-    internal ValueTask<Type> GetAsync(Type type, CancellationToken cancellation = default) => GetAsync(type, null, cancellation);
+    internal ValueTask<Type> GetAsync(Type type, CancellationToken cancellation = default)
+    {
+        if ((type.ObjectFlags & ObjectFlags.RequiresWidening) == 0)
+        {
+            if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
+                return GetYieldedAsync(type, cancellation);
+            cancellation.ThrowIfCancellationRequested();
+            context.RequireOwned(type);
+            return ValueTask.FromResult(type);
+        }
+        return GetAsync(type, null, cancellation);
+    }
+
+    private async ValueTask<Type> GetYieldedAsync(Type type, CancellationToken cancellation)
+    {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return await GetAsync(type, cancellation).ConfigureAwait(false);
+    }
 
     private async ValueTask<Type> GetAsync(Type type, WideningContext? widening, CancellationToken cancellation)
     {

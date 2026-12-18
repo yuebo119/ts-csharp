@@ -6,55 +6,75 @@ namespace TypeScript.Compiler.Syntax;
 
 public sealed partial class Parser
 {
-    private async ValueTask<SyntaxNode> TypeCore()
+    private ValueTask<SyntaxNode> TypeCore()
     {
-        await ParseStack;
+        if (!System.Runtime.CompilerServices.RuntimeHelpers.TryEnsureSufficientExecutionStack())
+            return TypeCoreYieldedAsync();
+        if (TryKeywordTypeCore(out var keywordNode))
+            return ValueTask.FromResult(keywordNode);
+        return TypeCoreSlowAsync();
+    }
+
+    private bool TryKeywordTypeCore(out SyntaxNode node)
+    {
+        node = null!;
+        if (Token is not (K.AnyKeyword or K.UnknownKeyword or K.StringKeyword or K.NumberKeyword or K.BigIntKeyword
+            or K.BooleanKeyword or K.SymbolKeyword or K.UndefinedKeyword or K.NeverKeyword or K.ObjectKeyword or K.VoidKeyword))
+            return false;
+        NodeFlags saved = context;
+        context &= ~NodeFlags.TypeExcludesFlags;
+        K keywordKind = Token;
+        int keywordStart = Pos;
+        var marker = scanner.Mark();
+        int diagCount = diagnostics.Count, scannedCount = scannedDiagnostics;
+        bool savedError = hasError;
+        NodeFlags savedFlags = context, savedFileFlags = sourceFlags;
+        bool savedPossibleAwait = possibleTopLevelAwait;
+        bool consumed;
+        if (keywordKind == K.VoidKeyword)
+        {
+            Next();
+            consumed = true;
+        }
+        else
+            consumed = Peek(this, static parser => parser.Next() != K.DotToken, commitOnSuccess: true);
+        if (consumed && Token is K.SemicolonToken or K.CommaToken or K.CloseBraceToken or K.CloseParenToken
+            or K.CloseBracketToken or K.OpenBraceToken or K.EqualsToken or K.EqualsGreaterThanToken
+            or K.GreaterThanToken or K.ColonToken or K.EndOfFile)
+        {
+            context &= ~NodeFlags.DisallowConditionalTypesContext;
+            node = Finish(factory.NewKeywordTypeNode(keywordKind), keywordStart);
+            context = saved;
+            return true;
+        }
+        if (consumed)
+        {
+            scanner.Rewind(marker);
+            diagnostics.RemoveRange(diagCount, diagnostics.Count - diagCount);
+            scannedDiagnostics = scannedCount;
+            hasError = savedError;
+            context = savedFlags;
+            sourceFlags = savedFileFlags;
+            possibleTopLevelAwait = savedPossibleAwait;
+        }
+        context = saved;
+        return false;
+    }
+
+    private async ValueTask<SyntaxNode> TypeCoreYieldedAsync()
+    {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return await TypeCore().ConfigureAwait(false);
+    }
+
+    private async ValueTask<SyntaxNode> TypeCoreSlowAsync()
+    {
         NodeFlags saved = context;
         context &= ~NodeFlags.TypeExcludesFlags;
         try
         {
             if (StartsFunctionType())
                 return await PrimaryTypeCore().ConfigureAwait(false);
-            // Primitive keyword annotations followed by a clear terminator are the leaf case of
-            // every type grammar; resolve them here instead of walking the union/intersection/
-            // postfix layers, which each add an async frame and a stack guard. A continuation
-            // token rewinds the parser to the keyword and takes the generic path unchanged.
-            if (Token is K.AnyKeyword or K.UnknownKeyword or K.StringKeyword or K.NumberKeyword or K.BigIntKeyword
-                or K.BooleanKeyword or K.SymbolKeyword or K.UndefinedKeyword or K.NeverKeyword or K.ObjectKeyword or K.VoidKeyword)
-            {
-                K keywordKind = Token;
-                int keywordStart = Pos;
-                var marker = scanner.Mark();
-                int diagCount = diagnostics.Count, scannedCount = scannedDiagnostics;
-                bool savedError = hasError;
-                NodeFlags savedFlags = context, savedFileFlags = sourceFlags;
-                bool savedPossibleAwait = possibleTopLevelAwait;
-                bool consumed;
-                if (keywordKind == K.VoidKeyword)
-                {
-                    Next();
-                    consumed = true;
-                }
-                else
-                    consumed = Peek(this, static parser => parser.Next() != K.DotToken, commitOnSuccess: true);
-                if (consumed && Token is K.SemicolonToken or K.CommaToken or K.CloseBraceToken or K.CloseParenToken
-                    or K.CloseBracketToken or K.OpenBraceToken or K.EqualsToken or K.EqualsGreaterThanToken
-                    or K.GreaterThanToken or K.ColonToken or K.EndOfFile)
-                {
-                    context &= ~NodeFlags.DisallowConditionalTypesContext;
-                    return Finish(factory.NewKeywordTypeNode(keywordKind), keywordStart);
-                }
-                if (consumed)
-                {
-                    scanner.Rewind(marker);
-                    diagnostics.RemoveRange(diagCount, diagnostics.Count - diagCount);
-                    scannedDiagnostics = scannedCount;
-                    hasError = savedError;
-                    context = savedFlags;
-                    sourceFlags = savedFileFlags;
-                    possibleTopLevelAwait = savedPossibleAwait;
-                }
-            }
             int start = Pos;
             SyntaxNode left = await UnionTypeCore(false).ConfigureAwait(false);
             if (!LineBreak && (context & NodeFlags.DisallowConditionalTypesContext) == 0 && Take(K.ExtendsKeyword))
@@ -702,7 +722,12 @@ public sealed partial class Parser
         return type;
     }
 
-    private bool IsMappedType() => Peek(static parser =>
+    private bool IsMappedType()
+    {
+        int next = NextSignificantByte();
+        if (next >= 0 && next is not (byte)'[' and not (byte)'+' and not (byte)'-' and not (byte)'r')
+            return false;
+        return Peek(static parser =>
         {
             parser.Next();
             if (parser.Token is K.PlusToken or K.MinusToken)
@@ -713,6 +738,7 @@ public sealed partial class Parser
             parser.Next();
             return parser.Token == K.InKeyword;
         });
+    }
 
     private async ValueTask<SyntaxNode> MappedTypeCore()
     {

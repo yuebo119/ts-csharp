@@ -13,10 +13,16 @@ internal sealed class WideningDiagnostics(
     IVariableTypeHost host,
     Func<SyntaxNode, Symbol, Type, CancellationToken, ValueTask> error)
 {
-    internal async ValueTask ReportAsync(SyntaxNode declaration, Type type, CancellationToken cancellation = default)
+    internal ValueTask ReportAsync(SyntaxNode declaration, Type type, CancellationToken cancellation = default)
     {
-        if (host.NoImplicitAny && (type.ObjectFlags & ObjectFlags.ContainsWideningType) != 0
-            && !await InsideAsync(type, cancellation).ConfigureAwait(false))
+        if (!host.NoImplicitAny || (type.ObjectFlags & ObjectFlags.ContainsWideningType) == 0)
+            return ValueTask.CompletedTask;
+        return ReportAsyncCore(declaration, type, cancellation);
+    }
+
+    private async ValueTask ReportAsyncCore(SyntaxNode declaration, Type type, CancellationToken cancellation)
+    {
+        if (!await InsideAsync(type, cancellation).ConfigureAwait(false))
             await host.ReportImplicitAnyAsync(declaration, type, cancellation).ConfigureAwait(false);
     }
 

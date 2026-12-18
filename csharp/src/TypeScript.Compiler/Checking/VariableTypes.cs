@@ -52,13 +52,55 @@ internal interface IVariableTypeHost
 internal sealed class VariableTypes(TypeContext context, TypeAlgebra algebra, TypeWidening widening,
     CheckerSymbols symbols, Signatures signatures, IVariableTypeHost host)
 {
-    internal async ValueTask<Type> GetAsync(SyntaxNode declaration, bool reportErrors, CancellationToken cancellation = default)
-        =>
-            await WidenAsync(
-                await DeclaredOrInferredAsync(declaration, true, cancellation: cancellation).ConfigureAwait(false),
-                declaration,
-                reportErrors,
-                cancellation).ConfigureAwait(false);
+    internal ValueTask<Type> GetAsync(SyntaxNode declaration, bool reportErrors, CancellationToken cancellation = default)
+    {
+        if (declaration is VariableDeclarationNode { Type: TypeLiteralNode annotation }
+            && SemanticSyntax.IsSimpleKeywordTypeLiteral(annotation)
+            && RuntimeHelpers.TryEnsureSufficientExecutionStack())
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var pendingType = host.TypeFromNodeAsync(annotation, cancellation);
+            if (pendingType.IsCompletedSuccessfully)
+            {
+                var type = pendingType.Result;
+                if (reportErrors)
+                {
+                    var report = host.ReportWideningAsync(declaration, type, cancellation);
+                    if (!report.IsCompletedSuccessfully)
+                        return FinishDeclaredFastAsync(report, type, cancellation);
+                    report.GetAwaiter().GetResult();
+                }
+                var widened = widening.GetAsync(type, cancellation);
+                return widened.IsCompletedSuccessfully ? ValueTask.FromResult(widened.Result) : AwaitWidenedAsync(widened);
+            }
+            return AwaitDeclaredFastAsync(pendingType, declaration, reportErrors, cancellation);
+        }
+        return GetSlowAsync(declaration, reportErrors, cancellation);
+    }
+
+    private async ValueTask<Type> GetSlowAsync(SyntaxNode declaration, bool reportErrors, CancellationToken cancellation)
+    {
+        var declared = await DeclaredOrInferredAsync(declaration, true, cancellation: cancellation).ConfigureAwait(false);
+        return await WidenAsync(declared, declaration, reportErrors, cancellation).ConfigureAwait(false);
+    }
+
+    private async ValueTask<Type> FinishDeclaredFastAsync(ValueTask report, Type type, CancellationToken cancellation)
+    {
+        await report.ConfigureAwait(false);
+        return await widening.GetAsync(type, cancellation).ConfigureAwait(false);
+    }
+
+    private static async ValueTask<Type> AwaitWidenedAsync(ValueTask<Type> pending)
+        => await pending.ConfigureAwait(false);
+
+    private async ValueTask<Type> AwaitDeclaredFastAsync(ValueTask<Type> pendingType, SyntaxNode declaration,
+        bool reportErrors, CancellationToken cancellation)
+    {
+        var type = await pendingType.ConfigureAwait(false);
+        if (reportErrors)
+            await host.ReportWideningAsync(declaration, type, cancellation).ConfigureAwait(false);
+        return await widening.GetAsync(type, cancellation).ConfigureAwait(false);
+    }
 
     internal async ValueTask<Type?> DeclaredOrInferredAsync(SyntaxNode declaration, bool includeOptionality = true, CheckMode mode = 0,
         CancellationToken cancellation = default)

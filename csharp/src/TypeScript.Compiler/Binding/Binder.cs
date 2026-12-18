@@ -203,6 +203,22 @@ public sealed partial class Binder
     {
         bool savedError = seenParseError;
         seenParseError = false;
+        if (node is ObjectLiteralExpressionNode literal)
+        {
+            var savedContainer = container;
+            var savedBlock = blockContainer;
+            container = blockContainer = literal;
+            var literalPending = Children(literal);
+            if (literalPending.IsCompletedSuccessfully)
+            {
+                literalPending.GetAwaiter().GetResult();
+                container = savedContainer;
+                blockContainer = savedBlock;
+                FinishVisitChildren(node, hasError, savedError);
+                return default;
+            }
+            return FinishObjectLiteralChildrenAsync(node, literalPending, savedContainer, savedBlock, hasError, savedError);
+        }
         var pending = IsContainer(node) || BlockScope(node) || node.Kind == K.ModuleBlock
             || node is PropertyDeclarationNode { Initializer: not null }
             ? VisitContainer(node)
@@ -214,6 +230,15 @@ public sealed partial class Binder
             return default;
         }
         return FinishVisitChildrenAsync(node, hasError, savedError, pending);
+    }
+
+    private async ValueTask FinishObjectLiteralChildrenAsync(SyntaxNode node, ValueTask pending,
+        SyntaxNode savedContainer, SyntaxNode savedBlock, bool hasError, bool savedError)
+    {
+        await pending.ConfigureAwait(false);
+        container = savedContainer;
+        blockContainer = savedBlock;
+        FinishVisitChildren(node, hasError, savedError);
     }
 
     private async ValueTask FinishVisitChildrenAsync(SyntaxNode node, bool hasError, bool savedError, ValueTask pending)

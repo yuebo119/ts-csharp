@@ -49,6 +49,30 @@ internal sealed class SymbolTypes(TypeContext context, CheckerLinks links, Check
             cancellation.ThrowIfCancellationRequested();
             return ValueTask.FromResult(cached);
         }
+        // A variable typed by a simple keyword type literal cannot be recursive and resolves its
+        // annotation through the canonical literal type cache; answer the first query without
+        // the recursion-stack push and async slow path.
+        if (symbol.ValueDeclaration is VariableDeclarationNode { Type: TypeLiteralNode annotation }
+            && SemanticSyntax.IsSimpleKeywordTypeLiteral(annotation)
+            && (symbol.Flags & (S.Prototype | S.Accessor | S.Alias)) == 0 && symbol != symbols.RequireSymbol)
+        {
+            var data = links.Values.Get(symbol);
+            if (data.ResolvedType is { } resolved)
+                return ValueTask.FromResult(resolved);
+            cancellation.ThrowIfCancellationRequested();
+            bool sensitive = host.ContextSensitiveParameter(symbol);
+            var pendingVariable = host.VariableAsync(symbol, !sensitive, cancellation);
+            if (pendingVariable.IsCompletedSuccessfully)
+            {
+                var result = pendingVariable.Result;
+                cancellation.ThrowIfCancellationRequested();
+                context.RequireOwned(result);
+                if (!sensitive)
+                    data.ResolvedType = result;
+                return ValueTask.FromResult(result);
+            }
+            return AwaitVariableFastAsync(pendingVariable, data, sensitive, cancellation);
+        }
         if (Diagnostics.CompilationCapture.StackGuard() != ConfigureAwaitOptions.None)
             return GetYieldedAsync(symbol, cancellation);
         cancellation.ThrowIfCancellationRequested();
@@ -75,6 +99,17 @@ internal sealed class SymbolTypes(TypeContext context, CheckerLinks links, Check
     {
         await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
         return await GetAsync(symbol, cancellation).ConfigureAwait(false);
+    }
+
+    private async ValueTask<Type> AwaitVariableFastAsync(ValueTask<Type> pending, ValueSymbolLinks data,
+        bool sensitive, CancellationToken cancellation)
+    {
+        var result = await pending.ConfigureAwait(false);
+        cancellation.ThrowIfCancellationRequested();
+        context.RequireOwned(result);
+        if (!sensitive)
+            data.ResolvedType = result;
+        return result;
     }
 
     private static async ValueTask<Type> AwaitGetAsync(ValueTask<Type> pending, Diagnostics.CompilationCapture.ProbeMark mark)

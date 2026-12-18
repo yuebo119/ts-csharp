@@ -43,6 +43,9 @@ internal sealed partial class Checker : IBindingPatternHost, IExpressionContextH
         // the relation session avoids building the cache key, renting a session and running
         // the simple/normalization probes. Tracing stays on the full path so trace output is
         // unchanged.
+        if (context.TraceRecorder is null && ReferenceEquals(source, target)
+            && (source.ObjectFlags & ObjectFlags.FreshLiteral) == 0)
+            return ValueTask.FromResult(true);
         if (context.TraceRecorder is null
             && source is ObjectType { ObjectFlags: var sourceFlags }
             && (sourceFlags & (ObjectFlags.ObjectLiteral | ObjectFlags.FreshLiteral)) == (ObjectFlags.ObjectLiteral | ObjectFlags.FreshLiteral)

@@ -66,12 +66,44 @@ public sealed partial class Parser
 
     private HashSet<(int Position, NodeFlags Context, bool ReturnType)>? notArrows;
 
-    private async ValueTask<SyntaxNode> ExpressionCore(int minimum = 1, bool allowArrowReturnType = true)
+    private ValueTask<SyntaxNode> ExpressionCore(int minimum = 1, bool allowArrowReturnType = true)
+    {
+        if (!System.Runtime.CompilerServices.RuntimeHelpers.TryEnsureSufficientExecutionStack())
+            return ExpressionCoreYieldedAsync(minimum, allowArrowReturnType);
+        if (Token is K.StringLiteral or K.NumericLiteral or K.BigIntLiteral or K.TrueKeyword or K.FalseKeyword or K.NullKeyword)
+        {
+            var state = SaveState();
+            int start = Pos;
+            SyntaxNode literalExpression;
+            if (Token is K.StringLiteral or K.NumericLiteral or K.BigIntLiteral)
+                literalExpression = Literal();
+            else
+            {
+                var keyword = factory.NewKeywordExpression(Token);
+                Next();
+                literalExpression = Finish(keyword, start);
+            }
+            if (Token is K.SemicolonToken or K.CloseBraceToken or K.CloseParenToken or K.CloseBracketToken
+                or K.ColonToken or K.EndOfFile || minimum > 1 && Token == K.CommaToken)
+                return ValueTask.FromResult(literalExpression);
+            RestoreState(state);
+        }
+        return ExpressionCoreSlow(minimum, allowArrowReturnType);
+    }
+
+    private async ValueTask<SyntaxNode> ExpressionCoreYieldedAsync(int minimum, bool allowArrowReturnType)
+    {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return await ExpressionCore(minimum, allowArrowReturnType).ConfigureAwait(false);
+    }
+
+    private async ValueTask<SyntaxNode> ExpressionCoreSlow(int minimum = 1, bool allowArrowReturnType = true)
     {
         await ParseStack;
         int start = Pos;
         SyntaxNode left;
-        bool assignmentComplete = minimum <= 2 && await IsArrowCore(allowArrowReturnType).ConfigureAwait(false);
+        bool arrowCandidate = Token is K.EqualsGreaterThanToken or K.OpenParenToken or K.LessThanToken || IsBindingIdentifier;
+        bool assignmentComplete = minimum <= 2 && arrowCandidate && await IsArrowCore(allowArrowReturnType).ConfigureAwait(false);
         if (assignmentComplete)
             left = (await ArrowCore(allowArrowReturnType).ConfigureAwait(false));
         else
@@ -710,7 +742,53 @@ public sealed partial class Parser
         return await ExpressionCore(2).ConfigureAwait(false);
     }
 
-    private async ValueTask<SyntaxNode> ObjectPropertyCore()
+    private ValueTask<SyntaxNode> ObjectPropertyCore()
+    {
+        if (!System.Runtime.CompilerServices.RuntimeHelpers.TryEnsureSufficientExecutionStack())
+            return ObjectPropertyCoreYieldedAsync();
+        TokenFlags trivia = scanner.Flags;
+        if ((trivia & (TokenFlags.PrecedingJSDocComment | TokenFlags.PrecedingJSDocWithDeprecated)) == 0
+            && Token == K.Identifier && NextSignificantByte() == (byte)':')
+        {
+            var state = SaveState();
+            int start = Pos;
+            SyntaxNode name = Identifier();
+            if (Token == K.ColonToken)
+            {
+                Next();
+                if (Token is K.StringLiteral or K.NumericLiteral or K.BigIntLiteral
+                    or K.TrueKeyword or K.FalseKeyword or K.NullKeyword)
+                {
+                    int expressionStart = Pos;
+                    SyntaxNode initializer;
+                    if (Token is K.StringLiteral or K.NumericLiteral or K.BigIntLiteral)
+                        initializer = Literal();
+                    else
+                    {
+                        var keyword = factory.NewKeywordExpression(Token);
+                        Next();
+                        initializer = Finish(keyword, expressionStart);
+                    }
+                    if (Token is K.CommaToken or K.CloseBraceToken or K.SemicolonToken or K.EndOfFile)
+                    {
+                        var property = Finish(
+                            factory.NewPropertyAssignment(null, name, null, null, initializer), start);
+                        return new ValueTask<SyntaxNode>(property);
+                    }
+                }
+            }
+            RestoreState(state);
+        }
+        return ObjectPropertyCoreSlow();
+    }
+
+    private async ValueTask<SyntaxNode> ObjectPropertyCoreYieldedAsync()
+    {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return await ObjectPropertyCore().ConfigureAwait(false);
+    }
+
+    private async ValueTask<SyntaxNode> ObjectPropertyCoreSlow()
     {
         await ParseStack;
         TokenFlags trivia = scanner.Flags;

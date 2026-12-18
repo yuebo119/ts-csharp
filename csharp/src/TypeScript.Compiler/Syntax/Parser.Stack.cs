@@ -201,7 +201,8 @@ public sealed partial class Parser
         {
             while (Token != end && Token != K.EndOfFile && stop?.Invoke() != true)
             {
-                if (typeMembers && !Peek(static parser => parser.ScanTypeMemberStart()))
+                if (typeMembers && !(Token == K.Identifier && NextSignificantByte() == (byte)':')
+                    && !Peek(static parser => parser.ScanTypeMemberStart()))
                 {
                     Error(Messages.Property_or_signature_expected);
                     if ((context & NodeFlags.JSDoc) != 0

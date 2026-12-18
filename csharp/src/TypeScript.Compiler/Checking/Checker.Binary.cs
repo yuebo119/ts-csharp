@@ -20,6 +20,9 @@ internal sealed partial class Checker : IBinaryExpressionHost, IAwaitedTypeHost
     public ValueTask<Type> CheckExpressionRegularLiteralAsync(SyntaxNode node, CheckMode mode, CancellationToken cancellation)
             => Expressions.CheckAsync(node, mode, cancellation, regularLiteral: true);
 
+    public ValueTask<Type> ObjectLiteralAsync(ObjectLiteralExpressionNode node, CheckMode mode, CancellationToken cancellation) =>
+        ObjectLiterals.CheckAsync(node, mode, cancellation);
+
     public ValueTask<Type> PromiseTypeAsync(CancellationToken cancellation) => program.Globals.GetAsync(Utf8Literals.Promise, 1, false, cancellation);
 
     public async ValueTask<Symbol?> AwaitedSymbolAsync(bool reportErrors, CancellationToken cancellation)

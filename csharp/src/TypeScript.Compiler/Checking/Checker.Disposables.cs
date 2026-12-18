@@ -40,7 +40,7 @@ internal sealed partial class Checker
             cancellation);
     }
 
-    private async ValueTask CheckVariableListAsync(VariableDeclarationListNode node, CancellationToken cancellation)
+    private ValueTask CheckVariableListAsync(VariableDeclarationListNode node, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
         var kind = node.Flags & NodeFlags.BlockScoped;
@@ -95,8 +95,9 @@ internal sealed partial class Checker
                         : kind == NodeFlags.Using ? Utf8Literals.Using : Utf8Literals.AwaitUsing);
             }
         }
-        if (usingDeclaration && TargetYear < int.MaxValue)
-            await ExternalHelpersAsync(node, [Utf8Literals.AddDisposableResource, Utf8Literals.DisposeResources], cancellation);
+        return usingDeclaration && TargetYear < int.MaxValue
+            ? ExternalHelpersAsync(node, [Utf8Literals.AddDisposableResource, Utf8Literals.DisposeResources], cancellation)
+            : default;
     }
 
     private static bool AllowsBlockScopedDeclaration(SyntaxNode? parent)

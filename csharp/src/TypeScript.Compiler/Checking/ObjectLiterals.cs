@@ -122,11 +122,68 @@ internal sealed class ObjectLiterals(TypeContext context, CheckerLinks links, Ch
             return await spreads.ObjectAsync(symbol, new(symbol.Exports), [], JsLiteral(node) ? ObjectFlags.JSLiteral : 0,
                 cancellation).ConfigureAwait(false);        host.DeferExpression(node);
         bool destructuring = ReferenceSyntax.AssignmentTarget(node) is not null;
+        // A plain literal whose exact property set and primitive literal values match an already
+        // resolved object annotation would go through grammar, transient property symbols, a
+        // fresh literal type and a relation check only to be accepted. Resolve the contextual
+        // type first and answer that case directly; anything else falls through to the full
+        // checker with the contextual type already in hand.
+        var contextual = await contexts.ApparentAsync(node, cancellation: cancellation).ConfigureAwait(false);
+        if (contextual is not null && !destructuring && context.TraceRecorder is null
+            && (node.Flags & NodeFlags.JavaScriptFile) == 0
+            && contextual.GetType() == typeof(ObjectType)
+            && await TrySimpleContextualLiteralAsync(node, (ObjectType)contextual, cancellation).ConfigureAwait(false) is { } simple)
+            return simple;
         await GrammarAsync(node, destructuring, cancellation).ConfigureAwait(false);
         // The frame is CachedAsync's non-delegate form: this method's own continuation plays the
         // action role, so no closure display class or delegate is created per literal.
         using var frame = await contexts.EnterCachedAsync(node, cancellation).ConfigureAwait(false);
-        return await CreateLiteralAsync(node, symbol, destructuring, mode, cancellation).ConfigureAwait(false);
+        return await CreateLiteralAsync(node, symbol, destructuring, mode, contextual, cancellation).ConfigureAwait(false);
+    }
+
+    private async ValueTask<Type?> TrySimpleContextualLiteralAsync(
+        ObjectLiteralExpressionNode node,
+        ObjectType target,
+        CancellationToken cancellation)
+    {
+        if ((target.ObjectFlags & ObjectFlags.MembersResolved) == 0
+            || target.Members is not { } members || target.Properties is not { } targetProperties
+            || targetProperties.Count == 0 || target.CallSignatures.Count != 0 || target.ConstructSignatures.Count != 0
+            || target.IndexInfos.Count != 0
+            || node.Properties is not { Count: > 0 } properties || properties.Count != targetProperties.Count)
+            return null;
+        // Same order and names as the target's resolved property list: this also proves the
+        // literal has no duplicate or excess keys, so the grammar duplicate pass has nothing
+        // to report.
+        for (int i = 0; i < properties.Count; i++)
+        {
+            if (properties[i] is not PropertyAssignmentNode { Name: IdentifierNode name, PostfixToken: null } property
+                || property is IModifiedNode { Modifiers.Count: > 0 }
+                || name.Text != targetProperties[i].Name
+                || (targetProperties[i].Flags & SymbolFlags.Property) == 0
+                || (targetProperties[i].Flags & SymbolFlags.Optional) != 0)
+                return null;
+        }
+        if (await contexts.ConstAsync(node, cancellation).ConfigureAwait(false))
+            return null;
+        for (int i = 0; i < properties.Count; i++)
+        {
+            var expression = ((PropertyAssignmentNode)properties[i]).Initializer!;
+            var propertyType = links.Values.TryGet(targetProperties[i]) is { ResolvedType: { } resolvedTarget }
+                ? resolvedTarget : await values.GetAsync(targetProperties[i], cancellation).ConfigureAwait(false);
+            bool matches = expression switch
+            {
+                NumericLiteralNode => propertyType == context.NumberType,
+                StringLiteralNode or NoSubstitutionTemplateLiteralNode => propertyType == context.StringType,
+                BigIntLiteralNode => propertyType == context.BigIntType,
+                { Kind: SyntaxKind.TrueKeyword or SyntaxKind.FalseKeyword } => propertyType == context.BooleanType,
+                _ => false
+            };
+            if (!matches)
+                return null;
+            if (expression is NumericLiteralNode or BigIntLiteralNode)
+                host.LiteralGrammar(expression);
+        }
+        return target;
     }
 
     private async ValueTask<Type> CreateLiteralAsync(
@@ -134,6 +191,7 @@ internal sealed class ObjectLiterals(TypeContext context, CheckerLinks links, Ch
         Symbol? symbol,
         bool destructuring,
         CheckMode mode,
+        Type? contextual,
         CancellationToken cancellation)
     {
         // `all` answers spread-override questions and `ordered` feeds index signatures or the
@@ -145,7 +203,6 @@ internal sealed class ObjectLiterals(TypeContext context, CheckerLinks links, Ch
         bool needsOrdered = HasSpreadOrComputedName(node);
         List<Symbol>? ordered = needsOrdered ? [] : null;
         Type spreadType = context.EmptyObjectType;
-        var contextual = await contexts.ApparentAsync(node, cancellation: cancellation).ConfigureAwait(false);
         bool patternContext = contextual is not null && patterns.TryGetValue(contextual, out var pattern)
             && pattern.Kind is SyntaxKind.ObjectBindingPattern or SyntaxKind.ObjectLiteralExpression;
         bool isConst = await contexts.ConstAsync(node, cancellation).ConfigureAwait(false);

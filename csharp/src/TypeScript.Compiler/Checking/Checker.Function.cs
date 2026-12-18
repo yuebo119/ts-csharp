@@ -47,12 +47,50 @@ internal sealed partial class Checker : IFunctionContextHost, IFunctionBodyHost,
                 DiagnosticCode.Type0DoesNotSatisfyTheConstraint1,
                 cancellation);
 
-    public async ValueTask<Type> CheckedFunctionTypeAsync(SyntaxNode node, CancellationToken cancellation)
+    public ValueTask<Type> CheckedFunctionTypeAsync(SyntaxNode node, CancellationToken cancellation)
     {
         var previous = CurrentSourceNode;
+        if (node is KeywordTypeNode or TokenNode
+            || node is TypeLiteralNode simpleLiteral && IsSimpleKeywordTypeLiteral(simpleLiteral))
+        {
+            CurrentSourceNode = node;
+            try
+            {
+                var pending = Nodes.FromNodeAsync(node, cancellation);
+                if (pending.IsCompletedSuccessfully)
+                {
+                    var result = pending.Result;
+                    CurrentSourceNode = previous;
+                    return ValueTask.FromResult(result);
+                }
+                return RestoreCheckedTypeAsync(pending, previous);
+            }
+            catch
+            {
+                CurrentSourceNode = previous;
+                throw;
+            }
+        }
+        return CheckedFunctionTypeAsync(node, previous, cancellation);
+    }
+
+    private async ValueTask<Type> CheckedFunctionTypeAsync(SyntaxNode node, SyntaxNode? previous, CancellationToken cancellation)
+    {
         try
         {
-            return await CheckedFunctionTypeWorkerAsync(node, cancellation);
+            return await CheckedFunctionTypeWorkerAsync(node, cancellation).ConfigureAwait(false);
+        }
+        finally
+        {
+            CurrentSourceNode = previous;
+        }
+    }
+
+    private async ValueTask<Type> RestoreCheckedTypeAsync(ValueTask<Type> pending, SyntaxNode? previous)
+    {
+        try
+        {
+            return await pending.ConfigureAwait(false);
         }
         finally
         {
@@ -255,19 +293,33 @@ internal sealed partial class Checker : IFunctionContextHost, IFunctionBodyHost,
     internal Action<SyntaxNode>? BeforeFunctionDeclaration { get; set; }
     public Type AnyReadonlyArray => program.Globals.AnyReadonlyArrayType!;
 
-    public async ValueTask<Type> CachedExpressionAsync(SyntaxNode node, CheckMode mode, CancellationToken cancellation)
+    public ValueTask<Type> CachedExpressionAsync(SyntaxNode node, CheckMode mode, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
         if (mode != 0)
-            return await Expressions.CheckAsync(node, mode, cancellation);
+            return Expressions.CheckAsync(node, mode, cancellation);
         var data = links.TypeNodes.Get(node);
-        if (data.ResolvedType is { } type)
-            return type;
-        type = await FlowTypes.StableAsync((Expressions, node, cancellation),
+        if (data.ResolvedType is { } cached)
+            return ValueTask.FromResult(cached);
+        var pending = FlowTypes.StableAsync((Expressions, node, cancellation),
             static state => state.Expressions.CheckAsync(state.node, cancellation: state.cancellation), cancellation);
+        if (pending.IsCompletedSuccessfully)
+        {
+            var type = pending.Result;
+            cancellation.ThrowIfCancellationRequested();
+            Functions.RecordExpressionCache(node, type);
+            data.ResolvedType = type;
+            return ValueTask.FromResult(type);
+        }
+        return FinishCachedExpressionAsync(pending, node, cancellation);
+    }
+
+    private async ValueTask<Type> FinishCachedExpressionAsync(ValueTask<Type> pending, SyntaxNode node, CancellationToken cancellation)
+    {
+        var type = await pending.ConfigureAwait(false);
         cancellation.ThrowIfCancellationRequested();
         Functions.RecordExpressionCache(node, type);
-        return data.ResolvedType = type;
+        return links.TypeNodes.Get(node).ResolvedType = type;
     }
 
     public async ValueTask<Type> PromiseResultAsync(SyntaxNode node, Type type, bool reportMissing, CancellationToken cancellation)

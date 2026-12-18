@@ -16,6 +16,8 @@ internal interface IExpressionTypeHost
 
     ValueTask<Type> OtherExpressionAsync(SyntaxNode node, CheckMode mode, CancellationToken cancellation);
 
+    ValueTask<Type> ObjectLiteralAsync(ObjectLiteralExpressionNode node, CheckMode mode, CancellationToken cancellation);
+
     ValueTask<Type> FinishExpressionAsync(SyntaxNode node, Type type, CheckMode mode, CancellationToken cancellation);
 
     ValueTask<Type> NonNullAsync(Type type, SyntaxNode node, CancellationToken cancellation);
@@ -142,6 +144,8 @@ internal sealed class ExpressionTypes(TypeContext context, TypeAlgebra algebra, 
             case VoidExpressionNode:
                 host.DeferExpression(node);
                 return ValueTask.FromResult<Type>(context.UndefinedWideningType);
+            case ObjectLiteralExpressionNode literal:
+                return host.ObjectLiteralAsync(literal, mode, cancellation);
             default:
                 return WorkerSlowAsync(node, mode, cancellation);
         }
