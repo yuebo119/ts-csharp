@@ -11,7 +11,7 @@ internal interface IYieldExpressionHost
 
     ValueTask<Type> CheckExpressionAsync(SyntaxNode node, CheckMode mode, CancellationToken cancellation);
 
-    ValueTask CheckLiteralAssignableAsync(Type source, Type target, SyntaxNode node, SyntaxNode expression, CancellationToken cancellation);
+    ValueTask<bool> CheckLiteralAssignableAsync(Type source, Type target, SyntaxNode node, SyntaxNode expression, CancellationToken cancellation);
 
     void ExpressionError(SyntaxNode node, DiagnosticCode code);
 

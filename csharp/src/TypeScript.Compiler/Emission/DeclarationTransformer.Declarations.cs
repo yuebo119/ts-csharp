@@ -294,7 +294,7 @@ internal sealed partial class DeclarationTransformer
             }
         var properties = new SyntaxNode[propertyCount];
         int propertyIndex = 0;
-        var saved = tracker.DiagnosticSelector;
+        var saved = tracker.Diagnostic;
         try
         {
             if (constructor?.Parameters is { } constructorParameters)
@@ -303,7 +303,7 @@ internal sealed partial class DeclarationTransformer
                     var parameter = constructorParameters[i];
                     if ((CombinedFlags(parameter) & ModifierFlags.ParameterPropertyModifier) == 0 || StripInternal(parameter)) continue;
                     var p = (ParameterDeclarationNode)parameter;
-                    tracker.DiagnosticSelector = result => DeclarationDiagnostics.ForNode(p, result);
+                    tracker.Diagnostic = new(p, null);
                     if (p.Name is IdentifierNode)
                         properties[propertyIndex++] = Located(F.NewPropertyDeclaration(Modifiers(p), p.Name, p.QuestionToken, await EnsureTypeAsync(p), await InitializerAsync(p)), p);
                     else if (p.Name is BindingPatternNode pattern)
@@ -312,7 +312,7 @@ internal sealed partial class DeclarationTransformer
                                 properties[propertyIndex++] = F.NewPropertyDeclaration(Modifiers(p), element.Name, p.QuestionToken, await EnsureTypeAsync(element), await InitializerAsync(element));
                 }
         }
-        finally { tracker.DiagnosticSelector = saved; }
+        finally { tracker.Diagnostic = saved; }
         bool hasPrivateName = false;
         if (members is not null)
             for (int i = 0; i < members.Count; i++)
@@ -361,7 +361,7 @@ internal sealed partial class DeclarationTransformer
             {
                 tracker.ReportInferenceFallback(expression);
                 var name = Context.NewUniqueName(Utf8String.FromString((node.Name?.Text.ToString() ?? "default") + "_base"), new(GeneratedIdentifierFlags.Optimistic));
-                tracker.DiagnosticSelector = _ => new(baseType, Messages.X_extends_clause_of_exported_class_0_has_or_is_using_private_name_1, node.Name);
+                tracker.Diagnostic = new(null, _ => new(baseType, Messages.X_extends_clause_of_exported_class_0_has_or_is_using_private_name_1, node.Name));
                 var type = await checker.CreateExpressionTypeForEmitAsync(expression, node, Context, BuilderFlags, tracker, InternalFlags, Cancellation);
                 await FlushInferenceAsync();
                 var statement = F.NewVariableStatement(needsDeclare ? new([F.NewToken(K.DeclareKeyword)]) : null,
@@ -398,9 +398,9 @@ internal sealed partial class DeclarationTransformer
         if (node.ModuleReference is ExternalModuleReferenceNode) hasModuleIndicator = true;
         else if (node.ModuleReference is { } reference)
         {
-            var saved = tracker.DiagnosticSelector;
-            try { tracker.DiagnosticSelector = result => DeclarationDiagnostics.ForNode(node, result); await CheckEntityAsync(reference); }
-            finally { tracker.DiagnosticSelector = saved; }
+            var saved = tracker.Diagnostic;
+            try { tracker.Diagnostic = new(node, null); await CheckEntityAsync(reference); }
+            finally { tracker.Diagnostic = saved; }
         }
         return node;
     }
@@ -488,7 +488,7 @@ internal sealed partial class DeclarationTransformer
         tracker.PushErrorFallbackNode(assignment);
         try
         {
-            tracker.DiagnosticSelector = _ => new(input, Messages.Default_export_of_the_module_has_or_is_using_private_name_0);
+            tracker.Diagnostic = new(null, _ => new(input, Messages.Default_export_of_the_module_has_or_is_using_private_name_0));
             var initializer = Primitive(unwrapped) ? await checker.CreateLiteralConstForEmitAsync(assignment, Context, Cancellation) : null;
             var inferredType = initializer is null ? await EnsureTypeAsync(assignment) : null;
             var statement = Located(F.NewVariableStatement(modifiers,

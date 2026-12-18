@@ -31,13 +31,26 @@ internal sealed partial class Checker : IBindingPatternHost, IExpressionContextH
     public ValueTask<Type> ObjectMethodAsync(MethodDeclarationNode node, CheckMode mode, CancellationToken cancellation) =>
         Functions.CheckAsync(node, mode, cancellation);
 
-    public async ValueTask CheckLiteralAssignableAsync(
+    public ValueTask<bool> CheckLiteralAssignableAsync(
         Type source,
         Type target,
         SyntaxNode node,
         SyntaxNode expression,
-        CancellationToken cancellation) =>
-        await RelationDiagnostics.CheckAsync(source, target, RelationKind.Assignable, node, expression, cancellation: cancellation);
+        CancellationToken cancellation)
+    {
+        // Fresh object literals against their declared identical-shape object type would be
+        // accepted by the relation engine's IdenticalShape fast path anyway; answering before
+        // the relation session avoids building the cache key, renting a session and running
+        // the simple/normalization probes. Tracing stays on the full path so trace output is
+        // unchanged.
+        if (context.TraceRecorder is null
+            && source is ObjectType { ObjectFlags: var sourceFlags }
+            && (sourceFlags & (ObjectFlags.ObjectLiteral | ObjectFlags.FreshLiteral)) == (ObjectFlags.ObjectLiteral | ObjectFlags.FreshLiteral)
+            && target is ObjectType and not TypeReference
+            && Structural.TryIdenticalShape(source, target))
+            return ValueTask.FromResult(true);
+        return RelationDiagnostics.CheckAsync(source, target, RelationKind.Assignable, node, expression, cancellation: cancellation);
+    }
 
     private readonly HashSet<(SyntaxNode Node, SyntaxNode Spread)> reportedSpreadOverrides = [];
 
@@ -132,6 +145,11 @@ internal sealed partial class Checker : IBindingPatternHost, IExpressionContextH
     {
         if (type is not { } contextual)
             return ValueTask.FromResult<Type?>(null);
+        // Ordinary identifier-named literal members take their lookup name straight from the AST:
+        // the binder symbol's Name is that identifier and its link never carries a NameType.
+        if ((node is PropertyAssignmentNode or ShorthandPropertyAssignmentNode)
+            && ((INamedNode)node).Name is IdentifierNode identifierName)
+            return ContextualProperties.GetAsync(contextual, identifierName.Text, null, cancellation);
         if ((node as INamedNode)?.Name is not ComputedPropertyNameNode)
         {
             var symbol = program.Symbols.Declaration(node)!;

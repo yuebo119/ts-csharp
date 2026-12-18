@@ -17,7 +17,7 @@ internal interface IObjectLiteralHost
 
     ValueTask<Type> ObjectMethodAsync(MethodDeclarationNode node, CheckMode mode, CancellationToken cancellation);
 
-    ValueTask CheckLiteralAssignableAsync(Type source, Type target, SyntaxNode node, SyntaxNode expression, CancellationToken cancellation);
+    ValueTask<bool> CheckLiteralAssignableAsync(Type source, Type target, SyntaxNode node, SyntaxNode expression, CancellationToken cancellation);
 
     ValueTask<IReadOnlyList<IndexInfo>> IndexesAsync(Type type, CancellationToken cancellation);
 
@@ -44,9 +44,56 @@ internal sealed class ObjectLiterals(TypeContext context, CheckerLinks links, Ch
     private readonly Dictionary<Type, Type> regular = [];
     private readonly Dictionary<SyntaxNode, Utf8String?> effectiveNames = new(IdentityKeyComparer<SyntaxNode>.Instance);
     // Scratch for GrammarAsync's duplicate detection, rented LIFO: nested literal checks (computed-name
-    // expressions re-enter the checker) each rent their own dictionary, and a throw simply skips the
-    // return, so the pool self-heals by allocating a fresh one on the next call.
-    private readonly Stack<Dictionary<Utf8String, int>> seenScratch = [];
+    // expressions re-enter the checker) each rent their own tracker, and a throw simply skips the
+    // return, so the pool self-heals by allocating a fresh one on the next call. The inline slots
+    // cover the small literals that dominate real code without hashing or dictionary traffic.
+    private readonly Stack<DuplicateSeen> seenScratch = [];
+
+    private sealed class DuplicateSeen
+    {
+        private Utf8String k0, k1, k2, k3;
+        private int v0, v1, v2, v3, count;
+        private Dictionary<Utf8String, int>? overflow;
+
+        internal void Reset()
+        {
+            k0 = k1 = k2 = k3 = default;
+            v0 = v1 = v2 = v3 = count = 0;
+            overflow?.Clear();
+        }
+
+        internal bool TryGetValue(Utf8String key, out int value)
+        {
+            if (overflow is not null)
+                return overflow.TryGetValue(key, out value);
+            if (count > 0 && k0 == key) { value = v0; return true; }
+            if (count > 1 && k1 == key) { value = v1; return true; }
+            if (count > 2 && k2 == key) { value = v2; return true; }
+            if (count > 3 && k3 == key) { value = v3; return true; }
+            value = 0;
+            return false;
+        }
+
+        internal void Set(Utf8String key, int value)
+        {
+            if (overflow is not null) { overflow[key] = value; return; }
+            if (count > 0 && k0 == key) { v0 = value; return; }
+            if (count > 1 && k1 == key) { v1 = value; return; }
+            if (count > 2 && k2 == key) { v2 = value; return; }
+            if (count > 3 && k3 == key) { v3 = value; return; }
+            switch (count)
+            {
+                case 0: k0 = key; v0 = value; count = 1; return;
+                case 1: k1 = key; v1 = value; count = 2; return;
+                case 2: k2 = key; v2 = value; count = 3; return;
+                case 3: k3 = key; v3 = value; count = 4; return;
+            }
+            var map = overflow = new Dictionary<Utf8String, int>(8, Utf8StringComparer.Ordinal);
+            map[k0] = v0; map[k1] = v1; map[k2] = v2; map[k3] = v3; map[key] = value;
+            k0 = k1 = k2 = k3 = default;
+            v0 = v1 = v2 = v3 = count = 0;
+        }
+    }
 
 
     internal async ValueTask<Type> CheckAsync(
@@ -482,19 +529,19 @@ internal sealed class ObjectLiterals(TypeContext context, CheckerLinks links, Ch
 
     private async ValueTask GrammarAsync(ObjectLiteralExpressionNode node, bool destructuring, CancellationToken cancellation)
     {
-        var seen = seenScratch.Count > 0 ? seenScratch.Pop() : new Dictionary<Utf8String, int>(Utf8StringComparer.Ordinal);
+        var seen = seenScratch.Count > 0 ? seenScratch.Pop() : new DuplicateSeen();
         try
         {
             await GrammarCoreAsync(node, destructuring, seen, cancellation).ConfigureAwait(false);
         }
         finally
         {
-            seen.Clear();
+            seen.Reset();
             seenScratch.Push(seen);
         }
     }
 
-    private async ValueTask GrammarCoreAsync(ObjectLiteralExpressionNode node, bool destructuring, Dictionary<Utf8String, int> seen, CancellationToken cancellation)
+    private async ValueTask GrammarCoreAsync(ObjectLiteralExpressionNode node, bool destructuring, DuplicateSeen seen, CancellationToken cancellation)
     {
         // Resolving the owning file is only paid when a grammar error is actually reported; clean
         // literals (the common case) used to climb the parent chain on every call.
@@ -615,7 +662,7 @@ internal sealed class ObjectLiterals(TypeContext context, CheckerLinks links, Ch
             if (text is null)
                 continue;
             if (!seen.TryGetValue(text.Value, out int old))
-                seen[text.Value] = kind;
+                seen.Set(text.Value, kind);
             else if ((kind & old & 2) != 0)
                 Error(name, DiagnosticCode.DuplicateIdentifier0);
             else if ((kind & old & 1) != 0)
@@ -626,7 +673,7 @@ internal sealed class ObjectLiterals(TypeContext context, CheckerLinks links, Ch
             else if ((kind & 12) != 0 && (old & 12) != 0)
             {
                 if (old != 12 && kind != old)
-                    seen[text.Value] = kind | old;
+                    seen.Set(text.Value, kind | old);
                 else
                 {
                     Error(name, DiagnosticCode.AnObjectLiteralCannotHaveMultipleGetSlashsetAccessorsWithTheSameName);

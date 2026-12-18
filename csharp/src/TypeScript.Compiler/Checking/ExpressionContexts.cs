@@ -630,7 +630,8 @@ internal sealed class ExpressionContexts(TypeContext context, TypeAlgebra algebr
         {
             cancellation.ThrowIfCancellationRequested();
             var parent = node.Parent;
-            if (parent is not null && SemanticSyntax.ConstAssertion(parent) || host.InlineImportAttributes(node))
+            if (parent is not null && SemanticSyntax.ConstAssertion(parent)
+                || node is ObjectLiteralExpressionNode && host.InlineImportAttributes(node))
                 return true;
             if (typeParameterPossible
                 && await host.ConstArgumentAsync(node, cancellation).ConfigureAwait(false)
@@ -749,6 +750,28 @@ internal sealed class ExpressionContexts(TypeContext context, TypeAlgebra algebr
 
     internal async ValueTask<Type> WidenLiteralAsync(Type type, Type? contextual, CancellationToken cancellation = default, bool regularLiteral = false)
     {
+        // The common primitive-context case (an object-literal property typed `number`/`string`
+        // whose initializer is a literal) widens straight to the primitive: LiteralAsync fails
+        // whenever the contextual type is not itself literal-shaped, and the widening + regular
+        // type steps then collapse to one of the primitive singletons.
+        if (type is LiteralType literal && contextual is not null
+            && (literal.IsFreshLiteral || regularLiteral)
+            && (type.Flags & TypeFlags.EnumLike) == 0
+            && contextual is not UnionOrIntersectionType
+            && (contextual.Flags & (TypeFlags.InstantiableNonPrimitive | TypeFlags.EnumLike
+                | TypeFlags.StringLiteral | TypeFlags.NumberLiteral | TypeFlags.BigIntLiteral
+                | TypeFlags.BooleanLiteral | TypeFlags.UniqueESSymbol | TypeFlags.Index
+                | TypeFlags.TemplateLiteral | TypeFlags.StringMapping)) == 0)
+        {
+            if ((type.Flags & (TypeFlags.StringLiteral | TypeFlags.TemplateLiteral | TypeFlags.StringMapping)) != 0)
+                return context.StringType;
+            if ((type.Flags & TypeFlags.NumberLiteral) != 0)
+                return context.NumberType;
+            if ((type.Flags & TypeFlags.BigIntLiteral) != 0)
+                return context.BigIntType;
+            if ((type.Flags & TypeFlags.BooleanLiteral) != 0)
+                return context.BooleanType;
+        }
         if (!await LiteralAsync(type, contextual, cancellation).ConfigureAwait(false))
         {
             type = await widening.LiteralAsync(type, cancellation, regularLiteral).ConfigureAwait(false);

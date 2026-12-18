@@ -343,7 +343,7 @@ internal sealed partial class Checker : IExpressionTypeHost, IExpressionCheckHos
                 ? source[number.Pos..number.End].Contains((byte)'.')
                 : false;
             if (!hasDot && (number.TokenFlags & TokenFlags.Scientific) == 0
-                && JsNumber.FromString(number.Text) > JsNumber.MaxSafeInteger)
+                && ExceedsMaxSafeInteger(number.Text))
                 ExpressionSuggestion(node,
                     DiagnosticCode.NumericLiteralsWithAbsoluteValuesEqualTo253OrGreaterAreTooLargeToBeRepresentedAccuratelyAsIntegers);
         }
@@ -351,5 +351,25 @@ internal sealed partial class Checker : IExpressionTypeHost, IExpressionCheckHos
             && !(node.Parent is PrefixUnaryExpressionNode { Parent: LiteralTypeNode }) && (node.Flags & NodeFlags.Ambient) == 0
             && program.Symbols.Program.Configuration.Options.EmitTargetYear < 2020 && file.ParseDiagnostics.Count == 0)
             Error(node, DiagnosticCode.BigIntLiteralsAreNotAvailableWhenTargetingLowerThanES2020);
+    }
+
+    private static bool ExceedsMaxSafeInteger(Utf8String text)
+    {
+        // Canonical decimal integers below 2^53 have at most 15 digits; checking the digit-only
+        // span avoids the full JS number parse for the overwhelmingly common small literal.
+        var span = text.Span;
+        if (span.Length is > 0 and <= 15)
+        {
+            bool digits = true;
+            for (int i = 0; i < span.Length; i++)
+                if ((uint)(span[i] - (byte)'0') > 9)
+                {
+                    digits = false;
+                    break;
+                }
+            if (digits)
+                return false;
+        }
+        return JsNumber.FromString(text) > JsNumber.MaxSafeInteger;
     }
 }

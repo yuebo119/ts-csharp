@@ -10,9 +10,26 @@ public abstract partial class SyntaxRewriter(EmitContext context, CancellationTo
     protected EmitContext Context { get; } = context;
     protected CancellationToken Cancellation { get; } = cancellation;
 
-    public async ValueTask<SyntaxNode?> VisitAsync(SyntaxNode? node)
+    public ValueTask<SyntaxNode?> VisitAsync(SyntaxNode? node)
     {
-        var result = await VisitRawAsync(node).ConfigureAwait(false);
+        var pending = VisitRawAsync(node);
+        if (pending.IsCompletedSuccessfully)
+        {
+            var result = pending.Result;
+            if (result is SyntaxListNode list)
+            {
+                if (list.Children.Length != 1 || list.Children[0] is SyntaxListNode)
+                    return new(Task.FromException<SyntaxNode?>(new InvalidOperationException("A single-node replacement must contain exactly one node")));
+                return ValueTask.FromResult<SyntaxNode?>(list.Children[0]);
+            }
+            return ValueTask.FromResult(result);
+        }
+        return AwaitVisitAsync(pending);
+    }
+
+    private async ValueTask<SyntaxNode?> AwaitVisitAsync(ValueTask<SyntaxNode?> pending)
+    {
+        var result = await pending.ConfigureAwait(false);
         if (result is SyntaxListNode list)
         {
             if (list.Children.Length != 1 || list.Children[0] is SyntaxListNode)
@@ -22,13 +39,13 @@ public abstract partial class SyntaxRewriter(EmitContext context, CancellationTo
         return result;
     }
 
-    private async ValueTask<SyntaxNode?> VisitRawAsync(SyntaxNode? node)
+    private ValueTask<SyntaxNode?> VisitRawAsync(SyntaxNode? node)
     {
         Cancellation.ThrowIfCancellationRequested();
         if (node is null)
-            return null;
+            return ValueTask.FromResult<SyntaxNode?>(null);
         if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
-            await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+            return VisitRawYieldedAsync(node);
         var depth = Context.EnvironmentDepth;
         // Allocation attribution for the transform phase (diagnostics only): each visited node
         // reports its own share, i.e. the subtree total minus what its children already claimed.
@@ -40,7 +57,35 @@ public abstract partial class SyntaxRewriter(EmitContext context, CancellationTo
         long allocationMark = capture is not null ? GC.GetTotalAllocatedBytes() : 0;
         if (capture is not null)
             Context.PushTransformAllocationFrame();
-        try { return await VisitNodeAsync(node).ConfigureAwait(false); }
+        ValueTask<SyntaxNode?> pending;
+        try { pending = VisitNodeAsync(node); }
+        catch
+        {
+            Context.RestoreEnvironmentDepth(depth);
+            if (capture is not null)
+                capture.NoteTransformKind((int)node.Kind, Context.PopTransformAllocationFrame(allocationMark));
+            throw;
+        }
+        if (pending.IsCompletedSuccessfully)
+        {
+            var result = pending.Result;
+            if (capture is not null)
+                capture.NoteTransformKind((int)node.Kind, Context.PopTransformAllocationFrame(allocationMark));
+            return ValueTask.FromResult(result);
+        }
+        return AwaitVisitNodeAsync(node, pending, depth, capture, allocationMark);
+    }
+
+    private async ValueTask<SyntaxNode?> VisitRawYieldedAsync(SyntaxNode node)
+    {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return await VisitRawAsync(node).ConfigureAwait(false);
+    }
+
+    private async ValueTask<SyntaxNode?> AwaitVisitNodeAsync(SyntaxNode node, ValueTask<SyntaxNode?> pending, (int Variables, int Lexical) depth,
+        CompilationCapture? capture, long allocationMark)
+    {
+        try { return await pending.ConfigureAwait(false); }
         catch { Context.RestoreEnvironmentDepth(depth); throw; }
         finally
         {

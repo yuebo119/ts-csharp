@@ -41,6 +41,10 @@ public static partial class TokenFacts
 
     public static SyntaxKind IdentifierKind(ReadOnlySpan<byte> text)
     {
+        // Every keyword is lowercase ASCII; uppercase/underscore/dollar/non-ASCII identifiers
+        // skip the length/first-byte dispatch entirely.
+        if (text.IsEmpty || (uint)(text[0] - (byte)'a') > 25)
+            return SyntaxKind.Identifier;
         SyntaxKind kind = text.Length is >= 2 and <= 12 ? FromText(text) : SyntaxKind.Unknown;
         return kind >= SyntaxKind.BreakKeyword ? kind : SyntaxKind.Identifier;
     }

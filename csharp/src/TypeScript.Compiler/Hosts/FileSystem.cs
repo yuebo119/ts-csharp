@@ -62,12 +62,30 @@ public sealed class PhysicalFileSystem : IFileSystem
         }
     }
 
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> createdDirectories =
+        new(OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+
     public void WriteFile(Utf8String path, ReadOnlySpan<byte> contents)
     {
+        string target = path.ToString();
         Utf8String directory = CompilerPath.DirectoryName(path);
-        if (!directory.IsEmpty)
-            Directory.CreateDirectory(directory.ToString());
-        File.WriteAllBytes(path.ToString(), contents);
+        string? parent = directory.IsEmpty ? null : directory.ToString();
+        if (parent is not null && !createdDirectories.ContainsKey(parent))
+        {
+            Directory.CreateDirectory(parent);
+            createdDirectories[parent] = 0;
+        }
+        try
+        {
+            File.WriteAllBytes(target, contents);
+        }
+        catch (DirectoryNotFoundException) when (parent is not null)
+        {
+            // The directory disappeared after being recorded; recreate and retry once.
+            Directory.CreateDirectory(parent);
+            createdDirectories[parent] = 0;
+            File.WriteAllBytes(target, contents);
+        }
     }
 
     public void AppendFile(Utf8String path, ReadOnlySpan<byte> contents)

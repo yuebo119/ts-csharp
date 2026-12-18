@@ -208,7 +208,7 @@ internal sealed partial class DeclarationTransformer
         }
         if (inline) local = (IdentifierNode)name;
         else local = Context.NewUniqueName(text == "default"u8 ? "_default"u8 : "_exported"u8, new(GeneratedIdentifierFlags.Optimistic));
-        if (!inline) tracker.DiagnosticSelector = _ => new(node, Messages.Default_export_of_the_module_has_or_is_using_private_name_0);
+        if (!inline) tracker.Diagnostic = new(null, _ => new(node, Messages.Default_export_of_the_module_has_or_is_using_private_name_0));
         tracker.PushErrorFallbackNode(node);
         SyntaxNode? inferredType;
         try { inferredType = await EnsureTypeAsync(node); }

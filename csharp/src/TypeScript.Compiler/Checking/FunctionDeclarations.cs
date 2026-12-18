@@ -22,7 +22,7 @@ internal interface IFunctionDeclarationHost : IConstraintCheckHost
 
     ValueTask<Type> LiteralNameTypeAsync(SyntaxNode node, CancellationToken cancellation);
 
-    ValueTask CheckLiteralAssignableAsync(Type source, Type target, SyntaxNode node, SyntaxNode expression, CancellationToken cancellation);
+    ValueTask<bool> CheckLiteralAssignableAsync(Type source, Type target, SyntaxNode node, SyntaxNode expression, CancellationToken cancellation);
 
     ValueTask SignatureEnvironmentAsync(SyntaxNode node, CancellationToken cancellation);
 

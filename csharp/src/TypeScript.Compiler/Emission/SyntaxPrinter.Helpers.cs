@@ -6,15 +6,8 @@ namespace TypeScript.Compiler.Emission;
 
 public sealed partial class SyntaxPrinter
 {
-    private IEnumerable<EmitHelper> HelpersFor(SyntaxNode node)
-    {
-        bool skip = options.NoEmitHelpers || sourceFile is not null && context.HasRecordedExternalHelpers(sourceFile);
-        return context.GetHelpers(node).Where(helper => helper.Scoped || !skip)
-            .OrderBy(helper => helper.Priority is null).ThenBy(helper => helper.Priority);
-    }
-
-    // Same answer as HelpersFor(node).Any(text or factory), without the ordering chain: the
-    // BlockBody single-line test only needs to know whether any emitted helper text exists.
+    // Same answer as the helper ordering chain's Any(text or factory): the BlockBody single-line
+    // test only needs to know whether any emitted helper text exists.
     private bool HasHelperText(SyntaxNode node)
     {
         bool skip = options.NoEmitHelpers || sourceFile is not null && context.HasRecordedExternalHelpers(sourceFile);
@@ -26,11 +19,54 @@ public sealed partial class SyntaxPrinter
 
     private void WriteHelpers(SyntaxNode node)
     {
-        foreach (var helper in HelpersFor(node))
+        var helpers = context.GetHelpers(node);
+        if (helpers.Count == 0)
+            return;
+        bool skip = options.NoEmitHelpers || sourceFile is not null && context.HasRecordedExternalHelpers(sourceFile);
+        if (helpers.Count == 1)
         {
+            var only = helpers[0];
+            if (only.Scoped || !skip)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                WriteLines(only.TextFactory?.Invoke(nameGenerator.MakeFileLevelOptimisticUniqueName) ?? only.Text);
+            }
+            return;
+        }
+        var ordered = new List<EmitHelper>(helpers.Count);
+        for (int i = 0; i < helpers.Count; i++)
+        {
+            var helper = helpers[i];
+            if (helper.Scoped || !skip)
+                ordered.Add(helper);
+        }
+        if (ordered.Count == 0)
+            return;
+        // Stable insertion sort on (has priority, priority): far smaller than the LINQ
+        // OrderBy/ThenBy chain for the handful of helpers a block or file emits.
+        for (int i = 1; i < ordered.Count; i++)
+        {
+            var current = ordered[i];
+            int j = i - 1;
+            while (j >= 0 && CompareHelperPriority(ordered[j], current) > 0)
+            {
+                ordered[j + 1] = ordered[j];
+                j--;
+            }
+            ordered[j + 1] = current;
+        }
+        for (int i = 0; i < ordered.Count; i++)
+        {
+            var helper = ordered[i];
             cancellation.ThrowIfCancellationRequested();
             WriteLines(helper.TextFactory?.Invoke(nameGenerator.MakeFileLevelOptimisticUniqueName) ?? helper.Text);
         }
+    }
+
+    private static int CompareHelperPriority(EmitHelper left, EmitHelper right)
+    {
+        int rank = (left.Priority is null ? 0 : 1).CompareTo(right.Priority is null ? 0 : 1);
+        return rank != 0 ? rank : Nullable.Compare(left.Priority, right.Priority);
     }
 
     private void WriteLines(Utf8String text)

@@ -485,10 +485,10 @@ internal sealed partial class Checker
         return true;
     }
 
-    private async ValueTask VariableGrammarAsync(VariableDeclarationNode node, CancellationToken cancellation)
+    private ValueTask VariableGrammarAsync(VariableDeclarationNode node, CancellationToken cancellation)
     {
         if (SemanticSyntax.Source(node)?.ParseDiagnostics.Count != 0)
-            return;
+            return default;
         var flags = node.Flags | (node.Parent is VariableDeclarationListNode list ? list.Flags : 0);
         if (EmitModuleKind(node) < 4 && node.Parent?.Parent is VariableStatementNode statement
             && (statement.Flags & NodeFlags.Ambient) == 0 && SemanticSyntax.HasModifier(statement, SyntaxKind.ExportKeyword))
@@ -532,13 +532,13 @@ internal sealed partial class Checker
                 node,
                 DiagnosticCode.X0DeclarationsMayNotHaveBindingPatterns,
                 (flags & NodeFlags.BlockScoped) == NodeFlags.AwaitUsing ? Utf8Literals.AwaitUsing : Utf8Literals.Using);
-            return;
+            return default;
         }
         if (node.Parent?.Parent is not ForInOrOfStatementNode)
         {
             if ((flags & NodeFlags.Ambient) != 0)
-                await CheckAmbientInitializerAsync(node, cancellation).ConfigureAwait(false);
-            else if (node.Initializer is null)
+                return VariableGrammarAmbientAsync(node, flags, cancellation);
+            if (node.Initializer is null)
             {
                 if (node.Name is BindingPatternNode && node.Parent is not BindingPatternNode)
                     Error(node, DiagnosticCode.ADestructuringDeclarationMustHaveAnInitializer);
@@ -551,6 +551,18 @@ internal sealed partial class Checker
                     });
             }
         }
+        VariableGrammarExclamation(node, flags);
+        return default;
+    }
+
+    private async ValueTask VariableGrammarAmbientAsync(VariableDeclarationNode node, NodeFlags flags, CancellationToken cancellation)
+    {
+        await CheckAmbientInitializerAsync(node, cancellation).ConfigureAwait(false);
+        VariableGrammarExclamation(node, flags);
+    }
+
+    private void VariableGrammarExclamation(VariableDeclarationNode node, NodeFlags flags)
+    {
         if (node.ExclamationToken is not null
             && (node.Parent?.Parent is not VariableStatementNode
                 || node.Type is null
@@ -801,10 +813,23 @@ internal sealed partial class Checker
         return true;
     }
 
+    private Type? lastDeprecatedContextual;
+    private bool lastDeprecatedContextualCannot;
+
     private async ValueTask ContextualDeprecationsAsync(SyntaxNode node, CancellationToken cancellation)
     {
         var contextual = await Contexts.ApparentAsync(node, cancellation: cancellation).ConfigureAwait(false);
-        if (contextual is null || ContextualTypeCannotHaveDeprecatedMembers(contextual))
+        if (contextual is null)
+            return;
+        // Object literals of the same contextual type share one declaration walk; caching the last
+        // answer turns repeated literals (huge-file: 16k sharing one normalized type) into a
+        // reference compare.
+        if (!ReferenceEquals(contextual, lastDeprecatedContextual))
+        {
+            lastDeprecatedContextual = contextual;
+            lastDeprecatedContextualCannot = ContextualTypeCannotHaveDeprecatedMembers(contextual);
+        }
+        if (lastDeprecatedContextualCannot)
             return;
         foreach (var member in (node is ObjectLiteralExpressionNode literal ? literal.Properties : ((JsxAttributesNode)node).Properties)!)
         {

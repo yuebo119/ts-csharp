@@ -15,6 +15,46 @@ public sealed partial class Parser
         {
             if (StartsFunctionType())
                 return await PrimaryTypeCore().ConfigureAwait(false);
+            // Primitive keyword annotations followed by a clear terminator are the leaf case of
+            // every type grammar; resolve them here instead of walking the union/intersection/
+            // postfix layers, which each add an async frame and a stack guard. A continuation
+            // token rewinds the parser to the keyword and takes the generic path unchanged.
+            if (Token is K.AnyKeyword or K.UnknownKeyword or K.StringKeyword or K.NumberKeyword or K.BigIntKeyword
+                or K.BooleanKeyword or K.SymbolKeyword or K.UndefinedKeyword or K.NeverKeyword or K.ObjectKeyword or K.VoidKeyword)
+            {
+                K keywordKind = Token;
+                int keywordStart = Pos;
+                var marker = scanner.Mark();
+                int diagCount = diagnostics.Count, scannedCount = scannedDiagnostics;
+                bool savedError = hasError;
+                NodeFlags savedFlags = context, savedFileFlags = sourceFlags;
+                bool savedPossibleAwait = possibleTopLevelAwait;
+                bool consumed;
+                if (keywordKind == K.VoidKeyword)
+                {
+                    Next();
+                    consumed = true;
+                }
+                else
+                    consumed = Peek(this, static parser => parser.Next() != K.DotToken, commitOnSuccess: true);
+                if (consumed && Token is K.SemicolonToken or K.CommaToken or K.CloseBraceToken or K.CloseParenToken
+                    or K.CloseBracketToken or K.OpenBraceToken or K.EqualsToken or K.EqualsGreaterThanToken
+                    or K.GreaterThanToken or K.ColonToken or K.EndOfFile)
+                {
+                    context &= ~NodeFlags.DisallowConditionalTypesContext;
+                    return Finish(factory.NewKeywordTypeNode(keywordKind), keywordStart);
+                }
+                if (consumed)
+                {
+                    scanner.Rewind(marker);
+                    diagnostics.RemoveRange(diagCount, diagnostics.Count - diagCount);
+                    scannedDiagnostics = scannedCount;
+                    hasError = savedError;
+                    context = savedFlags;
+                    sourceFlags = savedFileFlags;
+                    possibleTopLevelAwait = savedPossibleAwait;
+                }
+            }
             int start = Pos;
             SyntaxNode left = await UnionTypeCore(false).ConfigureAwait(false);
             if (!LineBreak && (context & NodeFlags.DisallowConditionalTypesContext) == 0 && Take(K.ExtendsKeyword))
@@ -93,7 +133,46 @@ public sealed partial class Parser
             ErrorAt(diagnostic, type.Pos, type.End - type.Pos);
             return type;
         }
-        return intersection ? await PostfixTypeCore().ConfigureAwait(false) : await UnionTypeCore(true).ConfigureAwait(false);
+        if (intersection)
+            return await PostfixTypeCore().ConfigureAwait(false);
+        // Inline the single-constituent intersection parse (previously UnionTypeCore(true) ->
+        // UnionConstituentCore(true, ...)): ordinary types skip two async frames and a stack guard.
+        int start = Pos;
+        bool leading = Take(K.AmpersandToken);
+        SyntaxNode first;
+        if (leading && StartsFunctionType())
+            first = await FunctionTypeInIntersectionAsync().ConfigureAwait(false);
+        else
+            first = await PostfixTypeCore().ConfigureAwait(false);
+        if (!leading && Token != K.AmpersandToken)
+            return first;
+        var types = RentNodeBuilder();
+        try
+        {
+            types.Add(first);
+            while (Take(K.AmpersandToken))
+                types.Add(StartsFunctionType()
+                    ? await FunctionTypeInIntersectionAsync().ConfigureAwait(false)
+                    : await PostfixTypeCore().ConfigureAwait(false));
+            NodeList list = new(types.Detach(out int count), start, Pos, count: count);
+            return Finish(factory.NewIntersectionTypeNode(list), start);
+        }
+        finally
+        {
+            ReturnNodeBuilder(types);
+        }
+    }
+
+    private async ValueTask<SyntaxNode> FunctionTypeInIntersectionAsync()
+    {
+        SyntaxNode type = await PrimaryTypeCore().ConfigureAwait(false);
+        ErrorAt(
+            type.Kind == K.FunctionType
+                ? Messages.Function_type_notation_must_be_parenthesized_when_used_in_an_intersection_type
+                : Messages.Constructor_type_notation_must_be_parenthesized_when_used_in_an_intersection_type,
+            type.Pos,
+            type.End - type.Pos);
+        return type;
     }
 
     private async ValueTask<SyntaxNode> PostfixTypeCore()

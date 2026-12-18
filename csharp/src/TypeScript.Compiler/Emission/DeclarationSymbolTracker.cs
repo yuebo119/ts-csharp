@@ -11,7 +11,25 @@ internal sealed class DeclarationSymbolTracker(Action<SyntaxNode> inferenceFallb
     private readonly Stack<SyntaxNode> fallbacks = [];
     internal List<Diagnostic> Diagnostics { get; } = [];
     internal List<SyntaxNode> LateStatements { get; } = [];
-    internal Func<SymbolAccessibilityResult, DeclarationDiagnostics.Info?>? DiagnosticSelector { get; set; }
+    /// <summary>
+    /// Diagnostic target for accessibility failures: either a declaration node resolved through
+    /// <see cref="DeclarationDiagnostics.ForNode"/> (the common case, allocation-free) or a custom
+    /// selector for the few site-specific messages.
+    /// </summary>
+    internal readonly record struct DiagnosticContext(
+        SyntaxNode? Node,
+        Func<SymbolAccessibilityResult, DeclarationDiagnostics.Info?>? Selector,
+        bool NameOnly = false)
+    {
+        internal DeclarationDiagnostics.Info? Select(SymbolAccessibilityResult result)
+        {
+            if (Node is { } node)
+                return DeclarationDiagnostics.ForNode(node, result, NameOnly);
+            return Selector is not null ? Selector(result)
+                : throw new InvalidOperationException("Declaration diagnostic has no context");
+        }
+    }
+    internal DiagnosticContext Diagnostic { get; set; }
     internal SyntaxNode? ErrorName { get; set; }
     internal Symbol? WatchedClassSymbol { get; set; }
     internal bool ClassSymbolTracked { get; set; }
@@ -46,7 +64,7 @@ internal sealed class DeclarationSymbolTracker(Action<SyntaxNode> inferenceFallb
         }
         if (result.Accessibility == SymbolAccessibility.NotResolved)
             return false;
-        var info = (DiagnosticSelector ?? throw new InvalidOperationException("Declaration diagnostic has no context"))(result);
+        var info = Diagnostic.Select(result);
         if (info is null)
             return false;
         Diagnostics.Add(info.Name is { } name

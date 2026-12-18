@@ -72,7 +72,7 @@ internal sealed partial class DeclarationTransformer : SyntaxRewriter
         tracker.LateStatements.Clear(); tracker.Diagnostics.Clear(); inferenceFallbacks.Clear();
         expandoHosts.Clear(); expandoMembers.Clear(); deferredExpandos.Clear(); witnessedExports.Clear(); cjsExports.Clear();
         cjsAssignment = null; cjsAssignmentName = null;
-        tracker.DiagnosticSelector = null; tracker.ErrorName = null;
+        tracker.Diagnostic = default; tracker.ErrorName = null;
         await checker.PrecalculateDeclarationEmitVisibilityAsync((SourceFileNode)Context.MostOriginal(file), Cancellation);
         try
         {
@@ -106,7 +106,7 @@ internal sealed partial class DeclarationTransformer : SyntaxRewriter
             await FlushInferenceAsync();
             return result;
         }
-        finally { source = null!; enclosing = null!; tracker.DiagnosticSelector = null; tracker.ErrorName = null; }
+        finally { source = null!; enclosing = null!; tracker.Diagnostic = default; tracker.ErrorName = null; }
     }
 
     private ValueTask<SyntaxNode?> ExportAsync(ExportDeclarationNode node)
@@ -265,20 +265,20 @@ internal sealed partial class DeclarationTransformer : SyntaxRewriter
         finally { RestoreContext(saved); }
     }
 
-    private (SyntaxNode Enclosing, Func<SymbolAccessibilityResult, DeclarationDiagnostics.Info?>? Diagnostic, SyntaxNode? Name, bool Suppress, bool Declare) SaveContext() =>
-        (enclosing, tracker.DiagnosticSelector, tracker.ErrorName, suppressDiagnostics, needsDeclare);
-    private void RestoreContext((SyntaxNode Enclosing, Func<SymbolAccessibilityResult, DeclarationDiagnostics.Info?>? Diagnostic, SyntaxNode? Name, bool Suppress, bool Declare) saved) =>
-        (enclosing, tracker.DiagnosticSelector, tracker.ErrorName, suppressDiagnostics, needsDeclare) = saved;
+    private (SyntaxNode Enclosing, DeclarationSymbolTracker.DiagnosticContext Diagnostic, SyntaxNode? Name, bool Suppress, bool Declare) SaveContext() =>
+        (enclosing, tracker.Diagnostic, tracker.ErrorName, suppressDiagnostics, needsDeclare);
+    private void RestoreContext((SyntaxNode Enclosing, DeclarationSymbolTracker.DiagnosticContext Diagnostic, SyntaxNode? Name, bool Suppress, bool Declare) saved) =>
+        (enclosing, tracker.Diagnostic, tracker.ErrorName, suppressDiagnostics, needsDeclare) = saved;
     private void SetDiagnosticContext(SyntaxNode node, bool force = false)
     {
-        if (CanDiagnose(node) && (force || !suppressDiagnostics)) tracker.DiagnosticSelector = result => DeclarationDiagnostics.ForNode(node, result);
+        if (CanDiagnose(node) && (force || !suppressDiagnostics)) tracker.Diagnostic = new(node, null);
     }
     private async ValueTask CheckNameAsync(SyntaxNode node, SyntaxNode name)
     {
         var saved = SaveContext();
         try
         {
-            if (!suppressDiagnostics) tracker.DiagnosticSelector = result => DeclarationDiagnostics.ForNode(node, result, nameOnly: true);
+            if (!suppressDiagnostics) tracker.Diagnostic = new(node, null, true);
             tracker.ErrorName = SemanticSyntax.Name(node);
             await CheckEntityAsync(name);
         }
@@ -318,14 +318,18 @@ internal sealed partial class DeclarationTransformer : SyntaxRewriter
         or PropertyAccessExpressionNode or ElementAccessExpressionNode or BinaryExpressionNode or CallExpressionNode;
     private static bool LiteralName(SyntaxNode node) => node is StringLiteralNode or NumericLiteralNode
         or PrefixUnaryExpressionNode { Operator: K.PlusToken or K.MinusToken, Operand: NumericLiteralNode } || node.Kind == K.NoSubstitutionTemplateLiteral;
-    private async ValueTask<bool> InvisibleAsync(SyntaxNode node) => node switch
+    private ValueTask<bool> InvisibleAsync(SyntaxNode node) => node switch
     {
         FunctionDeclarationNode or ModuleDeclarationNode or InterfaceDeclarationNode or ClassDeclarationNode or TypeAliasDeclarationNode or EnumDeclarationNode =>
-            !await checker.IsDeclarationVisibleAsync(Context.MostOriginal(node), Cancellation),
-        VariableDeclarationNode => !await BindingVisibleAsync(node),
-        ClassStaticBlockDeclarationNode => true,
-        _ => false
+            InvisibleDeclarationAsync(node),
+        VariableDeclarationNode => InvisibleBindingAsync(node),
+        ClassStaticBlockDeclarationNode => ValueTask.FromResult(true),
+        _ => ValueTask.FromResult(false)
     };
+    private async ValueTask<bool> InvisibleDeclarationAsync(SyntaxNode node)
+        => !await checker.IsDeclarationVisibleAsync(Context.MostOriginal(node), Cancellation).ConfigureAwait(false);
+    private async ValueTask<bool> InvisibleBindingAsync(SyntaxNode node)
+        => !await BindingVisibleAsync(node).ConfigureAwait(false);
     private async ValueTask<bool> BindingVisibleAsync(SyntaxNode node)
     {
         // The common binding is a plain identifier; the previous shape allocated a Stack for every

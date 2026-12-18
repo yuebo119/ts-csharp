@@ -10,12 +10,19 @@ internal sealed partial class Checker
     private Type? disposableType;
     private Type? asyncDisposableType;
 
-    private async ValueTask CheckDisposableInitializerAsync(VariableDeclarationNode node, CancellationToken cancellation)
+    private ValueTask CheckDisposableInitializerAsync(VariableDeclarationNode node, CancellationToken cancellation)
     {
         var kind = (node.Flags | (node.Parent?.Flags ?? 0)) & NodeFlags.BlockScoped;
         if (kind is not (NodeFlags.Using or NodeFlags.AwaitUsing) || node.Initializer is not { } initializer
-            || node.Name is BindingPatternNode || node.Parent?.Parent?.Kind == SyntaxKind.ForInStatement
-            || program.Symbols.Declaration(node)?.ValueDeclaration != node)
+            || node.Name is BindingPatternNode || node.Parent?.Parent?.Kind == SyntaxKind.ForInStatement)
+            return default;
+        return CheckDisposableInitializerSlowAsync(node, kind, initializer, cancellation);
+    }
+
+    private async ValueTask CheckDisposableInitializerSlowAsync(VariableDeclarationNode node, NodeFlags kind,
+        SyntaxNode initializer, CancellationToken cancellation)
+    {
+        if (program.Symbols.Declaration(node)?.ValueDeclaration != node)
             return;
         if (kind == NodeFlags.AwaitUsing)
             asyncDisposableType ??= await program.Globals.GetAsync(Utf8Literals.AsyncDisposable, 0, true, cancellation);

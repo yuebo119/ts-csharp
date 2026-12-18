@@ -12,16 +12,27 @@ public sealed class TypeEraser(EmitContext context, CompilerOptions options, Can
 {
     private SyntaxNode? current;
 
-    protected override async ValueTask<SyntaxNode?> VisitNodeAsync(SyntaxNode node)
+    protected override ValueTask<SyntaxNode?> VisitNodeAsync(SyntaxNode node)
     {
         if (IsStatement(node) && SemanticSyntax.HasModifier(node, K.DeclareKeyword))
-            return Elide(node);
+            return ValueTask.FromResult<SyntaxNode?>(Elide(node));
         var parent = current;
         current = node;
-        try
+        ValueTask<SyntaxNode?> pending;
+        try { pending = VisitWorkerAsync(node, parent); }
+        catch { current = parent; throw; }
+        if (pending.IsCompletedSuccessfully)
         {
-            return await VisitWorkerAsync(node, parent);
+            var result = pending.Result;
+            current = parent;
+            return ValueTask.FromResult(result);
         }
+        return AwaitWorkerAsync(pending, parent);
+    }
+
+    private async ValueTask<SyntaxNode?> AwaitWorkerAsync(ValueTask<SyntaxNode?> pending, SyntaxNode? parent)
+    {
+        try { return await pending.ConfigureAwait(false); }
         finally { current = parent; }
     }
 

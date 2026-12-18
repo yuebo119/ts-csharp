@@ -294,7 +294,7 @@ internal static class CheckerEmitSyntaxTests
         Check(!await checker.IsDeclarationVisibleAsync(name));
         var tracker = new DeclarationSymbolTracker(_ => { })
         {
-            DiagnosticSelector = result => DeclarationDiagnostics.ForNode(function, result),
+            Diagnostic = new(function, null),
             ErrorName = function.Name
         };
         const NodeBuilderFlags flags = NodeBuilderFlags.NoTruncation | NodeBuilderFlags.UseStructuralFallback

@@ -142,9 +142,43 @@ public sealed partial class Scanner(SourceText source, bool skipTrivia = true, b
         while (true)
         {
             TokenStart = pos;
-            int ch = CodePoint(out int charWidth);
-            if (ch < 0)
+            if (pos >= end)
                 return Kind = SyntaxKind.EndOfFile;
+            int b = input[pos];
+            // ASCII runs dominate real source: skip spaces/tabs and line breaks without the
+            // generic code-point decode and outer-loop round trip per character.
+            if (b is (byte)' ' or (byte)'\t')
+            {
+                pos++;
+                while (pos < end && input[pos] is (byte)' ' or (byte)'\t')
+                    pos++;
+                if (SkipTrivia)
+                    continue;
+                while (IsWhiteSpace(CodePoint(out int extraWidth)))
+                    pos += extraWidth;
+                return Kind = SyntaxKind.WhitespaceTrivia;
+            }
+            if (b is (byte)'\n' or (byte)'\r')
+            {
+                Flags |= TokenFlags.PrecedingLineBreak;
+                pos++;
+                if (b == '\r' && pos < end && input[pos] == '\n')
+                    pos++;
+                if (SkipTrivia)
+                    continue;
+                return Kind = SyntaxKind.NewLineTrivia;
+            }
+            if (b < 128 && ((uint)(b - (byte)'a') <= 25 || (uint)(b - (byte)'A') <= 25 || b is (byte)'_' or (byte)'$'))
+            {
+                ScanIdentifier(false, false, out SyntaxKind leadingKind);
+                return Kind = leadingKind;
+            }
+            int charWidth = 1;
+            int ch;
+            if (b < 128)
+                ch = b;
+            else
+                ch = CodePoint(out charWidth);
             if (IsWhiteSpace(ch))
             {
                 pos += charWidth;
@@ -275,6 +309,24 @@ public sealed partial class Scanner(SourceText source, bool skipTrivia = true, b
                 Flags |= TokenFlags.PrecedingJSDocLeadingAsterisks;
                 continue;
             }
+            // Single-byte punctuation below Punctuation()'s slice dispatch: braces, brackets,
+            // separators and the dot (when it cannot start the ... token) cover most tokens.
+            switch (ch)
+            {
+                case '{': pos++; return Kind = SyntaxKind.OpenBraceToken;
+                case '}': pos++; return Kind = SyntaxKind.CloseBraceToken;
+                case '(': pos++; return Kind = SyntaxKind.OpenParenToken;
+                case ')': pos++; return Kind = SyntaxKind.CloseParenToken;
+                case '[': pos++; return Kind = SyntaxKind.OpenBracketToken;
+                case ']': pos++; return Kind = SyntaxKind.CloseBracketToken;
+                case ';': pos++; return Kind = SyntaxKind.SemicolonToken;
+                case ',': pos++; return Kind = SyntaxKind.CommaToken;
+                case ':': pos++; return Kind = SyntaxKind.ColonToken;
+                case '~': pos++; return Kind = SyntaxKind.TildeToken;
+                case '@': pos++; return Kind = SyntaxKind.AtToken;
+                case '.' when pos + 2 >= end || input[pos + 1] != '.' || input[pos + 2] != '.':
+                    pos++; return Kind = SyntaxKind.DotToken;
+            }
             SyntaxKind punctuation = Punctuation(input.AsSpan().Slice(pos, Math.Min(3, end - pos)), out int length);
             if (punctuation == SyntaxKind.LessThanSlashToken && (!Jsx || Char(2) == '*'))
             {
@@ -370,7 +422,9 @@ public sealed partial class Scanner(SourceText source, bool skipTrivia = true, b
     {
         identifierKind = SyntaxKind.Unknown;
         int start = pos;
-        int ch = CodePoint(out int width);
+        int first = input[pos];
+        int width = 1;
+        int ch = first < 128 ? first : CodePoint(out width);
         Utf8StringBuilder? builder = null;
         if (ch == '\\')
         {
@@ -380,10 +434,48 @@ public sealed partial class Scanner(SourceText source, bool skipTrivia = true, b
             builder = new();
             AppendCodePoint(builder, escaped);
         }
+        else if (first < 128)
+        {
+            if ((uint)(first - (byte)'a') <= 25 || (uint)(first - (byte)'A') <= 25
+                || first is (byte)'_' or (byte)'$')
+                pos++;
+            else
+                return false;
+        }
         else if (IsIdentifierStart(ch))
             pos += width;
         else
             return false;
+        if (builder is null)
+        {
+            // All-ASCII identifiers are by far the common case: a tight byte scan replaces the
+            // per-character SearchValues slice, CodePoint decode and IsIdentifierPart range
+            // checks. Unicode continuation or an escape falls through to the generic loop.
+            int scan = pos;
+            while (scan < end)
+            {
+                byte c = input[scan];
+                if ((uint)(c - (byte)'a') <= 25 || (uint)(c - (byte)'A') <= 25 || (uint)(c - (byte)'0') <= 9
+                    || c is (byte)'_' or (byte)'$' || jsxName && c == (byte)'-')
+                {
+                    scan++;
+                    continue;
+                }
+                break;
+            }
+            if (scan == end || input[scan] < 128 && input[scan] != '\\')
+            {
+                pos = scan;
+                int valueStart = privateName ? start - 1 : start;
+                ReadOnlySpan<byte> valueText = input.AsSpan().Slice(valueStart, pos - valueStart);
+                identifierKind = IdentifierKind(valueText);
+                if (identifierKind != SyntaxKind.Identifier)
+                    Value = TokenFacts.Text(identifierKind);
+                else
+                    Value = text.Memory.Slice(valueStart, pos - valueStart);
+                return true;
+            }
+        }
         int part = builder is null ? start : pos;
         while (pos < end)
         {
@@ -897,6 +989,13 @@ public sealed partial class Scanner(SourceText source, bool skipTrivia = true, b
             Value = Utf8String.Concat(raw, "n"u8);
             result = SyntaxKind.BigIntLiteral;
         }
+        else if (fixedEnd == pos && (Flags & TokenFlags.ContainsSeparator) == 0 && fixedEnd > start
+            && input[start] != (byte)'0' && fixedEnd - start <= 15)
+            // Exact integers below 2^53 round-trip to the same decimal digits, so the canonical
+            // value is a slice of the source instead of a double parse + R format + copy.
+            Value = text.Memory.Slice(start, fixedEnd - start);
+        else if (fixedEnd - start == 1 && input[start] == (byte)'0' && fixedEnd == pos)
+            Value = Utf8Literals.Zero;
         else
             Value = NumberText(
                 double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out double number) ? number : double.NaN);

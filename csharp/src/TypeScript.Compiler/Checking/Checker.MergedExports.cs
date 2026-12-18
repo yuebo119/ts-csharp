@@ -7,17 +7,22 @@ namespace TypeScript.Compiler.Checking;
 
 internal sealed partial class Checker
 {
-    private async ValueTask CheckMergedExportsAsync(SyntaxNode node, CancellationToken cancellation)
+    private ValueTask CheckMergedExportsAsync(SyntaxNode node, CancellationToken cancellation)
     {
         var symbol = program.Symbols.Binding(node)?.Get(node)?.LocalSymbol;
         if (symbol is null)
         {
             symbol = program.Symbols.Declaration(node);
             if (symbol?.ExportSymbol is null)
-                return;
+                return default;
         }
         if (symbol.Declarations.Length == 1 && DirectDeclarationSpaces(node) is not null)
-            return;
+            return default;
+        return CheckMergedExportsSlowAsync(node, symbol, cancellation);
+    }
+
+    private async ValueTask CheckMergedExportsSlowAsync(SyntaxNode node, Symbol symbol, CancellationToken cancellation)
+    {
         bool firstOfKind = false;
         foreach (var declaration in symbol.Declarations)
             if (declaration.Kind == node.Kind)

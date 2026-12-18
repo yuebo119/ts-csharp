@@ -125,9 +125,9 @@ internal sealed class ExpressionTypes(TypeContext context, TypeAlgebra algebra, 
                         : context.GetFreshLiteralType(context.GetStringLiteralType(literal.Text)));
             case NumericLiteralNode numeric:
                 host.LiteralGrammar(node);
-                return ValueTask.FromResult<Type>(regularLiteral
-                    ? context.GetNumberLiteralType(JsNumber.FromString(numeric.Text))
-                    : context.GetFreshLiteralType(context.GetNumberLiteralType(JsNumber.FromString(numeric.Text))));
+                double numericValue = NumericValue(numeric.Text);
+                var numericType = context.GetNumberLiteralType(numericValue);
+                return ValueTask.FromResult<Type>(regularLiteral ? numericType : context.GetFreshLiteralType(numericType));
             case BigIntLiteralNode bigint:
                 host.LiteralGrammar(node);
                 return ValueTask.FromResult<Type>(regularLiteral
@@ -286,6 +286,26 @@ internal sealed class ExpressionTypes(TypeContext context, TypeAlgebra algebra, 
             return context.GetFreshLiteralType(context.GetStringLiteralType(value));
         return await host.TemplateContextAsync(template, cancellation).ConfigureAwait(false)
             ? await algebra.TemplateAsync(texts, types, cancellation).ConfigureAwait(false) : context.StringType;
+    }
+
+    private static double NumericValue(Utf8String text)
+    {
+        // Canonical decimal integers below 2^53 (at most 15 digits) parse with a tight digit
+        // loop; the generic JS number parser only runs for fractions, exponents, huge values.
+        var span = text.Span;
+        if (span.Length is > 0 and <= 15)
+        {
+            long value = 0;
+            for (int i = 0; i < span.Length; i++)
+            {
+                uint digit = (uint)(span[i] - (byte)'0');
+                if (digit > 9)
+                    return JsNumber.FromString(text);
+                value = value * 10 + digit;
+            }
+            return value;
+        }
+        return JsNumber.FromString(text);
     }
 
     internal static BigInteger BigInt(Utf8String text)

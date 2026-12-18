@@ -51,11 +51,27 @@ internal sealed class RelationDiagnostics(TypeContext context, TypeRelations rel
         return result;
     }
 
-    internal async ValueTask<bool> CheckAsync(Type source, Type target, RelationKind kind, SyntaxNode? errorNode,
+    internal ValueTask<bool> CheckAsync(Type source, Type target, RelationKind kind, SyntaxNode? errorNode,
         SyntaxNode? expression, DiagnosticCode? headCode = null, CancellationToken cancellation = default)
     {
-        if (await relations.RelatedAsync(source, target, kind, cancellation).ConfigureAwait(false))
+        var pending = relations.RelatedAsync(source, target, kind, cancellation);
+        if (pending.IsCompletedSuccessfully)
+            return pending.Result ? ValueTask.FromResult(true)
+                : CheckFailedAsync(source, target, kind, errorNode, expression, headCode, cancellation);
+        return AwaitCheckAsync(pending, source, target, kind, errorNode, expression, headCode, cancellation);
+    }
+
+    private async ValueTask<bool> AwaitCheckAsync(ValueTask<bool> pending, Type source, Type target, RelationKind kind,
+        SyntaxNode? errorNode, SyntaxNode? expression, DiagnosticCode? headCode, CancellationToken cancellation)
+    {
+        if (await pending.ConfigureAwait(false))
             return true;
+        return await CheckFailedAsync(source, target, kind, errorNode, expression, headCode, cancellation).ConfigureAwait(false);
+    }
+
+    private async ValueTask<bool> CheckFailedAsync(Type source, Type target, RelationKind kind, SyntaxNode? errorNode,
+        SyntaxNode? expression, DiagnosticCode? headCode, CancellationToken cancellation)
+    {
         if (errorNode is not null && !await ElaborateAsync(expression, source, target, kind, headCode, cancellation).ConfigureAwait(false))
             return await host.ReportRelationAsync(source, target, kind, errorNode, headCode, cancellation).ConfigureAwait(false);
         return false;

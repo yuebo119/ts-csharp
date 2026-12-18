@@ -35,6 +35,20 @@ internal sealed class SymbolTypes(TypeContext context, CheckerLinks links, Check
 {
     internal ValueTask<Type> GetAsync(Symbol symbol, CancellationToken cancellation = default)
     {
+        // Cached variable/property types dominate contextual lookups (every object-literal
+        // property reads its contextual property type): answer them before the stack guard,
+        // probe frame and async dispatch. Gated off while probes are active so diagnostic
+        // attribution stays identical.
+        if (!Diagnostics.CompilationCapture.ProbesEnabled
+            && (symbol.Flags & (S.Variable | S.Property)) != 0
+            && (symbol.Flags & S.Accessor) == 0
+            && (symbol.CheckFlags & (CheckFlags.DeferredType | CheckFlags.Instantiated
+                | CheckFlags.Mapped | CheckFlags.ReverseMapped)) == 0
+            && links.Values.TryGet(symbol) is { ResolvedType: { } cached })
+        {
+            cancellation.ThrowIfCancellationRequested();
+            return ValueTask.FromResult(cached);
+        }
         if (Diagnostics.CompilationCapture.StackGuard() != ConfigureAwaitOptions.None)
             return GetYieldedAsync(symbol, cancellation);
         cancellation.ThrowIfCancellationRequested();

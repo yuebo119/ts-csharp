@@ -268,6 +268,9 @@ internal sealed class StructuralRelations(TypeContext context, TypeAlgebra algeb
     /// signatures, call signatures, weak-type) succeeds, so the comparison is True.
     /// Only resolved member tables are consulted, so nothing is forced into resolution here.
     /// </summary>
+    /// <summary>Top-level assignability short cut for identical resolved shapes (see IdenticalShape).</summary>
+    internal bool TryIdenticalShape(Type source, Type target) => IdenticalShape(source, target);
+
     private bool IdenticalShape(Type source, Type target)
     {
         if (source is not ObjectType sourceObject || target is not ObjectType targetObject)
