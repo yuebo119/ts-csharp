@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 526" width="1160" height="526" font-family="'Segoe UI','Microsoft YaHei',sans-serif">
+<rect width="1160" height="526" fill="#ffffff"/>
+<text x="24" y="30" font-size="18" font-weight="700" fill="#111827">r111 优化曲线：确定性分配（CLR allocated bytes，--checkers 1）逐轮下降</text>
+
+<line x1="90" y1="401.7" x2="1050" y2="401.7" stroke="#e2e8f0"/>
+<text x="80" y="405.7" font-size="11" text-anchor="end" fill="#6b7280">90</text>
+<line x1="90" y1="266.0" x2="1050" y2="266.0" stroke="#e2e8f0"/>
+<text x="80" y="270.0" font-size="11" text-anchor="end" fill="#6b7280">95</text>
+<line x1="90" y1="130.3" x2="1050" y2="130.3" stroke="#e2e8f0"/>
+<text x="80" y="134.3" font-size="11" text-anchor="end" fill="#6b7280">100</text>
+<line x1="90" y1="130.3" x2="1050" y2="130.3" stroke="#94a3b8" stroke-dasharray="4 4"/>
+<text x="90.0" y="476" font-size="11" text-anchor="middle" fill="#374151">r110</text>
+<text x="210.0" y="476" font-size="11" text-anchor="middle" fill="#374151">A</text>
+<text x="210.0" y="492" font-size="9" text-anchor="middle" fill="#9ca3af">0.1/-0.0</text>
+<text x="330.0" y="476" font-size="11" text-anchor="middle" fill="#374151">B</text>
+<text x="330.0" y="492" font-size="9" text-anchor="middle" fill="#9ca3af">-2.0/-2.2</text>
+<text x="450.0" y="476" font-size="11" text-anchor="middle" fill="#374151">C</text>
+<text x="450.0" y="492" font-size="9" text-anchor="middle" fill="#9ca3af">0.0/-1.5</text>
+<text x="570.0" y="476" font-size="11" text-anchor="middle" fill="#374151">E</text>
+<text x="570.0" y="492" font-size="9" text-anchor="middle" fill="#9ca3af">-0.7/-0.9</text>
+<text x="690.0" y="476" font-size="11" text-anchor="middle" fill="#374151">G</text>
+<text x="690.0" y="492" font-size="9" text-anchor="middle" fill="#9ca3af">-0.7/-0.8</text>
+<text x="810.0" y="476" font-size="11" text-anchor="middle" fill="#374151">I</text>
+<text x="810.0" y="492" font-size="9" text-anchor="middle" fill="#9ca3af">0.1/-2.0</text>
+<text x="930.0" y="476" font-size="11" text-anchor="middle" fill="#374151">J</text>
+<text x="930.0" y="492" font-size="9" text-anchor="middle" fill="#9ca3af">-0.0/0.0</text>
+<text x="1050.0" y="476" font-size="11" text-anchor="middle" fill="#374151">final</text>
+<polyline points="90.0,130.3 210.0,128.4 330.0,183.4 450.0,182.4 570.0,201.2 690.0,219.9 810.0,216.5 930.0,217.5 1050.0,215.7" fill="none" stroke="#f59e0b" stroke-width="2.5"/>
+<circle cx="90.0" cy="130.3" r="3" fill="#f59e0b"/>
+<circle cx="210.0" cy="128.4" r="3" fill="#f59e0b"/>
+<circle cx="330.0" cy="183.4" r="3" fill="#f59e0b"/>
+<circle cx="450.0" cy="182.4" r="3" fill="#f59e0b"/>
+<circle cx="570.0" cy="201.2" r="3" fill="#f59e0b"/>
+<circle cx="690.0" cy="219.9" r="3" fill="#f59e0b"/>
+<circle cx="810.0" cy="216.5" r="3" fill="#f59e0b"/>
+<circle cx="930.0" cy="217.5" r="3" fill="#f59e0b"/>
+<circle cx="1050.0" cy="215.7" r="3" fill="#f59e0b"/>
+<text x="1058.0" y="219.7" font-size="11" font-weight="600" fill="#f59e0b">medium 96.9</text>
+<polyline points="90.0,130.3 210.0,130.4 330.0,189.4 450.0,229.0 570.0,253.9 690.0,276.3 810.0,331.7 930.0,330.9 1050.0,331.0" fill="none" stroke="#ef4444" stroke-width="2.5"/>
+<circle cx="90.0" cy="130.3" r="3" fill="#ef4444"/>
+<circle cx="210.0" cy="130.4" r="3" fill="#ef4444"/>
+<circle cx="330.0" cy="189.4" r="3" fill="#ef4444"/>
+<circle cx="450.0" cy="229.0" r="3" fill="#ef4444"/>
+<circle cx="570.0" cy="253.9" r="3" fill="#ef4444"/>
+<circle cx="690.0" cy="276.3" r="3" fill="#ef4444"/>
+<circle cx="810.0" cy="331.7" r="3" fill="#ef4444"/>
+<circle cx="930.0" cy="330.9" r="3" fill="#ef4444"/>
+<circle cx="1050.0" cy="331.0" r="3" fill="#ef4444"/>
+<text x="1058.0" y="335.0" font-size="11" font-weight="600" fill="#ef4444">huge-file 92.6</text>
+<polyline points="90.0,130.3 210.0,129.1 330.0,186.6 450.0,185.7 570.0,205.4 690.0,227.1 810.0,225.5 930.0,223.8 1050.0,224.0" fill="none" stroke="#8b5cf6" stroke-width="2.5"/>
+<circle cx="90.0" cy="130.3" r="3" fill="#8b5cf6"/>
+<circle cx="210.0" cy="129.1" r="3" fill="#8b5cf6"/>
+<circle cx="330.0" cy="186.6" r="3" fill="#8b5cf6"/>
+<circle cx="450.0" cy="185.7" r="3" fill="#8b5cf6"/>
+<circle cx="570.0" cy="205.4" r="3" fill="#8b5cf6"/>
+<circle cx="690.0" cy="227.1" r="3" fill="#8b5cf6"/>
+<circle cx="810.0" cy="225.5" r="3" fill="#8b5cf6"/>
+<circle cx="930.0" cy="223.8" r="3" fill="#8b5cf6"/>
+<circle cx="1050.0" cy="224.0" r="3" fill="#8b5cf6"/>
+<text x="1058.0" y="228.0" font-size="11" font-weight="600" fill="#8b5cf6">declarations 96.5</text>
+<rect x="90" y="52" width="12" height="12" fill="#f59e0b" rx="2"/><text x="107" y="63" font-size="12" fill="#374151">medium</text>
+<rect x="230" y="52" width="12" height="12" fill="#ef4444" rx="2"/><text x="247" y="63" font-size="12" fill="#374151">huge-file</text>
+<rect x="370" y="52" width="12" height="12" fill="#8b5cf6" rx="2"/><text x="387" y="63" font-size="12" fill="#374151">declarations</text>
+<text x="90" y="512" font-size="11" fill="#6b7280">纵轴 = 相对 r110-final 的分配百分比（100 = r110）；每个点下方小字为该轮相对上一轮的百分比变化（medium/huge-file/declarations）；final 与 J 同分配</text>
+</svg>

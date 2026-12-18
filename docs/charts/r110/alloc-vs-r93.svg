@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 360" width="1160" height="360" font-family="'Segoe UI','Microsoft YaHei',sans-serif">
+<rect width="1160" height="360" fill="#ffffff"/>
+<text x="24" y="30" font-size="18" font-weight="700" fill="#111827">确定性分配：CLR allocated bytes（--checkers 1，3 次交替中位）</text>
+<text x="24" y="50" font-size="12" fill="#6b7280">同一夹具、同参数、逐字节产物一致；不受机器负载影响</text>
+<text x="90" y="76" font-size="13" font-weight="600" fill="#111827">medium（r109 37.32 MB → r110 36.33 MB，-2.66%；对 r93 -48.08%）</text>
+<rect x="90" y="84" width="168.7" height="13" fill="#94a3b8" rx="2"/>
+<text x="264.7" y="94" font-size="11" fill="#374151">r93 69,965,024 B</text>
+<rect x="90" y="101" width="90.0" height="13" fill="#38bdf8" rx="2"/>
+<text x="186.0" y="111" font-size="11" fill="#374151">r109 37,322,912 B</text>
+<rect x="90" y="118" width="87.6" height="13" fill="#0ea5e9" rx="2"/>
+<text x="183.6" y="128" font-size="11" fill="#374151">r110 36,328,672 B</text>
+<text x="90" y="150" font-size="13" font-weight="600" fill="#111827">huge-file（r109 167.90 MB → r110 142.68 MB，-15.02%；对 r93 -57.96%）</text>
+<rect x="90" y="158" width="818.2" height="13" fill="#94a3b8" rx="2"/>
+<text x="914.2" y="168" font-size="11" fill="#374151">r93 339,368,128 B</text>
+<rect x="90" y="175" width="404.8" height="13" fill="#38bdf8" rx="2"/>
+<text x="500.8" y="185" font-size="11" fill="#374151">r109 167,895,664 B</text>
+<rect x="90" y="192" width="344.0" height="13" fill="#0ea5e9" rx="2"/>
+<text x="440.0" y="202" font-size="11" fill="#374151">r110 142,684,392 B</text>
+<text x="90" y="224" font-size="13" font-weight="600" fill="#111827">declarations（r109 34.60 MB → r110 33.62 MB，-2.81%；对 r93 -40.38%）</text>
+<rect x="90" y="232" width="136.0" height="13" fill="#94a3b8" rx="2"/>
+<text x="232.0" y="242" font-size="11" fill="#374151">r93 56,397,160 B</text>
+<rect x="90" y="249" width="83.4" height="13" fill="#38bdf8" rx="2"/>
+<text x="179.4" y="259" font-size="11" fill="#374151">r109 34,595,440 B</text>
+<rect x="90" y="266" width="81.1" height="13" fill="#0ea5e9" rx="2"/>
+<text x="177.1" y="276" font-size="11" fill="#374151">r110 33,624,632 B</text>
+<rect x="90" y="324" width="12" height="12" fill="#94a3b8" rx="2"/><text x="107" y="334" font-size="12" fill="#374151">r93 基线</text>
+<rect x="240" y="324" width="12" height="12" fill="#38bdf8" rx="2"/><text x="257" y="334" font-size="12" fill="#374151">r109-final</text>
+<rect x="390" y="324" width="12" height="12" fill="#0ea5e9" rx="2"/><text x="407" y="334" font-size="12" fill="#374151">r110-final</text>
+</svg>
