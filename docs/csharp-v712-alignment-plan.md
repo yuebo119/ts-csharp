@@ -1,0 +1,158 @@
+# TypeScript v7.1.2 对齐方案与任务清单
+
+> 结论先行：**当前项目没有对齐 v7.1.2**。C# 源码仍固定在 `f29aeb9`（2026-09-19，7.1.0-dev），与本地参考 `C:\dev\GitHub\TypeScript` 的 `v7.1.2`（`715a8bf8d11b6ffac48be74167ea8caefa09e7a7`，2026-12-17）相差 456 个上游提交；此后的 C# 提交只做性能优化，没有同步上游语义。
+>
+> 完整提交级账本见 [.ai/v712-alignment-ledger.md](../.ai/v712-alignment-ledger.md)。
+
+## 1. 差距量化（基线审计，2026-12-19）
+
+### 1.1 上游范围
+
+| 项目 | 当前固定点 | 目标参考 |
+| --- | --- | --- |
+| 提交 | `f29aeb9f825d96feea27841f3f7342dbf0df68a8` | `715a8bf8d11b6ffac48be74167ea8caefa09e7a7`（tag `v7.1.2`） |
+| 日期 | 2026-09-19 | 2026-12-17 |
+| 版本号 | `7.1.0-dev` | `7.1.2` |
+| 区间提交 | — | 456 个（全部），`tsc/internal` 371 个 |
+| 非测试源码提交 | — | 379 个（含 cmd / tools 生成脚本 / 客户端，`tsc/internal` 362 个） |
+| 核心 Go 源码改动 | — | 231 文件，+25,379 / −17,558（不含测试、fourlash、本地化、lib） |
+
+按子系统（`tsc/internal` 非测试，排除生成与本地面化资源）：
+
+| 子系统 | 文件 | 行变化 | 触及提交 |
+| --- | ---: | ---: | ---: |
+| 检查器 `checker` | 26 | +4,920 / −2,967 | 96（含交叉领域） |
+| 语法/绑定/AST/变换/打印/源映射 | 58 | +8,167 / −1,797 | 22（语法/AST/Binder） + 36（发射类，有交叉） |
+| 模块解析/配置/核心/输出路径 | 54 | +7,794 / −4,685 | 24 |
+| 语言服务/LSP/API/客户端 | 79 | +7,976 / −8,040 | 25 + 29（有交叉） |
+| 执行/项目/增量/宿主/content mapper | 107 | +7,810 / −3,410 | 24 |
+
+### 1.2 直接可观测的差距
+
+| 资产 | 当前 C# | v7.1.2 | 差异 |
+| --- | --- | --- | --- |
+| 版本输出 | `7.1.0-dev` | `7.1.2` | 版本常量、README 示例落后 |
+| 诊断消息目录 | 2,213 条 | 2,247 条 | 净增 34 条（上游 `diagnosticMessages.json` 2137→2247，旧 `extraDiagnosticMessages.json` 已并入） |
+| 内嵌 lib | 108 个 | 116 个 | 新增 `es2026.*` 9 个、`esnext.iterator/modulesource/promise` 3 个；删除 `esnext.array/collection/error/typedarrays` 4 个；100 个既有文件修改（DOM、decorators、iterator 等） |
+| 编译器选项 | 旧 `declscompiler.go` 驱动 | `tools/scripts/tsc/options.ts` 生成 | 新增 `disableDynamicImportExtensionRewriting`、`plugins`（类型化为 `PluginImport[]`）；选项/shcema/声明/帮助全部由新模型生成 |
+| AST schema | 192 节点 / 380 kind | 193 节点 / 380 kind | 新增 `SourceKeyword`、撤销 `ImmediateKeyword`；`CaseOrDefaultClause` 拆为 `CaseClause` / `DefaultClause`；多处字段 optionality 与基类继承修正 |
+| LSP 协议 | 旧 `lsp_generated.go` | 重新生成 | 生成协议变化 + content mapper fallback 覆盖、URI 规范化、`workspace/symbol` 崩溃修复等 |
+| API 协议 | v9 AST / 旧 dispatch | v10 协议夹具 + 新方法族 | `proto.go` 大幅改动：项目/节点 handle、checker 查询、node builder、AST/Resolution utility、build orchestrator、module resolver、WASM reactor 等 |
+| 客户端 | `packages/typescript` 旧快照 | 新版 | `enums/` 目录迁移、移除 `imports`、VSCode/WASM transport、`protocol.generated.ts`、客户端性能协议 |
+| content mapper | 旧实现 | 新子系统面 | manifest schema、`include` glob、`extension`、输出扩展名、workspace 信任边界、project/引用映射、LSP fallback、`nodeExecutablePath` |
+| 验证工具 | 绑定旧固定点与仓内 `tsc/` 路径 | 需外部参考树 | `common.mjs` 固定 `f29aeb9`；生成器/`freeze-reference` 假定上游树在仓库根内（拆分后已不存在） |
+
+### 1.3 对齐定义（完成判据）
+
+1. 参考固定点、版本号、生成资产全部指向 `715a8bf8` / `7.1.2`，且 `verify-generators` 在外部参考检出下可重复通过。
+2. `tsc/internal` / `tsc/cmd` / `packages/typescript` 在区间内所有**可观测行为变化**已移植到 C#；纯 Go 内部重构（arena、record 布局、Go 性能优化）经判定不影响 C# 行为者记入账本并说明理由。
+3. 以 v7.1.2 Go 参考二进制为 oracle 的差分套件通过：诊断/类型/符号、JS/声明/源映射发射、API 协议、LSP、build-info/增量、content mapper。
+4. 现有产品门禁通过：`dotnet build TypeScript.slnx -c Release` 0 警告 0 错误；safety 套件；逐字节产物门禁；架构边界；生成器新鲜度。
+
+## 2. 对齐方案
+
+分五个里程碑串行推进，每个里程碑有独立验收，避免在 362 个提交上一次性重写后再统一排错。
+
+### M0 基线与工具链（0.5 天）
+
+| 任务 | 内容 | 验收 |
+| --- | --- | --- |
+| M0-1 | 引入可配置外部参考根：`common.mjs` 导出 `referenceRoot`（`TS_REFERENCE_ROOT`，默认 `root`），所有 `generate-*.mjs` 读输入改走 `referenceRoot`，输出仍写 `root` | `TS_REFERENCE_ROOT=C:\dev\GitHub\TypeScript node csharp/tools/verify-generators.mjs`（生成器 `--check` 部分）可跑通 |
+| M0-2 | 固定点/版本同步：`common.mjs`、`csharp/data/manifest.json`、`version.txt`、`csproj` 默认值、README 版本说明；`contracts.generated.json` 等冻结文件在 M5 统一重录 | `--version` 输出 `Version 7.1.2` |
+| M0-3 | 构建参考 oracle：从 `C:\dev\GitHub\TypeScript\tsc` 构建 v7.1.2 Go `tsc.exe` 到 `built/v712/`，并记录 `go version`、源码 SHA | 可执行且 `--version` 为 7.1.2 |
+| M0-4 | 建立差分脚手架：对 3 个最小夹具（语法、诊断、emit）跑 C# vs Go v7.1.2，记录基线差异数 | 差异报告落盘到 `built/v712/` |
+
+### M1 数据与生成资产（2~3 天）
+
+| 任务 | 内容 | 验收 |
+| --- | --- | --- |
+| M1-1 | 同步内嵌 lib：按 v7.1.2 全量替换 116 个 `csharp/external/tsc/internal/bundled/libs/*.d.ts` | lib 列表与上游逐名一致；`embed`/非 `embed` 构建均通过 |
+| M1-2 | 重新生成诊断：`DiagnosticCode.generated.cs`、`Messages.generated.cs`（2,247 条），并同步本地化诊断资源 | 条数与上游一致；新增诊断在代码中按上游位置接入 |
+| M1-3 | 选项模型迁移：重写 `generate-options.mjs` 以 `tools/scripts/tsc/options.ts` / 新生成 Go 文件为源；输出 `Options.generated.cs`、`Options.FieldOrder.generated.cs`、`CompilerOptions.Typed.generated.cs`；接入 `disableDynamicImportExtensionRewriting`、`plugins` | `Options.generated.cs` 与上游声明逐项一致；CLI 接受新选项且行为正确 |
+| M1-4 | AST schema 同步：更新 `tools/scripts/tsc/ast.json`；重生成 `Nodes.generated.cs`、`ScalarProperties.generated.cs`、`BindingSyntax.generated.cs`、`AstWireSchema.generated.cs` 及发射生成文件；完成 `CaseClause`/`DefaultClause` 拆分、`SourceKeyword`/`DeferKeyword`、`ImmediateKeyword` 移除 | Release 0/0；AST wire schema 与 v7.1.2 encoder 对齐 |
+| M1-5 | LSP 协议重生成 `LspProtocol.generated.cs` 及 `LspProtocol.cs` 适配 | 协议编译通过；LSP 冒烟用例通过 |
+| M1-6 | API 协议 v10 与客户端生成：`Protocol/`、`Api/` 新方法清单、项目/节点 handle、`packages/typescript` 客户端快照（`generate-client.mjs` / `generate-client-enums.mjs` 路径与源更新） | 新旧客户端生成可复现；协议方法清单与 v7.1.2 一致 |
+| M1-7 | 数据快照与冻结元数据：`csharp/data/*.json` 对照 v7.1.2 源数据校验/更新，`manifest.json` 更新 referenceRevision 与快照哈希；确定 oracle 移除后的刷新方式 | `verify-generators` 快照校验通过 |
+
+### M2 核心语言语义（8~12 天）
+
+按上游提交的依赖与影响面分批，每批必须通过 `Release` 构建 + 对应差分用例。
+
+| 批次 | 范围 | 代表提交 | 验收 |
+| --- | --- | --- | --- |
+| M2-1 语法/绑定 | source phase imports；`readonly.Something`/`keyof.Other`；JSX `#`；装饰表达式恢复；JSDoc `@augments/@implements`；Unicode 转义关键字；解构/rest 转换；case 块与顶层 break | `2f9fd09a10` `23091b541b` `551bdf887d` `62b4f963d1` `0f7a537886` `aacfe85418` `e64f1d9e17` | 解析/绑定差分无回归；新语法用例通过 |
+| M2-2 类型代数与关系 | enum 运算/边界；mapped/conditional 同态与分布式参数；inference 约束与缓存；union/intersection 归约与属性查找；模板字面量规模上限；可访问性/声明可见性 | `298282deda` `cfca676d8a` `eebb8dc407` `46074db1a8` `c4d731aae1` `58fb153dbe` `f66a5066c4` `1ce7a284ac` | checker 差分用例通过；类型/符号基线不变 |
+| M2-3 流程与控制流 | `getNarrowedTypeWorker`；post-super 缓存；downlevel static block `this`；flow 引用匹配；闭包/switch 收窄 | `648048e913` `7d744e3caf` `bdc93bd987` `af1575cf2e` | 流程相关诊断与类型差分通过 |
+| M2-4 声明/JS/变换/打印 | 声明发射崩溃与 visibility/CommonJS/export assignment/import equals；synthetic comments/emit flags；装饰器元数据与私有名；object rest；source map；打印器预分配与 required children 校验 | `7355d6de17` `20448db177` `65425b7a52` `6a35a39b31` `5440a4cc39` `c3f14c2fe8` `9f6c5a2aad` `c04e140021` | 10/15 夹具逐字节一致；发射差分通过 |
+| M2-5 模块解析/选项/CLI | es2026 target/lib；`--disableDynamicImportExtensionRewriting`；plugins；`pathsBasePath`；Windows 保留路径段；配置循环消息；增量选项失效；CommonSourceDirectory 不变性 | `75e50a46dd` `b5f1effdc2` `9de8b7a3b8` `f142b34d65` `4e5836fb6c` `ba6c27b2f4` | 模块解析/CLI/config 差分通过 |
+
+### M3 语言服务 / API / LSP / 客户端（5~8 天）
+
+| 任务 | 内容 | 验收 |
+| --- | --- | --- |
+| M3-1 LS 修复 | 补全/插入转义、重命名与引用搜索、document highlights、自动导入快照、格式化、inlay hints、hover 类型语法、`getTypeAtLocation`、导入修复 | LS 回归套件与 fourslash 差分通过 |
+| M3-2 LSP | content mapper fallbacks 扩展、workspace 信任与 `nodeExecutablePath`、URI 解码规范化、`workspace/symbol` 空 program、`--showConfig` 错误退出、`DocumentIdentifier` 规范化 | LSP 协议/服务测试通过 |
+| M3-3 API | 协议版本升级与方法补齐：project/node handle 性能协议、sync 嵌套请求栈序、dispose Promise、callbackfs、module resolution overrides、checker/node builder/AST/resolution utility 方法、union origin/unique symbol、`ConditionalTypeRoot`、文本范围保持、transpile 单线程化 | API 方法清单与 v7.1.2 一致；MessagePack/JSON-RPC 测试通过 |
+| M3-4 客户端 | `packages/typescript` 同步（enums 目录、移除 imports、vscode/wasm/protocol.generated.ts、transport/reactor）；更新 `generate-client*.mjs` 与生成校验 | 客户端可独立生成且可构建；客户端测试通过 |
+
+### M4 执行 / 项目 / 增量 / 宿主 / content mapper（3~5 天）
+
+| 任务 | 内容 | 验收 |
+| --- | --- | --- |
+| M4-1 content mapper 子系统 | manifest schema 生成、`include` glob、`extension` 继承、输出扩展名、workspace 包含/realpath 校验、相对包解析、project/引用映射、`runExternalCode` 响应文件禁用、`nodeExecutablePath`、LSP 全量 fallback | content mapper 差分与四斜杠用例通过 |
+| M4-2 构建/监听/增量 | 依赖深度调度、no-op 根扫描复用、Created 事件重载、输出不触发原生 watch、信号处理、配置循环、全局删除后的增量诊断、模块解析深度重试、项目引用重建 | build/watch/incremental 差分通过 |
+| M4-3 宿主/路径/ATA | 无缓存禁用 ATA、网络路径禁用、typed path 预处理修复、Windows 保留段、URI 与大小写、kqueue/fswatch、根目录 watch | host/mapper/build-info 测试通过 |
+
+### M5 验证与收口（2~3 天）
+
+| 任务 | 内容 | 验收 |
+| --- | --- | --- |
+| M5-1 冻结元数据重录 | `contracts.generated.json`、`skips.generated.json`、四类 `*-corrections.json` 按 v7.1.2 审查并更新；`referenceRevision` 全仓统一 | 无旧固定点残留（历史文档除外） |
+| M5-2 oracle 差分套件 | 用 v7.1.2 Go 二进制跑 checker corpus、emit、binding、module、build-info、API/LSP、content mapper；移植/新增对应上游测试 | 差异清单归零或全部归入有证据的 corrections |
+| M5-3 产品门禁 | Release 0/0；safety 套件；逐字节夹具与增量门禁；架构门禁；`verify-generators`；客户端生成复现 | 全部通过，记录命令与结果 |
+| M5-4 文档与账本 | README/`csharp/README.md` 版本与边界；对齐报告；账本逐提交收口 | 账本状态无 `[ ]` 遗留（剩余项须有判定理由） |
+
+## 3. 风险与控制
+
+- **上游内部重构与 C# 性能布局冲突**：Go 侧 arena、record 紧凑化、paged link store 等不改变语义的提交不逐行照搬；判定标准是“是否改变可观测行为（诊断/类型/输出/协议/性能语义）”，并在账本逐条记录理由。
+- **生成器依赖迁移**：v7.1.2 将选项定义改为 `tools/scripts/tsc/options.ts` 单源并删除旧 `decls*.go`；若直接照搬旧生成器会静默陈旧。M1-3 必须先迁移生成器再生成。
+- **AST 拆分破坏面大**：`CaseOrDefaultClause` 拆成两个节点会影响 parser、binder、checker、发射、LS 与协议；必须一次完成并靠全量构建兜底。
+- **协议与客户端版本**：API 协议 v10 与客户端目录重排属于对外契约变化，需同步 `csharp/compatibility/contracts.md` 与客户端生成；避免只改服务端导致 SDK 不兼容。
+- **差分 oracle 依赖**：当前 `freeze-reference`/生成工具假设参考树在仓内，且 `csharp/oracle` 已移除；M0 先建立外部参考根与 v7.1.2 Go 二进制，否则 M5 无法机械验收。
+- **工作区保护**：当前工作树存在 `csharp/oracle/` 的暂存删除（96 文件），属既有决定，不在本轮恢复；所有对齐改动按逻辑批次提交，不触碰该删除。
+
+## 4. 任务清单（执行顺序，2026-12-19 进度）
+
+- [x] **M0-1** 外部参考根接入（`common.mjs` 导出 `referenceRoot`，14 个生成器读输入改走 `TS_REFERENCE_ROOT` 并全部 `--check` 通过）
+- [x] **M0-2** 固定点与版本同步到 `715a8bf8` / `7.1.2`（`common.mjs`、`manifest.json`、`version.txt`、`csproj`、README；`--version` 与 Go oracle 均输出 `Version 7.1.2`）
+- [x] **M0-3** 构建 v7.1.2 Go oracle：`built/v712/tsc-go.exe`（43,116,032 B，`--version` = 7.1.2）
+- [~] **M0-4** 最小差分冒烟已建立（`built/v712/smoke/`）：`--help` 与 Go 逐字节一致；`--version`、JSX `#` TS1003、`showConfig` 错误退出、枚举字面量交集用例与 Go 一致；自动化差分脚本待补
+- [x] **M1-1** 同步 116 个内嵌 lib（新增 `es2026.*` 9 个与 `esnext.iterator/modulesource/promise`，删除 4 个旧 `esnext.*`）
+- [x] **M1-2** 重生成 2,247 条诊断（`DiagnosticCode.generated.cs`、`Messages.generated.cs`）并同步 13 份本地化 `.json.gz`
+- [x] **M1-3** 迁移选项生成器到 `tools/scripts/tsc/options.ts` 模型；生成 167 条声明、133 个类型化字段；接入 `disableDynamicImportExtensionRewriting`、`plugins`；移除上游已删除的 watch 选项；帮助输出与 Go v7.1.2 一致
+- [x] **M1-4** 更新 AST schema 与生成节点（193 类；`CaseClause`/`DefaultClause` 拆分、`SourceKeyword`、移除 `ImmediateKeyword`）；完成 parser/binder/checker/emitter/LS 引用点迁移
+- [x] **M1-5** 重生成 LSP 协议（55 requests / 7 responses / 687 schemas）并适配新版 discriminated union 解码器
+- [ ] **M1-6** API 协议 v10、方法清单与客户端生成迁移（未开始）
+- [~] **M1-7** 数据快照与 manifest：referenceRevision 已更新、快照哈希待与 v7.1.2 源数据核对/刷新（`csharp/oracle` 删除后刷新工具待重建）
+- [x] **M2-1** 语法/绑定批次前半：已完成 AST schema 拆分、`readonly.Something`/`keyof.Other` 解析、JSX `#` TS1003、`parseDecoratedExpression` 缺失标识符、JSDoc `@augments/@implements` TypeReference 化、索引签名无类型注解改为隐式 any、source phase imports（`import source`/`import.source`，与 Go v7.1.2 基本与错误用例差分一致）
+- [~] **M2-2** 类型代数：已完成枚举字面量与普通字面量交集（`Enum.A & "a"`，上游用例通过）、幂运算 int64 边界、接口继承约束类型参数诊断（TS2884）、缺失 `Symbol` 的 ES2015 lib 建议、计算属性名使用非拓宽字面量类型、命名空间与枚举同名时枚举元素访问安全判断、泛型上下文类型实例化返回类型推断与 never 过滤、`getNarrowedTypeWorker` 缺失约束按 unknown 处理；mapped/conditional/inference 等其余 90+ 提交待办
+- [ ] **M2-3** 流程与控制流批次（待办）
+- [~] **M2-4** 发射/变换：已完成 `--disableDynamicImportExtensionRewriting` 发射条件、`NoSubstitutionTemplateLiteral` 说明符改写、嵌套 rest 绑定递归转换为赋值目标、CommonJS 嵌套 catch 绑定变量访问；声明发射/CommonJS 其余/装饰器/source map 等批次待办
+- [~] **M2-5** 选项/CLI：已完成 es2026 target/lib 接入、选项模型迁移、`--showConfig` 配置错误输出与非零退出；模块解析/配置其余修复待办
+- [~] **M3-1** 语言服务：已完成 document highlights 按规范化文件路径匹配；其余 LS 修复待办
+- [ ] **M3-2** LSP 修复与协议批次（协议表已更新，服务行为修复待办）
+- [ ] **M3-3** API 协议与方法补齐批次（待办）
+- [ ] **M3-4** JavaScript/VS Code/WASM 客户端同步（待办）
+- [ ] **M4-1** content mapper 子系统对齐（待办）
+- [ ] **M4-2** 构建/监听/增量对齐（待办）
+- [ ] **M4-3** 宿主/路径/ATA 对齐（待办）
+- [ ] **M5-1** 冻结元数据与 corrections 重录（待办；当前 compatibility 目录仍保留旧 pin）
+- [ ] **M5-2** v7.1.2 oracle 差分套件全量通过（待办）
+- [~] **M5-3** 当前已通过：`Release` 0 警告 0 错误、14 个生成器 `--check`、架构门禁 169 edges/305 types、`--parser-safety`（修复 SameEntityName 深链栈溢出后 41 cases/1,421,851 nodes）；安全套件重跑中，逐字节夹具与客户端/API 门禁待办
+- [~] **M5-4** 方案与账本已建立；报告与最终收口待完成
+
+> 提交级任务见 [.ai/v712-alignment-ledger.md](../.ai/v712-alignment-ledger.md)，执行过程中逐条更新状态。
+
+## 5. 本轮已落地提交（对应账本 `[x]`）
+
+`75e50a46dd`（es2026 target/lib）、`e3d3877568`（索引签名隐式 any）、`23091b541b`（readonly/keyof 后点号限定名）、`0f7a537886`（JSDoc `@augments/@implements` TypeReference）、`551bdf887d`（JSX `#` TS1003）、`62b4f963d1`（parseDecoratedExpression 缺失标识符）、`cfca676d8a`（幂运算 int64 边界）、`298282deda`（枚举/普通字面量交集）、`b5f1effdc2`（disableDynamicImportExtensionRewriting）、`1d7796ad18`（showConfig 错误非零退出）、`9382f4f26d`（document highlights 路径匹配）、`2f9fd09a10`（source phase imports）、`87c44d6c7d`（接口继承类型参数 TS2884）、`745e055078`（缺失 Symbol 的 ES2015 建议）、`31afaaef3f`（计算属性名非拓宽字面量类型）、`1d0c7e9702`（命名空间/枚举同名安全判断）、`11bd5190e6` + `f8ee3a2254`（嵌套 rest 绑定转换）、`b96365b4ed`（泛型上下文类型实例化联合/never）、`648048e913`（收窄缺失约束按 unknown）、`c696807428`（CommonJS 嵌套 catch 绑定访问）；以及资产/工具链类提交（`e8fd69fc1e` 选项模型等）。

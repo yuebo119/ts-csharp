@@ -63,7 +63,7 @@ tsc app.ts util.ts            # 忽略 tsconfig，按默认选项编译指定文
 tsc --noEmit --strict         # 只检查不发射
 tsc -b                         # 构建 composite 工程
 tsc --watch                    # 监听输入文件
-tsc --version                  # 打印版本（当前 7.1.0-dev）
+tsc --version                  # 打印版本（当前 7.1.2）
 tsc --lsp                      # 语言服务器（stdio）
 tsc --api                      # API 传输（MessagePack / JSON-RPC）
 tsc --project . --extendedDiagnostics --pretty false   # 分阶段时间/分配统计
