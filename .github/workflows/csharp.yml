@@ -23,6 +23,14 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Secret scan (gitleaks)
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'gitleaks.zip'
+          $dir = Join-Path $env:RUNNER_TEMP 'gitleaks'
+          Invoke-WebRequest 'https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_windows_x64.zip' -OutFile $zip
+          Expand-Archive $zip -DestinationPath $dir -Force
+          & (Join-Path $dir 'gitleaks.exe') detect --no-git --source . --redact --no-banner
+          exit $LASTEXITCODE
       - uses: actions/setup-dotnet@d4c94342e560b34958eacfc5d055d21461ed1c5d # v5.0.0
         with:
           dotnet-version: ${{ inputs.sdk-version || '11.0.100-rc.2.26504.105' }}

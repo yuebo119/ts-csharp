@@ -1,0 +1,15 @@
+# gitleaks 配置：沿用默认规则，仅放行兼容性证据哈希文件的 generic-api-key 误报。
+# 依据：csharp/compatibility/evidence/ 下的哈希清单为 SHA-256 摘要（2026-12-19 核实），
+# 曾被 generic-api-key 误报；该放行只对 generic-api-key 生效。
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "SHA-256 证据哈希触发 generic-api-key 误报"
+targetRules = ["generic-api-key"]
+paths = [
+  '''csharp/compatibility/evidence/phase7-source-hashes\.json''',
+  '''csharp/compatibility/evidence/phase7-project-services\.json''',
+  '''csharp/compatibility/evidence/phase4-tiered-validation\.json''',
+  '''csharp/compatibility/evidence/phase4-enum-modifiers-validation\.json''',
+]
