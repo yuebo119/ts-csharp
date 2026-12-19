@@ -171,7 +171,7 @@ public static partial class SyntaxLanguageService
                     await DelimitersAsync(node, array ? K.OpenBracketToken : K.OpenBraceToken, array ? K.CloseBracketToken : K.CloseBraceToken,
                         node.Parent?.Kind is not (K.ArrayLiteralExpression or K.CallExpression)).ConfigureAwait(false); break;
                 case K.CaseClause: case K.DefaultClause:
-                    if (((CaseOrDefaultClauseNode)node).Statements is { Count: > 0 } statements) Add(statements.Pos, statements.End);
+                    if ((node is CaseClauseNode caseClause ? caseClause.Statements : ((DefaultClauseNode)node).Statements) is { Count: > 0 } statements) Add(statements.Pos, statements.End);
                     break;
                 case K.JsxElement:
                     var jsx = (JsxElementNode)node;

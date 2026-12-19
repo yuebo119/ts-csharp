@@ -183,7 +183,7 @@ internal sealed partial class Checker
             if (parent is NewExpressionNode) type = await checker.Contexts.GetAsync(parent, cancellation: cancellation);
             else if (parent is BinaryExpressionNode binary && binary.OperatorToken?.Kind is K.EqualsEqualsToken or K.EqualsEqualsEqualsToken or K.ExclamationEqualsToken or K.ExclamationEqualsEqualsToken)
                 type = await TypeAsync(node == binary.Right ? binary.Left! : binary.Right!);
-            else if (parent is CaseOrDefaultClauseNode { Kind: K.CaseClause, Parent.Parent: SwitchStatementNode statement }) type = await TypeAsync(statement.Expression!);
+            else if (parent is CaseClauseNode { Parent.Parent: SwitchStatementNode statement }) type = await TypeAsync(statement.Expression!);
             else type = await checker.Contexts.GetAsync(node, cancellation: cancellation);
             if (type is not null) return type;
             SyntaxNode? last = null;

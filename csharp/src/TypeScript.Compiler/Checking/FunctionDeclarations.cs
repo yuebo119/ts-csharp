@@ -209,12 +209,15 @@ internal sealed class FunctionDeclarations(TypeContext context, CheckerSymbols s
                 annotation,
                 await host.CheckedFunctionTypeAsync(annotation, cancellation).ConfigureAwait(false),
                 cancellation).ConfigureAwait(false);
-        else if (host.NoImplicitAny && node is ConstructSignatureDeclarationNode or CallSignatureDeclarationNode)
+        else if (host.NoImplicitAny && node is ConstructSignatureDeclarationNode or CallSignatureDeclarationNode or IndexSignatureDeclarationNode)
             host.ExpressionError(
                 node,
-                node is ConstructSignatureDeclarationNode
-                    ? DiagnosticCode.ConstructSignatureWhichLacksReturnTypeAnnotationImplicitlyHasAnAnyReturnType
-                    : DiagnosticCode.CallSignatureWhichLacksReturnTypeAnnotationImplicitlyHasAnAnyReturnType);
+                node switch
+                {
+                    ConstructSignatureDeclarationNode => DiagnosticCode.ConstructSignatureWhichLacksReturnTypeAnnotationImplicitlyHasAnAnyReturnType,
+                    CallSignatureDeclarationNode => DiagnosticCode.CallSignatureWhichLacksReturnTypeAnnotationImplicitlyHasAnAnyReturnType,
+                    _ => DiagnosticCode.IndexSignatureWhichLacksTypeAnnotationImplicitlyHasAnAnyType
+                });
         else if (node is MethodSignatureDeclarationNode)
             await host.ReportImplicitAnyAsync(node, context.AnyType, cancellation).ConfigureAwait(false);
         if (node is not IndexSignatureDeclarationNode)

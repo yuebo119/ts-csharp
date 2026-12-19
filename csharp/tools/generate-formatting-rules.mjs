@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { root, sha256 } from "./common.mjs";
+import { referenceRoot, root, sha256 } from "./common.mjs";
 
 const sourcePath = "tsc/internal/format/rules.go";
-const source = await readFile(path.join(root, sourcePath), "utf8");
+const source = await readFile(path.join(referenceRoot, sourcePath), "utf8");
 // Only the declarative token-pair rules are generated. Context evaluation, scanning,
 // indentation, and edit production are implemented by the managed formatter.
 const code = source.replace(/"(?:\\.|[^"\\])*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, token => token.startsWith('"') ? token : " ");

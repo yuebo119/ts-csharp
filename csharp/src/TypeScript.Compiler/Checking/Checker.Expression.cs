@@ -23,7 +23,8 @@ internal sealed partial class Checker : IExpressionTypeHost, IExpressionCheckHos
     public void ExpressionError(SyntaxNode node, DiagnosticCode code)
     {
         if (code == DiagnosticCode.X0Expected
-            && node is IdentifierNode { Text.Span: var matchedText, Parent: MetaPropertyNode { KeywordToken: SyntaxKind.ImportKeyword } } && matchedText.SequenceEqual("defer"u8))
+            && node is IdentifierNode { Text.Span: var matchedText, Parent: MetaPropertyNode { KeywordToken: SyntaxKind.ImportKeyword } }
+            && (matchedText.SequenceEqual("defer"u8) || matchedText.SequenceEqual("source"u8)))
         {
             Error(node, CheckerDiagnostic.Create(node, Messages.X_0_expected, Utf8Literals.OpenParen) with { Start = node.End, Length = 0 });
             return;
@@ -102,7 +103,7 @@ internal sealed partial class Checker : IExpressionTypeHost, IExpressionCheckHos
             DiagnosticCode.TypeParameterNameCannotBe0 => [CheckerDiagnostic.DeclarationName(node)],
             DiagnosticCode.The0OperatorCannotBeAppliedToTypeSymbol when node.Parent is PrefixUnaryExpressionNode unary => [TokenFacts.Text(unary.Operator)!],
             DiagnosticCode.MetaProperty0IsOnlyAllowedInTheBodyOfAFunctionDeclarationFunctionExpressionOrConstructor => [Utf8Literals.NewTarget],
-            DiagnosticCode.X0IsNotAValidMetaPropertyForKeywordImportDidYouMeanMetaOrDefer => [CheckerDiagnostic.DeclarationName(
+            DiagnosticCode.X0IsNotAValidMetaPropertyForKeywordImportDidYouMeanMetaDeferOrSource => [CheckerDiagnostic.DeclarationName(
                 node is MetaPropertyNode meta
                 ? meta.Name!
                 : node)],

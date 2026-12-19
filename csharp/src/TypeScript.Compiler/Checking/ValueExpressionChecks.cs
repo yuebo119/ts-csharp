@@ -59,13 +59,18 @@ internal sealed class ValueExpressionChecks(TypeContext context, CheckerLinks li
             if (node.KeywordToken == SyntaxKind.NewKeyword && name != Utf8Literals.Target)
                 host.ExpressionError(node.Name!, DiagnosticCode.X0IsNotAValidMetaPropertyForKeyword1DidYouMean2);
             else if (node.KeywordToken == SyntaxKind.ImportKeyword && name != Utf8Literals.Meta)
-                host.ExpressionError(
-                    node.Name!,
-                    name == Utf8Literals.Defer
-                        ? DiagnosticCode.X0Expected
-                        : node.Parent is CallExpressionNode { Expression: var expression } && expression == node
-                            ? DiagnosticCode.X0IsNotAValidMetaPropertyForKeywordImportDidYouMeanMetaOrDefer
-                            : DiagnosticCode.X0IsNotAValidMetaPropertyForKeyword1DidYouMean2);
+            {
+                bool isCallee = node.Parent is CallExpressionNode { Expression: var expression } && expression == node;
+                if (SemanticSyntax.ImportPhaseMetaProperty(node))
+                {
+                    if (!isCallee)
+                        host.ExpressionError(node.Name!, DiagnosticCode.X0Expected);
+                }
+                else if (isCallee)
+                    host.ExpressionError(node.Name!, DiagnosticCode.X0IsNotAValidMetaPropertyForKeywordImportDidYouMeanMetaDeferOrSource);
+                else
+                    host.ExpressionError(node.Name!, DiagnosticCode.X0IsNotAValidMetaPropertyForKeyword1DidYouMean2);
+            }
         }
         if (node.KeywordToken == SyntaxKind.NewKeyword)
         {
@@ -83,7 +88,7 @@ internal sealed class ValueExpressionChecks(TypeContext context, CheckerLinks li
         }
         if (node.KeywordToken != SyntaxKind.ImportKeyword)
             throw new InvalidOperationException("Unexpected meta-property keyword");
-        if (name == Utf8Literals.Defer)
+        if (SemanticSyntax.ImportPhaseMetaProperty(node))
             return context.ErrorType;
         var options = symbols.Program.Configuration.Options;
         ModuleKind module = options.EmitModule;

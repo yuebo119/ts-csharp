@@ -388,7 +388,7 @@ public sealed partial class Parser
             {
                 case K.VarKeyword or K.LetKeyword or K.ConstKeyword or K.FunctionKeyword or K.ClassKeyword or K.EnumKeyword:
                     return true;
-                case K.InterfaceKeyword or K.TypeKeyword or K.DeferKeyword:
+                case K.InterfaceKeyword or K.TypeKeyword or K.DeferKeyword or K.SourceKeyword:
                     Next();
                     return IsIdentifier && !LineBreak;
                 case K.ModuleKeyword or K.NamespaceKeyword:
@@ -441,7 +441,7 @@ public sealed partial class Parser
             or K.ForKeyword or K.ContinueKeyword or K.BreakKeyword or K.ReturnKeyword or K.WithKeyword or K.SwitchKeyword
             or K.ThrowKeyword or K.TryKeyword or K.DebuggerKeyword or K.CatchKeyword or K.FinallyKeyword
             or K.AsyncKeyword or K.DeclareKeyword or K.InterfaceKeyword or K.ModuleKeyword or K.NamespaceKeyword
-            or K.TypeKeyword or K.GlobalKeyword or K.DeferKeyword => true,
+            or K.TypeKeyword or K.GlobalKeyword or K.DeferKeyword or K.SourceKeyword => true,
         K.ImportKeyword => Peek(static parser => parser.StartsDeclaration()) || Peek(static parser => parser.Next() is K.OpenParenToken or K.LessThanToken or K.DotToken),
         K.ConstKeyword or K.ExportKeyword => Peek(static parser => parser.StartsDeclaration()),
         K.AccessorKeyword or K.PublicKeyword or K.PrivateKeyword or K.ProtectedKeyword or K.StaticKeyword or K.ReadonlyKeyword =>
@@ -590,13 +590,11 @@ public sealed partial class Parser
                             Next();
                     }
                     NodeList statementList = statements.ToNodeList(statementsStart, Pos);
+                    SyntaxNode clause = isCase
+                        ? factory.NewCaseClause(value!, statementList)
+                        : factory.NewDefaultClause(statementList);
                     clauses.Add(await WithJSDocCore(
-                        Finish(
-                            factory.NewCaseOrDefaultClause(
-                                isCase ? K.CaseClause : K.DefaultClause,
-                                value,
-                                statementList),
-                            clauseStart), clauseTrivia).ConfigureAwait(false));
+                        Finish(clause, clauseStart), clauseTrivia).ConfigureAwait(false));
                 }
                 finally
                 {
@@ -1309,14 +1307,15 @@ public sealed partial class Parser
             phase = K.TypeKeyword;
             name = IsIdentifier ? Identifier() : null;
         }
-        else if (name?.Text == Utf8Literals.Defer
+        else if (name is not null && phase == K.Unknown
+            && (name.Text == Utf8Literals.Defer || name.Text.Span.SequenceEqual("source"u8))
             && (Token == K.FromKeyword ? !NextIs(K.StringLiteral) : Token is not (K.CommaToken or K.EqualsToken)))
         {
-            phase = K.DeferKeyword;
+            phase = name.Text == Utf8Literals.Defer ? K.DeferKeyword : K.SourceKeyword;
             name = IsIdentifier ? Identifier() : null;
         }
 
-        if (name is not null && Token is not (K.CommaToken or K.FromKeyword) && phase != K.DeferKeyword)
+        if (name is not null && Token is not (K.CommaToken or K.FromKeyword) && phase is not (K.DeferKeyword or K.SourceKeyword))
         {
             Expected(K.EqualsToken);
             SyntaxNode reference;
@@ -1367,6 +1366,10 @@ public sealed partial class Parser
 
             clause = Finish(factory.NewImportClause(phase, name, bindings), clauseStart);
             Expected(K.FromKeyword);
+        }
+        else if (phase is K.DeferKeyword or K.SourceKeyword)
+        {
+            clause = Finish(factory.NewImportClause(phase, null, null), clauseStart);
         }
 
         possibleTopLevelAwait = savedPossibleAwait;

@@ -100,14 +100,13 @@ public static class JsNumber
     {
         if ((value == 1 || value == -1) && double.IsInfinity(exponent) || value == 1 && double.IsNaN(exponent))
             return InvalidNumber;
-        if (value >= long.MinValue && value <= (double)long.MaxValue && value == Math.Truncate(value)
-            && exponent >= 0 && exponent <= (double)long.MaxValue && exponent == Math.Truncate(exponent) && !double.IsInfinity(exponent))
+        if (value >= long.MinValue && value < 9223372036854775808.0 && value == Math.Truncate(value)
+            && exponent >= 0 && exponent < 9223372036854775808.0 && exponent == Math.Truncate(exponent) && !double.IsInfinity(exponent))
         {
             double magnitude = exponent * Math.Log2(Math.Abs(value));
             if (magnitude > 53 && magnitude <= Math.Log2(double.MaxValue))
             {
-                // Match the reference's int64 conversion at the rounded upper boundary.
-                long integer = value == (double)long.MaxValue ? long.MinValue : (long)value;
+                long integer = (long)value;
                 var exact = BigInteger.Pow(new BigInteger(integer), (int)exponent);
                 var absolute = BigInteger.Abs(exact);
                 int discarded = (int)absolute.GetBitLength() - 256;

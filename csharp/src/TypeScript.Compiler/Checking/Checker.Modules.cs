@@ -351,6 +351,12 @@ internal sealed partial class Checker
                 : ModuleKind is not (99 or 200)
                     ? DiagnosticCode.DeferredImportsAreOnlySupportedWhenTheModuleFlagIsSetToEsnextOrPreserve
                     : DiagnosticCode.None;
+        else if (clause.PhaseModifier == SyntaxKind.SourceKeyword)
+            code = clause.NamedBindings is not null ? DiagnosticCode.NamedAndNamespaceImportsAreNotAllowedInASourcePhaseImport
+                : clause.Name is null ? DiagnosticCode.ASourcePhaseImportMustSpecifyALocalBinding
+                : ModuleKind is not (99 or 199 or 200) ? DiagnosticCode.SourcePhaseImportsAreOnlySupportedWhenTheModuleOptionIsSetToEsnextNodenextOrPreserve
+                : EmitModuleKind(clause) == 1 ? DiagnosticCode.SourcePhaseImportsAreNotAllowedOnStatementsThatCompileToCommonJSRequireCalls
+                : DiagnosticCode.None;
         if (code == DiagnosticCode.None)
             return false;
         Error(clause, code);

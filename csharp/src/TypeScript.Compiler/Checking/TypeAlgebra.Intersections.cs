@@ -230,12 +230,44 @@ internal sealed partial class TypeAlgebra
                     }
                     if (seen.Add(type))
                     {
+                        bool skip = false;
                         if (type.IsUnit && (includes & F.Unit) != 0)
-                            includes |= F.NonPrimitive;
-                        types.Add(type);
+                        {
+                            // An enum member is a subtype of the plain literal with the same value.
+                            if ((flags & F.EnumLiteral) != 0)
+                            {
+                                if (MatchingNonEnumLiteral(type) is { } literal)
+                                {
+                                    int index = types.IndexOf(literal);
+                                    if (index >= 0)
+                                    {
+                                        types[index] = type;
+                                        seen.Remove(literal);
+                                        seen.Add(type);
+                                        includes |= flags & F.IncludesMask;
+                                        goto NextType;
+                                    }
+                                }
+                            }
+                            else if ((flags & F.StringOrNumberLiteral) != 0 && (includes & F.EnumLiteral) != 0)
+                            {
+                                foreach (var existing in types)
+                                    if (MatchingNonEnumLiteral(existing) == type)
+                                    {
+                                        skip = true;
+                                        break;
+                                    }
+                            }
+                            if (!skip)
+                                includes |= F.NonPrimitive;
+                        }
+                        if (!skip)
+                            types.Add(type);
                     }
                 }
                 includes |= flags & F.IncludesMask;
+            NextType:
+                ;
             }
             return (types, includes);
         }
@@ -268,7 +300,7 @@ internal sealed partial class TypeAlgebra
             return false;
         List<Type>? legacy = VerifyUnionMask ? IntersectPrimitiveUnionsLegacy(unions) : null;
         List<Type> result;
-        if (!UseUnionMask || !TryIntersectPrimitiveUnionsByMembership(unions, out var masked))
+        if (!UseUnionMask || HasEnumLiteral(unions) || !TryIntersectPrimitiveUnionsByMembership(unions, out var masked))
             result = legacy ?? IntersectPrimitiveUnionsLegacy(unions);
         else
             result = masked;
@@ -290,7 +322,7 @@ internal sealed partial class TypeAlgebra
         var result = new List<Type>();
         foreach (var union in unions)
             foreach (var type in union.Types)
-                if (seen.Add(type) && unions.All(u => UnionContains(u, type, true)))
+                if (seen.Add(type) && EachUnionContains(unions, type))
                 {
                     if (type == context.UndefinedType && result.Count != 0 && result[0] == context.MissingType)
                         continue;
@@ -300,6 +332,35 @@ internal sealed partial class TypeAlgebra
                         Insert(result, type);
                 }
         return result;
+    }
+
+    private bool EachUnionContains(List<UnionType> unions, Type type)
+    {
+        Type? literal = MatchingNonEnumLiteral(type);
+        foreach (var union in unions)
+            if (!UnionContains(union, type, true) && (literal is null || !union.Types.Contains(literal)))
+                return false;
+        return true;
+    }
+
+    private Type? MatchingNonEnumLiteral(Type type)
+    {
+        if ((type.Flags & F.EnumLiteral) == 0)
+            return null;
+        if ((type.Flags & F.StringLiteral) != 0 && type is LiteralType { Value: Utf8String text })
+            return context.FindStringLiteralType(text);
+        if ((type.Flags & F.NumberLiteral) != 0 && type is LiteralType { Value: double number })
+            return context.FindNumberLiteralType(number);
+        return null;
+    }
+
+    private static bool HasEnumLiteral(List<UnionType> unions)
+    {
+        foreach (var union in unions)
+            foreach (var type in union.Types)
+                if ((type.Flags & F.EnumLiteral) != 0)
+                    return true;
+        return false;
     }
 
     private bool TryIntersectPrimitiveUnionsByMembership(List<UnionType> unions, out List<Type> result)

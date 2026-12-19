@@ -342,7 +342,10 @@ internal sealed partial class Checker
                 case CaseBlockNode block:
                     Emit(block);
                     break;
-                case CaseOrDefaultClauseNode clause:
+                case CaseClauseNode clause:
+                    Emit(clause);
+                    break;
+                case DefaultClauseNode clause:
                     Emit(clause);
                     break;
                 case TryStatementNode statement:
@@ -920,9 +923,15 @@ internal sealed partial class Checker
         private void Emit(CaseBlockNode block) =>
             Push(Braces(block.Clauses, Utf8Literals.Space, true));
 
-        private void Emit(CaseOrDefaultClauseNode clause) =>
+        private void Emit(CaseClauseNode clause) =>
             Push(
                 clause.Expression is null ? T(Utf8Literals.Default) : S(T(Utf8Literals.Case), N(clause.Expression)),
+                T(Utf8Literals.Colon),
+                List(clause.Statements, Utf8Literals.Space, Utf8Literals.Space, Utf8String.Empty));
+
+        private void Emit(DefaultClauseNode clause) =>
+            Push(
+                T(Utf8Literals.Default),
                 T(Utf8Literals.Colon),
                 List(clause.Statements, Utf8Literals.Space, Utf8Literals.Space, Utf8String.Empty));
 

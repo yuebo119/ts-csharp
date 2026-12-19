@@ -150,18 +150,18 @@ internal sealed partial class FlowNarrowing
         var statement = (SwitchStatementNode)flow.Node!;
         var clauses = statement.CaseBlock!.Clauses!;
         for (int i = 0; i < flow.ClauseStart; i++)
-            if (clauses[i] is CaseOrDefaultClauseNode { Kind: SyntaxKind.CaseClause } clause)
+            if (clauses[i] is CaseClauseNode clause)
                 type = await NarrowAsync(state, type, clause.Expression!, false, cancellation).ConfigureAwait(false);
         if (HasDefault(statement, flow))
         {
             for (int i = flow.ClauseEnd; i < clauses.Count; i++)
-                if (clauses[i] is CaseOrDefaultClauseNode { Kind: SyntaxKind.CaseClause } clause)
+                if (clauses[i] is CaseClauseNode clause)
                     type = await NarrowAsync(state, type, clause.Expression!, false, cancellation).ConfigureAwait(false);
             return type;
         }
         List<Type> types = [];
         for (int i = flow.ClauseStart; i < flow.ClauseEnd; i++)
-            types.Add(clauses[i] is CaseOrDefaultClauseNode { Kind: SyntaxKind.CaseClause } clause
+            types.Add(clauses[i] is CaseClauseNode clause
                 ? await NarrowAsync(state, type, clause.Expression!, true, cancellation).ConfigureAwait(false) : context.NeverType);
         return await algebra.UnionAsync(types, cancellation: cancellation).ConfigureAwait(false);
     }
@@ -238,7 +238,7 @@ internal sealed partial class FlowNarrowing
         var clauses = statement.CaseBlock!.Clauses!;
         var types = new Type[clauses.Count];
         for (int i = 0; i < clauses.Count; i++)
-            types[i] = clauses[i] is CaseOrDefaultClauseNode { Kind: SyntaxKind.CaseClause } clause
+            types[i] = clauses[i] is CaseClauseNode clause
                 ? await algebra.RegularTypeAsync(
                     await host.ExpressionAsync(clause.Expression!, cancellation).ConfigureAwait(false),
                     cancellation).ConfigureAwait(false) : context.NeverType;
@@ -254,7 +254,7 @@ internal sealed partial class FlowNarrowing
         var clauses = statement.CaseBlock!.Clauses!;
         Utf8String[]? witnesses = new Utf8String[clauses.Count];
         for (int i = 0; i < clauses.Count; i++)
-            if (clauses[i] is CaseOrDefaultClauseNode { Kind: SyntaxKind.CaseClause } clause)
+            if (clauses[i] is CaseClauseNode clause)
             {
                 if (StringLike(clause.Expression!) is not { } text)
                 {

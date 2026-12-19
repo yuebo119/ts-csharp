@@ -8,6 +8,7 @@ import {
 import path from "node:path";
 import {
     json,
+    referenceRoot,
     root,
     sha256,
 } from "./common.mjs";
@@ -17,7 +18,7 @@ const schemaOverride = process.argv.indexOf("--schema");
 const schemaOverridePath = schemaOverride >= 0 ? process.argv[schemaOverride + 1] : undefined;
 const schemaFile = schemaOverridePath
     ? (path.isAbsolute(schemaOverridePath) ? schemaOverridePath : path.join(root, schemaOverridePath))
-    : path.join(root, schemaPath);
+    : path.join(referenceRoot, schemaPath);
 const source = await readFile(schemaFile);
 const schema = JSON.parse(source);
 const kinds = schema.kinds.elements.map(element => typeof element === "string" ? element : element.name).filter(Boolean);

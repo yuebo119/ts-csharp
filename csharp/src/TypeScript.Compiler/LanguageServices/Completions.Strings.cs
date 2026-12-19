@@ -95,7 +95,7 @@ public sealed partial class LanguageServiceDocument
                     return types.Count == 0 ? await ContextualStringTypesAsync(node) : new(Types: types.DistinctBy(type => type.Value).ToArray(), NewIdentifier: newName);
                 case ImportDeclarationNode or ExportDeclarationNode or ExternalModuleReferenceNode or JSDocImportTagNode:
                     return null;
-                case CaseOrDefaultClauseNode { Kind: K.CaseClause } clause:
+                case CaseClauseNode clause:
                     var fromContext = await ContextualStringTypesAsync(node, ContextFlags.IgnoreNodeInferences);
                     if (fromContext?.Types is not { } caseTypes) return null;
                     var existing = await CaseValuesAsync((CaseBlockNode)clause.Parent!);

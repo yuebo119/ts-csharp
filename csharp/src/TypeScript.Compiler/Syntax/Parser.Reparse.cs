@@ -1,5 +1,6 @@
 using TypeScript.Compiler.Text;
 using TypeScript.Compiler.Ast;
+using TypeScript.Compiler.Semantics;
 using K = TypeScript.Compiler.Syntax.SyntaxKind;
 
 namespace TypeScript.Compiler.Syntax;
@@ -623,17 +624,16 @@ public sealed partial class Parser
                         : parent is ClassExpressionNode e1 ? e1.HeritageClauses : null;
                     var clause1 = bases?.OfType<HeritageClauseNode>().FirstOrDefault(c => c.Token == K.ExtendsKeyword);
                     if (clause1?.Types is { Count: 1 } types
-                        && types[0] is ExpressionWithTypeArgumentsNode { TypeArguments: null } extendsTarget)
+                        && types[0] is ExpressionWithTypeArgumentsNode { TypeArguments: null } extendsTarget
+                        && extendsTarget.Expression is { Kind: not K.NullKeyword } targetExpression
+                        && (!ConstantEvaluator.EntityName(targetExpression) || SameEntityName(targetExpression, className.TypeName!)))
                     {
-                        if (NameText(extendsTarget.Expression) == NameText(className.Expression))
-                        {
-                            extendsTarget.TypeArguments = new(
-                                arguments.Select(CloneDocumentationType).ToArray(),
-                                arguments.Pos,
-                                arguments.End);
-                            foreach (var arg in extendsTarget.TypeArguments)
-                                arg.Parent = extendsTarget;
-                        }
+                        extendsTarget.TypeArguments = new(
+                            arguments.Select(CloneDocumentationType).ToArray(),
+                            arguments.Pos,
+                            arguments.End);
+                        foreach (var arg in extendsTarget.TypeArguments)
+                            arg.Parent = extendsTarget;
                     }
                     break;
             }
@@ -690,4 +690,25 @@ public sealed partial class Parser
     }
 
     private static Utf8String NameText(SyntaxNode? node) => SyntaxNameText.Get(node);
+
+    private static bool SameEntityName(SyntaxNode expression, SyntaxNode name)
+    {
+        while (true)
+        {
+            switch (expression, name)
+            {
+                case (IdentifierNode left, IdentifierNode right):
+                    return left.Text == right.Text;
+                case (PropertyAccessExpressionNode { Name: IdentifierNode accessName } left, QualifiedNameNode { Right: IdentifierNode rightName } right)
+                    when accessName.Text == rightName.Text:
+                    if (left.Expression is not { } leftExpression || right.Left is not { } leftName)
+                        return false;
+                    expression = leftExpression;
+                    name = leftName;
+                    continue;
+                default:
+                    return false;
+            }
+        }
+    }
 }

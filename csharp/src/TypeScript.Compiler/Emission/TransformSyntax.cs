@@ -47,7 +47,7 @@ internal static class TransformSyntax
         WithStatementNode n => n.Expression == name,
         ReturnStatementNode n => n.Expression == name,
         SwitchStatementNode n => n.Expression == name,
-        CaseOrDefaultClauseNode n => n.Expression == name,
+        CaseClauseNode n => n.Expression == name,
         ThrowStatementNode n => n.Expression == name,
         ExpressionStatementNode n => n.Expression == name,
         ExportAssignmentNode n => n.Expression == name,
@@ -87,7 +87,11 @@ public sealed partial class EmitContext
         {
             SyntaxNode result;
             if (item is not BindingElementNode element || element.Name is null) result = Factory.NewOmittedExpression();
-            else if (element.DotDotDotToken is not null) result = array ? Factory.NewSpreadElement(element.Name) : Factory.NewSpreadAssignment(element.Name);
+            else if (element.DotDotDotToken is not null)
+            {
+                var convertedName = await BindingAssignmentAsync(element.Name, cancellation);
+                result = array ? Factory.NewSpreadElement(convertedName) : Factory.NewSpreadAssignment(convertedName);
+            }
             else if (array || element.PropertyName is not null)
             {
                 result = await BindingAssignmentAsync(element.Name, cancellation);

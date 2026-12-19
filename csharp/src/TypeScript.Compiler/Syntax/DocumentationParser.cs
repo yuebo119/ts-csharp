@@ -502,7 +502,7 @@ internal sealed class DocumentationParser(
             else if (tag is JSDocCallbackTagNode or JSDocOverloadTagNode)
             {
                 var parameters = new List<SyntaxNode>();
-                SyntaxNode? result = null;
+                JSDocReturnTagNode? result = null;
                 while (i + 1 < tags.Count && tags[i + 1].Kind is K.JSDocParameterTag or K.JSDocThisTag or K.JSDocTemplateTag)
                 {
                     SyntaxNode child = tags[++i];
@@ -517,7 +517,7 @@ internal sealed class DocumentationParser(
                         parameters.Add(child);
                 }
                 if (i + 1 < tags.Count && tags[i + 1].Kind == K.JSDocReturnTag)
-                    result = tags[++i];
+                    result = (JSDocReturnTagNode)tags[++i];
                 parameters = GroupPropertyTags(parameters);
                 int start = parameters.Count != 0 ? parameters[0].Pos : tag.End;
                 int parametersEnd = parameters.Count != 0 ? parameters[^1].End : tag.End;

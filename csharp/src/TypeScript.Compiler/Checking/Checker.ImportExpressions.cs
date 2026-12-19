@@ -11,7 +11,24 @@ internal sealed partial class Checker
     private Type? importCallOptionsType;
 
     private static bool IsImportCall(CallExpressionNode node) => node.Expression?.Kind == SyntaxKind.ImportKeyword
-        || node.Expression is MetaPropertyNode { KeywordToken: SyntaxKind.ImportKeyword, Name.Text.Span: var matchedText } && matchedText.SequenceEqual("defer"u8);
+        || SemanticSyntax.ImportPhaseMetaProperty(node.Expression);
+
+    internal async ValueTask<Symbol?> ImportSourceModuleAsync(ImportClauseNode clause, CancellationToken cancellation)
+    {
+        var alias = program.Symbols.Declaration(clause);
+        if (alias is null || clause.Name is null)
+            return null;
+        var data = links.Aliases.Get(alias);
+        if (data.ImmediateTarget is not null)
+            return data.ImmediateTarget;
+        var symbol = new Symbol(SymbolFlags.FunctionScopedVariable | SymbolFlags.Transient, clause.Name.Text)
+        {
+            DeclarationList = alias.DeclarationList,
+        };
+        links.Values.Get(symbol).ResolvedType = await program.Globals.GetAsync(
+            Utf8Literals.AbstractModuleSource, 0, true, cancellation).ConfigureAwait(false);
+        return data.ImmediateTarget = symbol;
+    }
 
     private async ValueTask<Type> CheckImportCallAsync(CallExpressionNode node, CancellationToken cancellation)
     {
@@ -43,17 +60,24 @@ internal sealed partial class Checker
                 if (await Properties.PropertyAsync(options, Utf8Literals.With, cancellation: cancellation) is { } property)
                     attributes = await Values.GetAsync(property, cancellation);
             }
-            var module = await ResolveImportModuleAsync(node, specifier, attributes, cancellation);
-            if (module is not null && await program.AliasTargets.ExternalModuleAsync(module, true, cancellation) is { } target)
+            if (SemanticSyntax.ImportSourceMetaProperty(node.Expression))
             {
-                var type = await Values.GetAsync(target, cancellation);
-                if (DefaultOnlyModule(module, specifier) && type != context.ErrorType)
+                result = await program.Globals.GetAsync(Utf8Literals.AbstractModuleSource, 0, true, cancellation).ConfigureAwait(false);
+            }
+            else
+            {
+                var module = await ResolveImportModuleAsync(node, specifier, attributes, cancellation);
+                if (module is not null && await program.AliasTargets.ExternalModuleAsync(module, true, cancellation) is { } target)
                 {
-                    if (!syntheticModuleTypes.TryGetValue((type, true), out result!))
-                        syntheticModuleTypes[(type, true)] = result = await DefaultWrapperAsync(target, module, null, cancellation);
+                    var type = await Values.GetAsync(target, cancellation);
+                    if (DefaultOnlyModule(module, specifier) && type != context.ErrorType)
+                    {
+                        if (!syntheticModuleTypes.TryGetValue((type, true), out result!))
+                            syntheticModuleTypes[(type, true)] = result = await DefaultWrapperAsync(target, module, null, cancellation);
+                    }
+                    else
+                        result = await SyntheticModuleTypeAsync(type, target, module, specifier, cancellation);
                 }
-                else
-                    result = await SyntheticModuleTypeAsync(type, target, module, specifier, cancellation);
             }
         }
         var promise = await PromiseResultAsync(node, result, false, cancellation);
@@ -83,16 +107,32 @@ internal sealed partial class Checker
             Error(node, VerbatimModuleCode(node));
             return;
         }
-        if (node.Expression is MetaPropertyNode && ModuleKind is not (99 or 200))
+        if (node.Expression is MetaPropertyNode)
         {
-            Error(node, DiagnosticCode.DeferredImportsAreOnlySupportedWhenTheModuleFlagIsSetToEsnextOrPreserve);
-            return;
+            if (SemanticSyntax.ImportSourceMetaProperty(node.Expression))
+            {
+                if (ModuleKind is not (99 or 199 or 200))
+                {
+                    Error(node, DiagnosticCode.SourcePhaseImportsAreOnlySupportedWhenTheModuleOptionIsSetToEsnextNodenextOrPreserve);
+                    return;
+                }
+            }
+            else if (ModuleKind is not (99 or 200))
+            {
+                Error(node, DiagnosticCode.DeferredImportsAreOnlySupportedWhenTheModuleFlagIsSetToEsnextOrPreserve);
+                return;
+            }
         }
-        if (node.Expression is not MetaPropertyNode && ModuleKind == 5)
+        else if (ModuleKind == 5)
         {
             Error(
                 node,
                 DiagnosticCode.DynamicImportsAreOnlySupportedWhenTheModuleFlagIsSetToEs2020Es2022EsnextCommonjsAmdSystemUmdNode16Node18Node20OrNodenext);
+            return;
+        }
+        if (SemanticSyntax.ImportSourceMetaProperty(node.Expression) && node.QuestionDotToken is not null)
+        {
+            Error(node.QuestionDotToken, DiagnosticCode.OptionalChainingCannotBeUsedWithImportSource);
             return;
         }
         if (node.TypeArguments is not null)

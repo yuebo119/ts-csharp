@@ -168,7 +168,8 @@ internal sealed class EnumValues
                 true,
                 cancellation: cancellation).ConfigureAwait(false);
             Utf8String name = NameText(access.ArgumentExpression);
-            if (symbol is not null && (symbol.Flags & SymbolFlags.Enum) != 0 && symbol.Exports.TryGetValue(name, out var member))
+            if (symbol is not null && (symbol.Flags & SymbolFlags.Enum) != 0 && symbol.Exports.TryGetValue(name, out var member)
+                && (member.Flags & SymbolFlags.EnumMember) != 0)
                 return location is null ? await GetAsync((EnumMemberNode)member.ValueDeclaration!, cancellation).ConfigureAwait(false)
                     : await ReferenceAsync(expression, member, location, cancellation).ConfigureAwait(false);
         }

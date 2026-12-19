@@ -157,9 +157,9 @@ public sealed partial class CompilerOptions
     private int ComputeTargetYear() => Target switch
     {
         ScriptTarget.ES5 => 2009,
-        >= ScriptTarget.ES2015 and <= ScriptTarget.ES2025 => (int)Target + 2013,
+        >= ScriptTarget.ES2015 and <= ScriptTarget.ES2026 => (int)Target + 2013,
         ScriptTarget.ESNext => int.MaxValue,
-        _ => 2025
+        _ => 2026
     };
 
     private int ComputeModuleKind() => Module != ModuleKind.None ? (int)Module

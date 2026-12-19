@@ -371,6 +371,17 @@ public sealed partial class Parser
                 return Finish(
                     factory.NewTypePredicateNode(asserts, parameter, Take(K.IsKeyword) ? await TypeCore().ConfigureAwait(false) : null),
                     start);
+            case K.KeyOfKeyword or K.ReadonlyKeyword or K.UniqueKeyword when Peek(static parser =>
+            {
+                parser.Next();
+                return parser.Token == K.DotToken;
+            }):
+            case K.InferKeyword when Peek(static parser =>
+            {
+                parser.Next();
+                return parser.Token == K.DotToken;
+            }):
+                break;
             case K.KeyOfKeyword:
             case K.ReadonlyKeyword:
             case K.UniqueKeyword:

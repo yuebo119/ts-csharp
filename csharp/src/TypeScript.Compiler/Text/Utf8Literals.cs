@@ -17,7 +17,9 @@ internal static class Utf8Literals
     internal static readonly Utf8String WithSpace = "with "u8;
     internal static readonly Utf8String NewDot = "new."u8;
     internal static readonly Utf8String ImportDot = "import."u8;
+    internal static readonly Utf8String AbstractModuleSource = "AbstractModuleSource"u8;
     internal static readonly Utf8String DeferPrefix = "defer "u8;
+    internal static readonly Utf8String SourcePrefix = "source "u8;
     internal static readonly Utf8String ExtendsClause = " extends "u8;
     internal static readonly Utf8String ImplementsClause = " implements "u8;
     internal static readonly Utf8String ZeroCommaPrefix = "(0, "u8;
@@ -312,6 +314,7 @@ internal static class Utf8Literals
     internal static readonly Utf8String LibDTs = "lib.d.ts"u8;
     internal static readonly Utf8String LibEs = "lib.es"u8;
     internal static readonly Utf8String LibEs2025FullDTs = "lib.es2025.full.d.ts"u8;
+    internal static readonly Utf8String LibEs2026FullDTs = "lib.es2026.full.d.ts"u8;
     internal static readonly Utf8String LibEs6DTs = "lib.es6.d.ts"u8;
     internal static readonly Utf8String LibEsnextFullDTs = "lib.esnext.full.d.ts"u8;
     internal static readonly Utf8String LibNodeModulesLookup = "__lib_node_modules_lookup_"u8;

@@ -87,9 +87,10 @@ internal sealed partial class FlowNarrowing
             {
                 if (predicates.Maybe(part, TypeFlags.Instantiable, cancellation))
                 {
-                    var constraint = await constraints.BaseConstraintAsync(part, cancellation).ConfigureAwait(false);
-                    if (constraint is null || (derived ? await host.DerivedAsync(next, constraint, cancellation).ConfigureAwait(false)
-                        : await relations.RelatedAsync(next, constraint, RelationKind.Subtype, cancellation).ConfigureAwait(false)))
+                    var constraint = await constraints.BaseConstraintAsync(part, cancellation).ConfigureAwait(false)
+                        ?? context.UnknownType;
+                    if (derived ? await host.DerivedAsync(next, constraint, cancellation).ConfigureAwait(false)
+                        : await relations.RelatedAsync(next, constraint, RelationKind.Subtype, cancellation).ConfigureAwait(false))
                         return await algebra.IntersectionAsync([part, next], cancellation: cancellation).ConfigureAwait(false);
                 }
                 return context.NeverType;

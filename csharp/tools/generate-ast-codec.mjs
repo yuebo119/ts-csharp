@@ -1,9 +1,16 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { api } from "../../tools/scripts/tsc/schema.ts";
-import { root, sha256 } from "./common.mjs";
+import { pathToFileURL } from "node:url";
+import { referenceRoot, root, sha256 } from "./common.mjs";
+const schemaSource = await readFile(path.join(referenceRoot, "tools/scripts/tsc/schema.ts"), "utf8");
+const schemaRuntime = path.join(root, "built/v712/schema-runtime.ts");
+await mkdir(path.dirname(schemaRuntime), { recursive: true });
+await writeFile(schemaRuntime, schemaSource.replace(
+    'import { repoRoot as ROOT } from "../gen/utils.mts";',
+    `const ROOT = ${JSON.stringify(referenceRoot)};`));
+const { api } = await import(pathToFileURL(schemaRuntime).href);
 
-const input = await readFile(path.join(root, "tools/scripts/tsc/ast.json"));
+const input = await readFile(path.join(referenceRoot, "tools/scripts/tsc/ast.json"));
 const upper = name => name[0].toUpperCase() + name.slice(1);
 const className = name => name.endsWith("Node") ? name : name + "Node";
 const union = type => type.kind === "alias" ? union(type.resolved) : type.kind === "union" ? type : undefined;

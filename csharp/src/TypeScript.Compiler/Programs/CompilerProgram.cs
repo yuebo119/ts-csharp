@@ -836,7 +836,8 @@ public sealed partial class CompilerProgram
                     Utf8String jsx = Pragma(Utf8Literals.Jsximportsource) ?? options.JsxImportSource ?? Utf8Literals.React;
                     prepared.Imports.Add((null, jsx + (options.Jsx == JsxEmit.ReactJSXDev ? Utf8Literals.JsxDevRuntime : Utf8Literals.JsxRuntime)));
                 }
-                prepared.Imports.AddRange(syntax.Imports.Select(n => (Node: (SyntaxNode?)n, Name: ImportText(n))));
+                prepared.Imports.AddRange(syntax.Imports.Select(n => (Node: (SyntaxNode?)n,
+                    Name: SemanticSyntax.SourcePhaseImport(n) ? Utf8String.Empty : ImportText(n))));
                 // Every import of this file is looked up at once: the resolver's caches are
                 // lock-guarded and each lookup owns its request state, so they do not observe
                 // each other, and the results are consumed below in this same order. Resolution

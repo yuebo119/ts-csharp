@@ -157,7 +157,7 @@ internal static partial class LspJson
         writer.WriteStartArray();
         foreach (var document in documents)
         {
-            if (current is { } uri && document.Uri != uri) continue;
+            if (current is { } uri && TypeScript.Compiler.LanguageServices.DocumentUris.ToFileName(document.Uri) != TypeScript.Compiler.LanguageServices.DocumentUris.ToFileName(uri)) continue;
             if (current is null) { writer.WriteStartObject(); String(writer, "uri"u8, document.Uri); writer.WriteStartArray("highlights"u8); }
             foreach (var highlight in document.Highlights)
             { writer.WriteStartObject(); writer.WritePropertyName("range"u8); Range(writer, highlight.Range); writer.WriteNumber("kind"u8, highlight.Kind); writer.WriteEndObject(); }

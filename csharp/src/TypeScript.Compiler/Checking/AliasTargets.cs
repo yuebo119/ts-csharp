@@ -37,6 +37,8 @@ internal interface IAliasTargetHost
     bool UsesRequireModuleExports { get; }
 
     ValueTask<Symbol?> ExportOfModuleAsync(Symbol module, Utf8String name, SyntaxNode declaration, CancellationToken cancellation);
+
+    ValueTask<Symbol?> ImportSourceModuleAsync(ImportClauseNode clause, CancellationToken cancellation);
 }
 
 internal sealed class AliasTargets(CheckerSymbols symbols, AliasResolver aliases, EntityNames names, IAliasTargetHost host)
@@ -52,6 +54,8 @@ internal sealed class AliasTargets(CheckerSymbols symbols, AliasResolver aliases
         {
             case ImportEqualsDeclarationNode or VariableDeclarationNode:
                 return await ImportEqualsAsync(declaration, cancellation).ConfigureAwait(false);
+            case ImportClauseNode { PhaseModifier: SyntaxKind.SourceKeyword } sourceClause:
+                return await host.ImportSourceModuleAsync(sourceClause, cancellation).ConfigureAwait(false);
             case ImportClauseNode:
                 var module = await host.ExternalModuleAsync(
                     declaration,

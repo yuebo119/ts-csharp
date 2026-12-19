@@ -62,6 +62,7 @@ public enum ScriptTarget
     ES2023 = 10,
     ES2024 = 11,
     ES2025 = 12,
+    ES2026 = 13,
     ESNext = 99,
     JSON = 100,
 }
@@ -145,6 +146,7 @@ public sealed partial class CompilerOptions
     public bool? NoUncheckedSideEffectImports { get; private set; }
     public Utf8String? OutDir { get; private set; }
     public IReadOnlyList<KeyValuePair<Utf8String, Utf8String[]>>? Paths { get; private set; }
+    public JsonElement[]? Plugins { get; private set; }
     public bool? PreserveConstEnums { get; private set; }
     public bool? PreserveSymlinks { get; private set; }
     public Utf8String? Project { get; private set; }
@@ -152,6 +154,7 @@ public sealed partial class CompilerOptions
     public bool? ResolvePackageJsonExports { get; private set; }
     public bool? ResolvePackageJsonImports { get; private set; }
     public bool? RemoveComments { get; private set; }
+    public bool? DisableDynamicImportExtensionRewriting { get; private set; }
     public bool? RewriteRelativeImportExtensions { get; private set; }
     public Utf8String? ReactNamespace { get; private set; }
     public Utf8String? RootDir { get; private set; }
@@ -209,7 +212,6 @@ public sealed partial class CompilerOptions
     public bool? SingleThreaded { get; private set; }
     public bool? Quiet { get; private set; }
     public int? Checkers { get; private set; }
-    public JsonElement[]? Plugins { get; private set; }
 
     private void AssignTyped(Utf8String name, JsonElement value, Utf8String? text)
     {
@@ -282,6 +284,7 @@ public sealed partial class CompilerOptions
             case var _ when name == "noUncheckedSideEffectImports"u8: NoUncheckedSideEffectImports = ToBoolean(value); break;
             case var _ when name == "outDir"u8: OutDir = text; break;
             case var _ when name == "paths"u8: Paths = ParsePaths(value); break;
+            case var _ when name == "plugins"u8: Plugins = ToObjects(value); break;
             case var _ when name == "preserveConstEnums"u8: PreserveConstEnums = ToBoolean(value); break;
             case var _ when name == "preserveSymlinks"u8: PreserveSymlinks = ToBoolean(value); break;
             case var _ when name == "project"u8: Project = text; break;
@@ -289,6 +292,7 @@ public sealed partial class CompilerOptions
             case var _ when name == "resolvePackageJsonExports"u8: ResolvePackageJsonExports = ToBoolean(value); break;
             case var _ when name == "resolvePackageJsonImports"u8: ResolvePackageJsonImports = ToBoolean(value); break;
             case var _ when name == "removeComments"u8: RemoveComments = ToBoolean(value); break;
+            case var _ when name == "disableDynamicImportExtensionRewriting"u8: DisableDynamicImportExtensionRewriting = ToBoolean(value); break;
             case var _ when name == "rewriteRelativeImportExtensions"u8: RewriteRelativeImportExtensions = ToBoolean(value); break;
             case var _ when name == "reactNamespace"u8: ReactNamespace = text; break;
             case var _ when name == "rootDir"u8: RootDir = text; break;
@@ -306,7 +310,7 @@ public sealed partial class CompilerOptions
             case var _ when name == "sourceMap"u8: SourceMap = ToBoolean(value); break;
             case var _ when name == "sourceRoot"u8: SourceRoot = text; break;
             case var _ when name == "suppressOutputPathCheck"u8: SuppressOutputPathCheck = ToBoolean(value); break;
-            case var _ when name == "target"u8: Target = value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int numberTarget) ? (ScriptTarget)numberTarget : text switch { { } option when option == "es5"u8 => (ScriptTarget)1, { } option when option == "es6"u8 => (ScriptTarget)2, { } option when option == "es2015"u8 => (ScriptTarget)2, { } option when option == "es2016"u8 => (ScriptTarget)3, { } option when option == "es2017"u8 => (ScriptTarget)4, { } option when option == "es2018"u8 => (ScriptTarget)5, { } option when option == "es2019"u8 => (ScriptTarget)6, { } option when option == "es2020"u8 => (ScriptTarget)7, { } option when option == "es2021"u8 => (ScriptTarget)8, { } option when option == "es2022"u8 => (ScriptTarget)9, { } option when option == "es2023"u8 => (ScriptTarget)10, { } option when option == "es2024"u8 => (ScriptTarget)11, { } option when option == "es2025"u8 => (ScriptTarget)12, { } option when option == "esnext"u8 => (ScriptTarget)99, _ => default }; break;
+            case var _ when name == "target"u8: Target = value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int numberTarget) ? (ScriptTarget)numberTarget : text switch { { } option when option == "es5"u8 => (ScriptTarget)1, { } option when option == "es6"u8 => (ScriptTarget)2, { } option when option == "es2015"u8 => (ScriptTarget)2, { } option when option == "es2016"u8 => (ScriptTarget)3, { } option when option == "es2017"u8 => (ScriptTarget)4, { } option when option == "es2018"u8 => (ScriptTarget)5, { } option when option == "es2019"u8 => (ScriptTarget)6, { } option when option == "es2020"u8 => (ScriptTarget)7, { } option when option == "es2021"u8 => (ScriptTarget)8, { } option when option == "es2022"u8 => (ScriptTarget)9, { } option when option == "es2023"u8 => (ScriptTarget)10, { } option when option == "es2024"u8 => (ScriptTarget)11, { } option when option == "es2025"u8 => (ScriptTarget)12, { } option when option == "es2026"u8 => (ScriptTarget)13, { } option when option == "esnext"u8 => (ScriptTarget)99, _ => default }; break;
             case var _ when name == "traceResolution"u8: TraceResolution = ToBoolean(value); break;
             case var _ when name == "tsBuildInfoFile"u8: TsBuildInfoFile = text; break;
             case var _ when name == "typeRoots"u8: TypeRoots = ToStrings(value); break;
@@ -346,7 +350,6 @@ public sealed partial class CompilerOptions
             case var _ when name == "singleThreaded"u8: SingleThreaded = ToBoolean(value); break;
             case var _ when name == "quiet"u8: Quiet = ToBoolean(value); break;
             case var _ when name == "checkers"u8: Checkers = value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int numberCheckers) ? numberCheckers : null; break;
-            case var _ when name == "plugins"u8: Plugins = ToObjects(value); break;
         }
     }
 

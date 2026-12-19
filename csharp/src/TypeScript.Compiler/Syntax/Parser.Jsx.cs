@@ -224,6 +224,12 @@ public sealed partial class Parser
 
     private IdentifierNode JsxIdentifier()
     {
+        if (Token == K.PrivateIdentifier)
+        {
+            Error(Messages.Identifier_expected);
+            Next();
+            return Finish(factory.NewIdentifier(Utf8String.Empty), Pos, Pos);
+        }
         if ((scanner.Flags & (TokenFlags.UnicodeEscape | TokenFlags.ExtendedUnicodeEscape)) != 0)
             Error(Messages.Unicode_escape_sequence_cannot_appear_here);
         return Identifier(true);

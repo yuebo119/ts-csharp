@@ -85,7 +85,7 @@ public sealed partial class ConfigParser
                     Error(Messages.Content_mapper_file_extension_0_must_begin_with_a, extension);
                 else if (builtins.Contains(extension, Utf8StringComparer.OrdinalIgnoreCase))
                     Error(
-                        Messages.Content_mapper_file_extension_0_is_a_built_in_extension_and_cannot_be_registered_by_a_content_mapper,
+                        Messages.Content_mapper_file_extension_0_cannot_be_registered_because_it_ends_in_a_built_in_extension,
                         extension);
                 else if (!seen.Add(extension))
                     Error(Messages.Content_mapper_file_extension_0_is_registered_by_more_than_one_content_mapper, extension);

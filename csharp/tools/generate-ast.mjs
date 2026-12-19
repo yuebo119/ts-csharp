@@ -5,11 +5,12 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 import {
+    referenceRoot,
     root,
     sha256,
 } from "./common.mjs";
 
-const input = await readFile(path.join(root, "tools/scripts/tsc/ast.json"));
+const input = await readFile(path.join(referenceRoot, "tools/scripts/tsc/ast.json"));
 const schema = JSON.parse(input);
 const definitions = schema.nodes.definitions;
 const names = new Set(Object.keys(definitions));

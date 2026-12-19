@@ -477,10 +477,13 @@ public sealed partial class SyntaxPrinter
                 break;
             }
                 case K.CaseClause:
+            {
+                Emit((CaseClauseNode)node);
+                break;
+            }
                 case K.DefaultClause:
             {
-                var clause = (CaseOrDefaultClauseNode)node;
-                Emit(clause);
+                Emit((DefaultClauseNode)node);
                 break;
             }
                 case K.TryStatement:
@@ -1463,9 +1466,12 @@ public sealed partial class SyntaxPrinter
         // decreased and prints them one level too shallow.
         PushBlockMembers(block.Clauses, endComments: true);
 
-    private void Emit(CaseOrDefaultClauseNode clause)
+    private void Emit(CaseClauseNode clause) => EmitClause(clause, clause.Expression, clause.Statements);
+
+    private void Emit(DefaultClauseNode clause) => EmitClause(clause, null, clause.Statements);
+
+    private void EmitClause(SyntaxNode clause, SyntaxNode? expression, NodeList? statements)
     {
-        var statements = clause.Statements;
         bool single = statements is { Count: 1 } && (sourceFile is null || clause.Pos < 0 || clause.End < 0
             || statements[0].Pos < 0 || statements[0].End < 0 || LineOf(SkipTrivia(clause.Pos)) == LineOf(SkipTrivia(statements[0].Pos)));
         bool preserve = options.PreserveSourceNewlines;
@@ -1484,11 +1490,11 @@ public sealed partial class SyntaxPrinter
         if (!single)
             pending.PushIndent(1);
         pending.PushText(Utf8Literals.Colon);
-        if (clause.Expression is null)
+        if (expression is null)
             pending.PushText(Utf8Literals.Default);
         else
         {
-            pending.PushNode(clause.Expression);
+            pending.PushNode(expression);
             pending.PushText(Utf8Literals.Case);
         }
     }
@@ -1560,7 +1566,12 @@ public sealed partial class SyntaxPrinter
             import.Attributes is null ? default : S(T(Utf8Literals.Space), N(import.Attributes)), Semicolon());
 
     private void Emit(ImportClauseNode clause) =>
-        Push(clause.PhaseModifier == K.Unknown ? default : T(clause.PhaseModifier == K.TypeKeyword ? Utf8Literals.TypePrefix : Utf8Literals.DeferPrefix), N(clause.Name),
+        Push(clause.PhaseModifier == K.Unknown ? default : T(clause.PhaseModifier switch
+        {
+            K.TypeKeyword => Utf8Literals.TypePrefix,
+            K.SourceKeyword => Utf8Literals.SourcePrefix,
+            _ => Utf8Literals.DeferPrefix
+        }), N(clause.Name),
             clause.Name is not null && clause.NamedBindings is not null ? T(Utf8Literals.CommaSpace) : default, N(clause.NamedBindings));
 
     private void Emit(NamespaceImportNode import) =>

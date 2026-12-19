@@ -69,7 +69,7 @@ internal sealed class CallInference(TypeInference inference, TypeConstraints con
                     await inference.InferAsync(
                         returnContext,
                         (await instantiation.InstantiateAsync(contextual, returnMapper, cancellation: cancellation).ConfigureAwait(false))!,
-                        returnType, cancellation: cancellation).ConfigureAwait(false);
+                        returnType, InferencePriority.ReturnType, cancellation: cancellation).ConfigureAwait(false);
                     target.ReturnMapper = inference.CloneInferred(returnContext)?.Mapper;
                 }
             }

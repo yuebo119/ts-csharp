@@ -423,11 +423,16 @@ public sealed partial class Binder
             case K.CaseBlock when node is (CaseBlockNode n):
                 await Cases(n).ConfigureAwait(false);
                 break;
-            case K.CaseClause or K.DefaultClause when node is (CaseOrDefaultClauseNode n):
-                var savedFlow = currentFlow;
-                currentFlow = preSwitchFlow!;
-                await Visit(n.Expression).ConfigureAwait(false);
-                currentFlow = savedFlow;
+            case K.CaseClause when node is CaseClauseNode n:
+                {
+                    var savedFlow = currentFlow;
+                    currentFlow = preSwitchFlow!;
+                    await Visit(n.Expression).ConfigureAwait(false);
+                    currentFlow = savedFlow;
+                    await Each(n.Statements).ConfigureAwait(false);
+                    break;
+                }
+            case K.DefaultClause when node is DefaultClauseNode n:
                 await Each(n.Statements).ConfigureAwait(false);
                 break;
             case K.ExpressionStatement when node is (ExpressionStatementNode n):

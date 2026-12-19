@@ -124,8 +124,6 @@ internal sealed partial class Checker : IIndexDeclarationHost
                     Error(parameter.Name!, DiagnosticCode.AnIndexSignatureParameterTypeMustBeStringNumberSymbolOrATemplateLiteralType);
                     return;
                 }
-            if (node.Type is null)
-                Error(node, DiagnosticCode.AnIndexSignatureMustHaveATypeAnnotation);
         }
     }
 }

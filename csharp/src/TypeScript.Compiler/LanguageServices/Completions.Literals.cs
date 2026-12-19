@@ -31,7 +31,7 @@ public sealed partial class LanguageServiceDocument
 
         private async ValueTask FilterCaseValuesAsync()
         {
-            var clause = Ancestor(contextToken, node => node.Kind == K.CaseClause) as CaseOrDefaultClauseNode;
+            var clause = Ancestor(contextToken, node => node.Kind == K.CaseClause) as CaseClauseNode;
             if (clause is null || contextToken!.Kind != K.CaseKeyword && (clause.Expression is null || Ancestor(contextToken, node => node == clause.Expression) is null)) return;
             var values = await CaseValuesAsync((CaseBlockNode)clause.Parent!);
             literals.RemoveAll(literal => literal.Value is not null && values.Contains(literal.Value));
@@ -42,9 +42,9 @@ public sealed partial class LanguageServiceDocument
         private async ValueTask<HashSet<object>> CaseValuesAsync(CaseBlockNode block)
         {
             HashSet<object> values = [];
-            foreach (var clause in (block.Clauses ?? new([])).OfType<CaseOrDefaultClauseNode>())
+            foreach (var clause in (block.Clauses ?? new([])).OfType<CaseClauseNode>())
             {
-                if (clause.Kind != K.CaseClause || clause.Expression is not { } expression) continue;
+                if (clause.Expression is not { } expression) continue;
                 while (expression is ParenthesizedExpressionNode parentheses) expression = parentheses.Expression!;
                 object? value = expression switch
                 {
@@ -91,7 +91,7 @@ public sealed partial class LanguageServiceDocument
                         JsxAttributeNode => await checker.GetContextualTypeForJsxAttributeAsync(parent, cancellation), _ => null,
                     };
                 case K.NewKeyword: return parent is null ? null : await checker.GetContextualTypeAsync(parent, cancellation: cancellation);
-                case K.CaseKeyword: return parent is CaseOrDefaultClauseNode clause ? await SwitchedTypeAsync(clause) : null;
+                case K.CaseKeyword: return parent is CaseClauseNode clause ? await SwitchedTypeAsync(clause) : null;
                 case K.OpenBraceToken:
                     return parent is JsxExpressionNode { Parent: not (JsxElementNode or JsxFragmentNode) } jsx && jsx.Parent is not null
                         ? await checker.GetContextualTypeForJsxAttributeAsync(jsx.Parent, cancellation) : null;
@@ -118,12 +118,12 @@ public sealed partial class LanguageServiceDocument
             {
                 NewExpressionNode => await checker.GetContextualTypeAsync(parent, flags, cancellation),
                 BinaryExpressionNode { OperatorToken: { } op } binary when Equality(op.Kind) => await checker.GetTypeAtLocationAsync(node == binary.Right ? binary.Left! : binary.Right!, cancellation),
-                CaseOrDefaultClauseNode clause => await SwitchedTypeAsync(clause),
+                CaseClauseNode or DefaultClauseNode => await SwitchedTypeAsync(parent),
                 _ => await checker.GetContextualTypeAsync(node, flags, cancellation),
             };
         }
 
-        private ValueTask<Type> SwitchedTypeAsync(CaseOrDefaultClauseNode clause) => checker.GetTypeAtLocationAsync(((SwitchStatementNode)clause.Parent!.Parent!).Expression!, cancellation);
+        private ValueTask<Type> SwitchedTypeAsync(SyntaxNode clause) => checker.GetTypeAtLocationAsync(((SwitchStatementNode)clause.Parent!.Parent!).Expression!, cancellation);
         private async ValueTask<Type?> ArrayContextAsync(ArrayLiteralExpressionNode array)
             => await checker.GetContextualTypeForArrayLiteralAtPositionAsync(await checker.GetContextualTypeAsync(array, cancellation: cancellation), array, position, cancellation);
         private async ValueTask<Type?> ConditionalContextAsync(SyntaxNode node)

@@ -102,7 +102,8 @@ public sealed partial class SyntaxPrinter
                 switch (current)
                 {
                     case BlockNode n: AddList(n.Statements); break;
-                    case CaseOrDefaultClauseNode n: AddList(n.Statements); break;
+                    case CaseClauseNode n: AddList(n.Statements); break;
+                    case DefaultClauseNode n: AddList(n.Statements); break;
                     case LabeledStatementNode n: Add(n.Statement); break;
                     case WithStatementNode n: Add(n.Statement); break;
                     case DoStatementNode n: Add(n.Statement); break;

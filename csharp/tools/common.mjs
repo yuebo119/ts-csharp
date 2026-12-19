@@ -9,8 +9,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+export const referenceRoot = process.env.TS_REFERENCE_ROOT
+    ? path.resolve(process.env.TS_REFERENCE_ROOT)
+    : root;
 export const output = path.join(root, "built/csharp");
-export const referenceRevision = "f29aeb9f825d96feea27841f3f7342dbf0df68a8";
+export const referenceRevision = "715a8bf8d11b6ffac48be74167ea8caefa09e7a7";
 export const sha256 = data => createHash("sha256").update(data).digest("hex");
 export function npmCommand(args) {
     const script = process.env.npm_execpath ?? (process.platform === "win32"

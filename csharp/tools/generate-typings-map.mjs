@@ -1,8 +1,8 @@
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import assert from "node:assert/strict";
 import path from "node:path";
-import { root, sha256 } from "./common.mjs";
-const source = await readFile(path.join(root, "tsc/internal/project/ata/typesmap.go"), "utf8");
+import { referenceRoot, root, sha256 } from "./common.mjs";
+const source = await readFile(path.join(referenceRoot, "tsc/internal/project/ata/typesmap.go"), "utf8");
 const table = source.slice(source.indexOf("var safeFileNameToTypeName = map[string]string{"));
 const entries = [...table.matchAll(/^\s*("(?:[^"\\]|\\.)*"):\s*("(?:[^"\\]|\\.)*"),/gm)].map(match => [JSON.parse(match[1]), JSON.parse(match[2])]);
 if (entries.length < 100) throw Error("Missing reference typings map");

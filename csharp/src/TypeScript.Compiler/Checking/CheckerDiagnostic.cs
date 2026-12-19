@@ -79,8 +79,10 @@ internal static class CheckerDiagnostic
                     }
                 }
                 return (start, node.End);
-            case CaseOrDefaultClauseNode clause:
-                return (TokenRange(file, node.Pos).Start, clause.Statements is { Count: > 0 } statements ? statements[0].Pos : node.End);
+            case CaseClauseNode:
+            case DefaultClauseNode:
+                var clauseStatements = node is CaseClauseNode caseClause ? caseClause.Statements : ((DefaultClauseNode)node).Statements;
+                return (TokenRange(file, node.Pos).Start, clauseStatements is { Count: > 0 } ? clauseStatements[0].Pos : node.End);
             case ReturnStatementNode or YieldExpressionNode:
                 return TokenRange(file, node.Pos);
             case SatisfiesExpressionNode satisfies:

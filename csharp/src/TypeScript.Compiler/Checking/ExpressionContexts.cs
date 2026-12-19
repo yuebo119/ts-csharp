@@ -540,7 +540,7 @@ internal sealed class ExpressionContexts(TypeContext context, TypeAlgebra algebr
                     && await constraints.DefaultAsync(parameter, cancellation).ConfigureAwait(false) is not null)
                 {
                     var result = await InstantiableAsync(type, inferenceContext.NonFixingMapper, cancellation).ConfigureAwait(false);
-                    if ((result.Flags & TypeFlags.AnyOrUnknown) == 0)
+                    if ((result.Flags & (TypeFlags.AnyOrUnknown | TypeFlags.Never)) == 0)
                         return result;
                     break;
                 }
@@ -548,7 +548,7 @@ internal sealed class ExpressionContexts(TypeContext context, TypeAlgebra algebr
         if (inferenceContext.ReturnMapper is { } mapper)
         {
             var result = await InstantiableAsync(type, mapper, cancellation).ConfigureAwait(false);
-            if ((result.Flags & TypeFlags.AnyOrUnknown) == 0)
+            if ((result.Flags & (TypeFlags.AnyOrUnknown | TypeFlags.Never)) == 0)
                 return result is UnionType union
                     && union.Types.Contains(context.RegularFalseType)
                     && union.Types.Contains(context.RegularTrueType)

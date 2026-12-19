@@ -150,7 +150,8 @@ public sealed partial class Binder
         SourceFileNode n => n.Statements,
         BlockNode n => n.Statements,
         ModuleBlockNode n => n.Statements,
-        CaseOrDefaultClauseNode n => n.Statements,
+        CaseClauseNode n => n.Statements,
+        DefaultClauseNode n => n.Statements,
         _ => null
     };
 

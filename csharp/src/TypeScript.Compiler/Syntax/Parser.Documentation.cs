@@ -125,7 +125,7 @@ public sealed partial class Parser
     }
 
     internal static async ValueTask<(
-        ExpressionWithTypeArgumentsNode Node,
+        TypeReferenceNode Node,
         int End,
         Diagnostic[] Diagnostics,
         NodeFlags SourceFlags)> DocumentationHeritageAsync(
@@ -136,15 +136,15 @@ public sealed partial class Parser
         parser.context |= context;
         bool braces = parser.Take(K.OpenBraceToken);
         int pos = parser.Pos;
-        SyntaxNode expression = parser.Identifier(true);
+        SyntaxNode typeName = parser.Identifier(true);
         while (parser.Take(K.DotToken))
-            expression = parser.Finish(parser.factory.NewPropertyAccessExpression(expression, null, parser.Identifier(true), 0), pos);
+            typeName = parser.Finish(parser.factory.NewQualifiedName(typeName, parser.Identifier(true)), pos);
         var arguments = await parser.TypeArgumentsCore(false).ConfigureAwait(false);
-        var node = parser.Finish(parser.factory.NewExpressionWithTypeArguments(expression, arguments), pos);
+        var node = parser.Finish(parser.factory.NewTypeReferenceNode(typeName, arguments), pos);
         if (braces)
             parser.Expected(K.CloseBraceToken);
-        foreach (var missing in expression.DescendantsAndSelf().OfType<IdentifierNode>().Where(n => n.Text.Length == 0))
-            CorrectMissingDocumentationName(parser, missing == expression && !braces ? start : missing.Pos, end);
+        foreach (var missing in typeName.DescendantsAndSelf().OfType<IdentifierNode>().Where(n => n.Text.Length == 0))
+            CorrectMissingDocumentationName(parser, missing == typeName && !braces ? start : missing.Pos, end);
         return (node, parser.Pos, parser.diagnostics.ToArray(), parser.sourceFlags);
     }
 

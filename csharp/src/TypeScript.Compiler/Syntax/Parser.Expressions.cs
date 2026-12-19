@@ -577,7 +577,7 @@ public sealed partial class Parser
                 if (Token == K.ClassKeyword)
                     return await ClassCore(true, modifiers, start).ConfigureAwait(false);
                 Error(Messages.Expression_expected);
-                return Finish(factory.NewMissingDeclaration(modifiers), start);
+                return Finish(factory.NewIdentifier(Utf8String.Empty), Pos, Pos);
             case K.NewKeyword:
                 Next();
                 if (Take(K.DotToken))
@@ -1025,5 +1025,13 @@ public sealed partial class Parser
         };
         Next();
         return Finish(node, start);
+    }
+
+    private IdentifierNode ParseImportMetaPropertyName()
+    {
+        if (Token is K.DeferKeyword or K.SourceKeyword
+            && (scanner.Flags & (TokenFlags.UnicodeEscape | TokenFlags.ExtendedUnicodeEscape)) != 0)
+            Error(Messages.Keywords_cannot_contain_escape_characters);
+        return Identifier(true);
     }
 }

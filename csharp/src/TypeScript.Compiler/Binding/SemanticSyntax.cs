@@ -129,6 +129,22 @@ internal static class SemanticSyntax
     internal static bool Generator(SyntaxNode node) => node is FunctionExpressionNode { AsteriskToken: not null }
         or FunctionDeclarationNode { AsteriskToken: not null } or MethodDeclarationNode { AsteriskToken: not null };
 
+    internal static bool ImportDeferMetaProperty(SyntaxNode? node) =>
+        node is MetaPropertyNode { KeywordToken: K.ImportKeyword, Name: IdentifierNode name } && name.Text.Span.SequenceEqual("defer"u8);
+
+    internal static bool ImportSourceMetaProperty(SyntaxNode? node) =>
+        node is MetaPropertyNode { KeywordToken: K.ImportKeyword, Name: IdentifierNode name } && name.Text.Span.SequenceEqual("source"u8);
+
+    internal static bool ImportPhaseMetaProperty(SyntaxNode? node) =>
+        ImportDeferMetaProperty(node) || ImportSourceMetaProperty(node);
+
+    internal static bool SourcePhaseImport(SyntaxNode? node) => node switch
+    {
+        ImportDeclarationNode { ImportClause: { PhaseModifier: K.SourceKeyword } } => true,
+        CallExpressionNode call => ImportSourceMetaProperty(call.Expression),
+        _ => false
+    };
+
     internal static bool TypeOnly(SyntaxNode node) => node switch
     {
         ImportClauseNode n => n.PhaseModifier == K.TypeKeyword,

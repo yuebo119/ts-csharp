@@ -113,7 +113,7 @@ internal sealed class HighlightSyntax(SourceFileNode file, CancellationToken can
                 break;
             case K.SwitchKeyword when parent is SwitchStatementNode switchParent:
                 await SwitchAsync(switchParent); break;
-            case K.CaseKeyword or K.DefaultKeyword when parent is CaseOrDefaultClauseNode && parent.Parent?.Parent is SwitchStatementNode clauseSwitch:
+            case K.CaseKeyword or K.DefaultKeyword when parent is CaseClauseNode or DefaultClauseNode && parent.Parent?.Parent is SwitchStatementNode clauseSwitch:
                 await SwitchAsync(clauseSwitch); break;
             case K.BreakKeyword or K.ContinueKeyword when parent is BreakStatementNode or ContinueStatementNode:
                 if (BreakOwner(parent) is SwitchStatementNode selection) await SwitchAsync(selection);
@@ -265,7 +265,7 @@ internal sealed class HighlightSyntax(SourceFileNode file, CancellationToken can
         var container = declaration.Parent;
         switch (container)
         {
-            case ModuleBlockNode or SourceFileNode or BlockNode or CaseOrDefaultClauseNode:
+            case ModuleBlockNode or SourceFileNode or BlockNode or CaseClauseNode or DefaultClauseNode:
                 if (kind == K.AbstractKeyword && declaration is ClassDeclarationNode { Members: { } members }) return members.Append(declaration);
                 return Statements(container);
             case ConstructorDeclarationNode or MethodDeclarationNode or FunctionDeclarationNode:
@@ -282,5 +282,5 @@ internal sealed class HighlightSyntax(SourceFileNode file, CancellationToken can
     private static IEnumerable<SyntaxNode> Members(SyntaxNode node) => node switch
     { ClassDeclarationNode n => n.Members?.AsEnumerable() ?? [], ClassExpressionNode n => n.Members?.AsEnumerable() ?? [], InterfaceDeclarationNode n => n.Members?.AsEnumerable() ?? [], TypeLiteralNode n => n.Members?.AsEnumerable() ?? [], _ => [] };
     private static IEnumerable<SyntaxNode> Statements(SyntaxNode node) => node switch
-    { SourceFileNode n => n.Statements?.AsEnumerable() ?? [], BlockNode n => n.Statements?.AsEnumerable() ?? [], ModuleBlockNode n => n.Statements?.AsEnumerable() ?? [], CaseOrDefaultClauseNode n => n.Statements?.AsEnumerable() ?? [], _ => [] };
+    { SourceFileNode n => n.Statements?.AsEnumerable() ?? [], BlockNode n => n.Statements?.AsEnumerable() ?? [], ModuleBlockNode n => n.Statements?.AsEnumerable() ?? [], CaseClauseNode n => n.Statements?.AsEnumerable() ?? [], DefaultClauseNode n => n.Statements?.AsEnumerable() ?? [], _ => [] };
 }

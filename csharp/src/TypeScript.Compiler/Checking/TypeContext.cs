@@ -173,6 +173,8 @@ public sealed class TypeContext
         return type;
     }
 
+    public LiteralType? FindStringLiteralType(Utf8String value) => strings.GetValueOrDefault(value);
+
     public LiteralType GetNumberLiteralType(double value)
     {
         // Dictionary<double, ...> uses Double.Equals, which canonicalizes NaNs
@@ -181,6 +183,8 @@ public sealed class TypeContext
             numbers.Add(value, type = new(this, TypeFlags.NumberLiteral, value));
         return type;
     }
+
+    public LiteralType? FindNumberLiteralType(double value) => numbers.GetValueOrDefault(value);
 
     public LiteralType GetBigIntLiteralType(BigInteger value)
     {

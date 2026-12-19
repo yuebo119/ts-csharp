@@ -89,6 +89,8 @@ internal sealed class EsModuleTransformer(EmitContext context, CompilerOptions o
                 Context.SetOriginal(namespaceExport, export);
                 return F.NewSyntaxList([namespaceImport, namespaceExport]);
             case CallExpressionNode call when options.RewriteRelativeImportExtensions == true && call.Arguments is { Count: > 0 }
+                && (options.DisableDynamicImportExtensionRewriting != true
+                    || call.Arguments[0] is StringLiteralNode or NoSubstitutionTemplateLiteralNode)
                 && (call.Expression?.Kind == K.ImportKeyword || (call.Flags & NodeFlags.JavaScriptFile) != 0 && call.Expression is IdentifierNode { Text: var requireText } && requireText == "require"u8 && call.Arguments.Count == 1):
                 var expression = await VisitAsync(call.Expression);
                 List<SyntaxNode> arguments = [ModuleUtilities.RewriteDynamicSpecifier(Context, call.Arguments[0], options)];

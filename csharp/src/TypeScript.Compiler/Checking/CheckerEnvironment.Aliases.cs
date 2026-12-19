@@ -13,6 +13,9 @@ internal sealed partial class CheckerEnvironment
     public ValueTask<Symbol?> TargetAsync(SyntaxNode declaration, CancellationToken cancellation)
         => AliasTargets.TargetAsync(declaration, cancellation);
 
+    public async ValueTask<Symbol?> ImportSourceModuleAsync(ImportClauseNode clause, CancellationToken cancellation)
+        => SemanticChecker is { } checker ? await checker.ImportSourceModuleAsync(clause, cancellation).ConfigureAwait(false) : null;
+
     public void CircularAlias(Symbol symbol, SyntaxNode declaration)
         => AddDiagnostic(declaration, Messages.Circular_definition_of_import_alias_0,
             [declaration is ExportAssignmentNode { Expression: IdentifierNode exported } ? exported.Text : symbol.Name]);

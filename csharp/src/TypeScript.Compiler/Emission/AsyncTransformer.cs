@@ -354,7 +354,7 @@ internal sealed class AsyncTransformer : SyntaxRewriter
                 }
                 try { return await bodyVisitor.ChildrenAsync(node); }
                 finally { parameterNames = saved; }
-            case BlockNode or SwitchStatementNode or CaseBlockNode or CaseOrDefaultClauseNode or TryStatementNode
+            case BlockNode or SwitchStatementNode or CaseBlockNode or CaseClauseNode or DefaultClauseNode or TryStatementNode
                 or DoStatementNode or WhileStatementNode or IfStatementNode or WithStatementNode or LabeledStatementNode:
                 return await bodyVisitor.ChildrenAsync(node);
             default: return await VisitAsync(node);

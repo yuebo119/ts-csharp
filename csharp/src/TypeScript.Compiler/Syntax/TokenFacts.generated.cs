@@ -140,7 +140,7 @@ public static partial class TokenFacts
         (byte)'p' => text.SequenceEqual("public"u8) ? SyntaxKind.PublicKeyword : SyntaxKind.Unknown,
         (byte)'g' => text.SequenceEqual("global"u8) ? SyntaxKind.GlobalKeyword : SyntaxKind.Unknown,
         (byte)'r' => text.SequenceEqual("return"u8) ? SyntaxKind.ReturnKeyword : SyntaxKind.Unknown,
-        (byte)'s' => text.SequenceEqual("static"u8) ? SyntaxKind.StaticKeyword : text.SequenceEqual("string"u8) ? SyntaxKind.StringKeyword : text.SequenceEqual("switch"u8) ? SyntaxKind.SwitchKeyword : text.SequenceEqual("symbol"u8) ? SyntaxKind.SymbolKeyword : SyntaxKind.Unknown,
+        (byte)'s' => text.SequenceEqual("source"u8) ? SyntaxKind.SourceKeyword : text.SequenceEqual("static"u8) ? SyntaxKind.StaticKeyword : text.SequenceEqual("string"u8) ? SyntaxKind.StringKeyword : text.SequenceEqual("switch"u8) ? SyntaxKind.SwitchKeyword : text.SequenceEqual("symbol"u8) ? SyntaxKind.SymbolKeyword : SyntaxKind.Unknown,
         (byte)'t' => text.SequenceEqual("typeof"u8) ? SyntaxKind.TypeOfKeyword : SyntaxKind.Unknown,
         (byte)'u' => text.SequenceEqual("unique"u8) ? SyntaxKind.UniqueKeyword : SyntaxKind.Unknown,
         _ => SyntaxKind.Unknown,
@@ -172,7 +172,7 @@ public static partial class TokenFacts
 
     private static SyntaxKind FromText9(ReadOnlySpan<byte> text) => text[0] switch
     {
-        (byte)'i' => text.SequenceEqual("immediate"u8) ? SyntaxKind.ImmediateKeyword : text.SequenceEqual("interface"u8) ? SyntaxKind.InterfaceKeyword : text.SequenceEqual("intrinsic"u8) ? SyntaxKind.IntrinsicKeyword : SyntaxKind.Unknown,
+        (byte)'i' => text.SequenceEqual("interface"u8) ? SyntaxKind.InterfaceKeyword : text.SequenceEqual("intrinsic"u8) ? SyntaxKind.IntrinsicKeyword : SyntaxKind.Unknown,
         (byte)'n' => text.SequenceEqual("namespace"u8) ? SyntaxKind.NamespaceKeyword : SyntaxKind.Unknown,
         (byte)'p' => text.SequenceEqual("protected"u8) ? SyntaxKind.ProtectedKeyword : SyntaxKind.Unknown,
         (byte)'s' => text.SequenceEqual("satisfies"u8) ? SyntaxKind.SatisfiesKeyword : SyntaxKind.Unknown,
@@ -317,7 +317,6 @@ public static partial class TokenFacts
     private static readonly Utf8String TextFunctionKeyword = Utf8String.Copy("function"u8);
     private static readonly Utf8String TextGetKeyword = Utf8String.Copy("get"u8);
     private static readonly Utf8String TextIfKeyword = Utf8String.Copy("if"u8);
-    private static readonly Utf8String TextImmediateKeyword = Utf8String.Copy("immediate"u8);
     private static readonly Utf8String TextImplementsKeyword = Utf8String.Copy("implements"u8);
     private static readonly Utf8String TextImportKeyword = Utf8String.Copy("import"u8);
     private static readonly Utf8String TextInKeyword = Utf8String.Copy("in"u8);
@@ -347,6 +346,7 @@ public static partial class TokenFacts
     private static readonly Utf8String TextReturnKeyword = Utf8String.Copy("return"u8);
     private static readonly Utf8String TextSatisfiesKeyword = Utf8String.Copy("satisfies"u8);
     private static readonly Utf8String TextSetKeyword = Utf8String.Copy("set"u8);
+    private static readonly Utf8String TextSourceKeyword = Utf8String.Copy("source"u8);
     private static readonly Utf8String TextStaticKeyword = Utf8String.Copy("static"u8);
     private static readonly Utf8String TextStringKeyword = Utf8String.Copy("string"u8);
     private static readonly Utf8String TextSuperKeyword = Utf8String.Copy("super"u8);
@@ -465,7 +465,6 @@ public static partial class TokenFacts
         SyntaxKind.FunctionKeyword => TextFunctionKeyword,
         SyntaxKind.GetKeyword => TextGetKeyword,
         SyntaxKind.IfKeyword => TextIfKeyword,
-        SyntaxKind.ImmediateKeyword => TextImmediateKeyword,
         SyntaxKind.ImplementsKeyword => TextImplementsKeyword,
         SyntaxKind.ImportKeyword => TextImportKeyword,
         SyntaxKind.InKeyword => TextInKeyword,
@@ -495,6 +494,7 @@ public static partial class TokenFacts
         SyntaxKind.ReturnKeyword => TextReturnKeyword,
         SyntaxKind.SatisfiesKeyword => TextSatisfiesKeyword,
         SyntaxKind.SetKeyword => TextSetKeyword,
+        SyntaxKind.SourceKeyword => TextSourceKeyword,
         SyntaxKind.StaticKeyword => TextStaticKeyword,
         SyntaxKind.StringKeyword => TextStringKeyword,
         SyntaxKind.SuperKeyword => TextSuperKeyword,

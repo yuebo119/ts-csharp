@@ -1,6 +1,6 @@
 {
     "source": "tools/scripts/tsc/ast.json",
-    "sha256": "9ab3dfc6a2ff155ec1e315c6fee3deba8fe77c74256761ed38f475296a569574",
+    "sha256": "073c96acf708431c03680aa977769794502015edce68ecd5078ee2f694cc4628",
     "kinds": 351,
     "definitions": [
         "Token",
@@ -21,7 +21,8 @@
         "WithStatement",
         "SwitchStatement",
         "CaseBlock",
-        "CaseOrDefaultClause",
+        "CaseClause",
+        "DefaultClause",
         "ThrowStatement",
         "TryStatement",
         "CatchClause",
@@ -263,12 +264,12 @@
             "disposition": "requires explicit C# field/hook mapping before syntax port completion"
         },
         {
-            "location": "$.bases.JSDocCommentBase.fields.text.private",
+            "location": "$.bases.CaseOrDefaultClauseBase.fields.FallthroughFlowNode.goOnly",
             "value": true,
             "disposition": "requires explicit C# field/hook mapping before syntax port completion"
         },
         {
-            "location": "$.nodes.definitions.CaseOrDefaultClause.members.3.goOnly",
+            "location": "$.bases.JSDocCommentBase.fields.text.private",
             "value": true,
             "disposition": "requires explicit C# field/hook mapping before syntax port completion"
         },

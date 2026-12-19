@@ -47,13 +47,18 @@ internal sealed partial class CommonJsModuleTransformer(EmitContext context, Com
                     case BlockNode or CaseBlockNode or TryStatementNode:
                         mode = Mode.Nested;
                         return await VisitEachChildAsync(node);
-                    case CaseOrDefaultClauseNode clause:
-                        var updatedClause = Context.Clone(clause);
-                        updatedClause.Expression = await VisitAsync(clause.Expression);
-                        updatedClause.Statements = await ListInAsync(clause.Statements, Mode.Nested);
-                        return updatedClause;
+                    case CaseClauseNode clause:
+                        var updatedCase = Context.Clone(clause);
+                        updatedCase.Expression = await VisitAsync(clause.Expression);
+                        updatedCase.Statements = await ListInAsync(clause.Statements, Mode.Nested);
+                        return updatedCase;
+                    case DefaultClauseNode clause:
+                        var updatedDefault = Context.Clone(clause);
+                        updatedDefault.Statements = await ListInAsync(clause.Statements, Mode.Nested);
+                        return updatedDefault;
                     case CatchClauseNode clause:
                         var updatedCatch = Context.Clone(clause);
+                        updatedCatch.VariableDeclaration = (VariableDeclarationNode?)await VisitAsync(clause.VariableDeclaration);
                         updatedCatch.Block = (BlockNode?)await InAsync(clause.Block, Mode.Nested);
                         return updatedCatch;
                     case IfStatementNode statement:

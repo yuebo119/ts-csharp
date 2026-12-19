@@ -510,7 +510,8 @@ internal sealed class ObjectLiterals(TypeContext context, CheckerLinks links, Ch
                 && node.Expression is BinaryExpressionNode { OperatorToken.Kind: SyntaxKind.InKeyword }
                 && node.Parent is not GetAccessorDeclarationNode and not SetAccessorDeclarationNode)
                 return data.ResolvedType = context.ErrorType;
-            var type = await host.CheckExpressionAsync(node.Expression!, 0, cancellation).ConfigureAwait(false);
+            var type = await algebra.RegularTypeAsync(
+                await host.CheckExpressionAsync(node.Expression!, 0, cancellation).ConfigureAwait(false), cancellation).ConfigureAwait(false);
             data.ResolvedType = type;
             if ((type.Flags & TypeFlags.Nullable) != 0
                 || !await predicates.AssignableAsync(type, TypeFlags.StringLike | TypeFlags.NumberLike | TypeFlags.ESSymbolLike,

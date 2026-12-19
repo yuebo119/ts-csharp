@@ -1134,7 +1134,7 @@ internal static class CheckerProgramTests
             || Span(nodes.OfType<ConstructorDeclarationNode>().Single()) != "protected constructor"u8
             || Span(nodes.OfType<ClassExpressionNode>().Single()) != "class"u8
             || Span(nodes.OfType<SatisfiesExpressionNode>().Single()) != "satisfies"u8
-            || Span(nodes.OfType<CaseOrDefaultClauseNode>().First()) != "case 1:"u8)
+            || Span(nodes.OfType<CaseClauseNode>().First()) != "case 1:"u8)
             throw new InvalidOperationException("Checker error ranges");
         Utf8String[] arguments = ["original"u8];
         var owned = CheckerDiagnostic.Create(nodes.OfType<VariableDeclarationNode>().First(), Messages.Cannot_find_name_0, arguments);

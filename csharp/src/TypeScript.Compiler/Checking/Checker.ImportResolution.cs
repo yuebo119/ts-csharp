@@ -22,6 +22,8 @@ internal sealed partial class Checker
         bool reportUnresolved = true)
     {
         cancellation.ThrowIfCancellationRequested();
+        if (specifier is not null && SemanticSyntax.SourcePhaseImport(specifier.Parent))
+            return null;
         Utf8String? moduleName = specifier switch
         {
             StringLiteralNode text => text.Text,

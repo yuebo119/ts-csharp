@@ -48,7 +48,7 @@ internal sealed partial class ApiSnapshotData
         return RpcResponse.Json(writer =>
         {
             writer.WriteStartObject(); writer.WriteNumber("id"u8, id); writer.WriteNumber("flags"u8, (uint)type.Flags);
-            writer.WriteNumber("objectFlags"u8, type is ObjectType ? (uint)type.ObjectFlags : 0);
+            writer.WriteNumber("objectFlags"u8, type is ObjectType ? (uint)(type.ObjectFlags & ~ObjectFlags.UnresolvedMembers) : 0);
             writer.WriteBoolean("isTupleType"u8, type is TypeReference { Target: TupleType });
             writer.WriteBoolean("isThisType"u8, type is TypeParameter { IsThisType: true });
             writer.WritePropertyName("value"u8);

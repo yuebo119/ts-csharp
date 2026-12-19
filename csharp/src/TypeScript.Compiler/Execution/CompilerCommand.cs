@@ -115,7 +115,12 @@ public sealed partial class CompilerCommand : IAsyncDisposable
         var config = configPath is { } path ? parser.Parse(path, options, cancellation)
             : new ParsedConfig(default, options, command.FileNames, [], [], []);
         if (configPath is not null && config.SourceFile is null) return ReportErrors(config.Diagnostics, CompilerExitStatus.DiagnosticsWithOutputsGenerated);
-        if (options.ShowConfig == true) { ShowConfig(config); return CompilerExitStatus.Success; }
+        if (options.ShowConfig == true)
+        {
+            if (config.Diagnostics.Length != 0) return ReportErrors(config.Diagnostics, CompilerExitStatus.DiagnosticsWithOutputsSkipped);
+            ShowConfig(config);
+            return CompilerExitStatus.Success;
+        }
         if (config.Options.Watch == true)
         {
             projectWatch = new(fileSystem, currentDirectory, config, options, libraryDirectory, watchBackend, mapperHost, output, hashWithText);

@@ -219,7 +219,7 @@ internal static class ReferenceSyntax
         ReturnStatementNode n => n.Expression,
         WithStatementNode n => n.Expression,
         SwitchStatementNode n => n.Expression,
-        CaseOrDefaultClauseNode n => n.Expression,
+        CaseClauseNode n => n.Expression,
         ThrowStatementNode n => n.Expression,
         TypeAssertionNode n => n.Expression,
         AsExpressionNode n => n.Expression,

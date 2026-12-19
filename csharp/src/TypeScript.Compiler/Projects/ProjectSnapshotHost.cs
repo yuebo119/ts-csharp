@@ -254,7 +254,7 @@ public sealed class ProjectSnapshotHost : IAsyncDisposable
             foreach (Utf8String name in new Utf8String[] { "allowJs"u8, "allowImportingTsExtensions"u8, "strictNullChecks"u8,
                 "strictFunctionTypes"u8, "sourceMap"u8, "allowNonTsExtensions"u8, "resolveJsonModule"u8 }) result.SetRaw(name, "true"u8);
             result.SetRaw("module"u8, "\"esnext\""u8); result.SetRaw("moduleResolution"u8, "\"bundler\""u8);
-            result.SetRaw("target"u8, "\"es2025\""u8); result.SetRaw("jsx"u8, "\"react-jsx\""u8);
+            result.SetRaw("target"u8, "\"es2026\""u8); result.SetRaw("jsx"u8, "\"react-jsx\""u8);
             return result;
         }
 

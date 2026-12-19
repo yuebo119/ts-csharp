@@ -1,10 +1,10 @@
 import { readFile, writeFile, readdir, mkdir } from "node:fs/promises";
 import assert from "node:assert/strict";
 import path from "node:path";
-import { root, sha256 } from "./common.mjs";
+import { referenceRoot, root, sha256 } from "./common.mjs";
 
 const sourceFile = "tsc/internal/lsp/lsproto/lsp_generated.go";
-const source = (await readFile(path.join(root, sourceFile), "utf8")).replaceAll("\r", "");
+const source = (await readFile(path.join(referenceRoot, sourceFile), "utf8")).replaceAll("\r", "");
 const types = new Map([...source.matchAll(/^type (\w+) (?:= )?([^\n]+)/gm)]
     .map(m => [m[1], { type: m[2] }]));
 for (const m of source.matchAll(/^type (\w+) struct \{\n([\s\S]*?)^\}/gm)) types.get(m[1]).body = m[2];
@@ -24,19 +24,30 @@ for (const method of ["window/logMessage", "textDocument/publishDiagnostics", "t
 for (const method of ["$/setTrace", "$/cancelRequest"]) requests[method] = infos.find(x => x.method === method).params;
 const schemas = {};
 function reference(type) { build(type); return type; }
-function branch(body) {
+function branch(body, def) {
+    const discriminated = body.match(/scanDiscriminatedStruct\(dec, "[^"]+", "([^"]+)"\)/);
     const sw = body.match(/^(\t*)switch (.+) \{$/m);
     if (sw) {
         const start = sw.index + sw[0].length, indent = sw[1];
         const end = body.indexOf(`\n${indent}}`, start);
         if (end < 0) throw new Error("Unclosed switch");
+        if (discriminated && sw[2].includes("discriminatorValue")) {
+            const arms = [...body.slice(start, end).matchAll(/^(\t*)(case (.+)|default):[^\n]*\n([\s\S]*?)(?=^\1(?:case |default:)|$)/gm)];
+            const cases = {};
+            for (const arm of arms) {
+                const value = branch(arm[4], def);
+                const labels = arm[3] ? arm[3].split(", ") : ["default"];
+                for (const label of labels) cases[label.startsWith("'") ? label.slice(1, -1) : label.startsWith("`") ? label.slice(1, -1) : label] = value;
+            }
+            return { kind: "tag", field: discriminated[1], cases };
+        }
         const arms = [...body.slice(start, end).matchAll(new RegExp(`^${indent}(case (.+)|default):[^\\n]*\\n([\\s\\S]*?)(?=^${indent}(?:case |default:)|$)`, "gm"))];
         const cases = {};
         for (let i = 0; i < arms.length; i++) {
             // Find the next case at this indentation, not the end of a line.
             const armStart = start + arms[i].index + arms[i][0].indexOf("\n") + 1;
             const armEnd = i + 1 < arms.length ? start + arms[i + 1].index : end;
-            const value = branch(body.slice(armStart, armEnd));
+            const value = branch(body.slice(armStart, armEnd), def);
             const labels = arms[i][2] ? arms[i][2].split(", ") : ["default"];
             for (const label of labels) cases[label.startsWith("'") ? label.slice(1, -1) : label.startsWith("`") ? label.slice(1, -1) : label] = value;
         }
@@ -47,6 +58,13 @@ function branch(body) {
         if (field) return { kind: "tag", field: field[1], cases };
         throw new Error(`Unknown union switch: ${sw[2]}`);
     }
+    const discriminatedArm = body.match(/unmarshalDiscriminatedArm\(state, &o\.(\w+)\)/);
+    if (discriminatedArm) {
+        const fieldLine = def?.body.match(new RegExp(`^\\t${discriminatedArm[1]}\\s+(\\S+)`, "m"));
+        if (!fieldLine) throw new Error(`Missing discriminated arm field: ${discriminatedArm[1]}`);
+        return { kind: "ref", type: reference(fieldLine[1].replace(/^\*/, "")) };
+    }
+    if (body.includes("invalidDiscriminator()")) return { kind: "invalid" };
     const alloc = body.match(/o\.\w+ = new\((.+)\)/);
     if (alloc) return { kind: "ref", type: reference(alloc[1] === "kind == 't'" ? "bool" : alloc[1]) };
     const candidates = [...body.matchAll(/var v\w+ (.+)/g)].map(m => reference(m[1]));
@@ -82,14 +100,14 @@ function build(type) {
             const fields = [...def.body.matchAll(/^\t\w+\s+(.+?)\s+`json:"([^",]+)[^"]*"([^`]*)`/gm)]
                 .map(m => ({ name: m[2], type: reference(m[1]), required: m[3].includes("required"), rejectNull: !!nilable(m[1]) && !m[3].includes("nullable") }));
             schema = { kind: "object", fields };
-        } else if (decoder) schema = branch(decoder);
+        } else if (decoder) schema = branch(decoder, def);
         else throw new Error(`Missing decoder: ${type}`);
     }
     schemas[type] = schema;
 }
 for (const type of [...Object.values(requests), ...Object.values(responses)]) build(type);
 // Include the original codec test targets, including types not used by the server.
-const originalTests = await readFile(path.join(root, "tsc/internal/lsp/lsproto/lsp_json_test.go"), "utf8");
+const originalTests = await readFile(path.join(referenceRoot, "tsc/internal/lsp/lsproto/lsp_json_test.go"), "utf8");
 for (const m of originalTests.matchAll(/(?:new\(|&)(\w+)(?:\)|\{)/g)) if (types.has(m[1])) build(m[1]);
 for (const m of originalTests.matchAll(/\bvar \w+ (\w+)/g)) if (types.has(m[1])) build(m[1]);
 const data = { sourceFile, sourceSha256: sha256(source), requests, responses, schemas };

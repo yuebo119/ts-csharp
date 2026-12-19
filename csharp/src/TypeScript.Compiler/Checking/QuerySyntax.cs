@@ -147,7 +147,7 @@ internal static class QuerySyntax
                     return n.Expression == node;
                 case SwitchStatementNode n:
                     return n.Expression == node;
-                case CaseOrDefaultClauseNode n:
+                case CaseClauseNode n:
                     return n.Expression == node;
                 case ThrowStatementNode n:
                     return n.Expression == node;

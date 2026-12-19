@@ -80,8 +80,11 @@ internal sealed partial class CommonJsModuleTransformer
     private async ValueTask<SyntaxNode> CallAsync(CallExpressionNode node)
     {
         bool import = node.Expression?.Kind == K.ImportKeyword;
-        bool rewrite = options.RewriteRelativeImportExtensions == true && (import && node.Arguments is { Count: > 0 }
-            || (node.Flags & NodeFlags.JavaScriptFile) != 0 && node.Expression is IdentifierNode { Text: var name } && name == "require"u8 && node.Arguments is { Count: 1 });
+        bool rewrite = options.RewriteRelativeImportExtensions == true
+            && (options.DisableDynamicImportExtensionRewriting != true
+                || node.Arguments is { Count: > 0 } && node.Arguments[0] is StringLiteralNode or NoSubstitutionTemplateLiteralNode)
+            && (import && node.Arguments is { Count: > 0 }
+                || (node.Flags & NodeFlags.JavaScriptFile) != 0 && node.Expression is IdentifierNode { Text: var name } && name == "require"u8 && node.Arguments is { Count: 1 });
         bool transformImport = !(options.EmitModule is >= ModuleKind.Node16 and <= ModuleKind.NodeNext or ModuleKind.Preserve)
             && moduleFormat(source!) < ModuleKind.ES2015;
         if (import && transformImport)

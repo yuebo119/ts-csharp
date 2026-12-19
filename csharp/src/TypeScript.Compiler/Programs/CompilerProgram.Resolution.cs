@@ -17,8 +17,8 @@ public sealed partial class CompilerProgram
         ScriptTarget.ESNext => Utf8Literals.LibEsnextFullDTs,
         ScriptTarget.ES2015 => Utf8Literals.LibEs6DTs,
         ScriptTarget.ES5 => Utf8Literals.LibDTs,
-        >= ScriptTarget.ES2016 and <= ScriptTarget.ES2025 => Utf8String.Concat(Utf8Literals.LibEs, Utf8String.Format(options.EmitTargetYear), Utf8Literals.FullDTs),
-        _ => Utf8Literals.LibEs2025FullDTs
+        >= ScriptTarget.ES2016 and <= ScriptTarget.ES2026 => Utf8String.Concat(Utf8Literals.LibEs, Utf8String.Format(options.EmitTargetYear), Utf8Literals.FullDTs),
+        _ => Utf8Literals.LibEs2026FullDTs
     };
 
     internal ModuleOptionKind EmitModuleFormat(SourceFileNode source)

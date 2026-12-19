@@ -3,6 +3,7 @@ using TypeScript.Compiler.Ast;
 using TypeScript.Compiler.Binding;
 using TypeScript.Compiler.Diagnostics;
 using TypeScript.Compiler.Syntax;
+using TypeScript.Compiler.Semantics;
 
 namespace TypeScript.Compiler.Checking;
 
@@ -290,19 +291,37 @@ internal sealed partial class Checker
                 foreach (var tag in tags.OfType<JSDocAugmentsTagNode>())
                 {
                     var annotated = tag.ClassName!;
-                    if (await IdenticalAsync(
-                        await Nodes.FromNodeAsync(annotated, cancellation).ConfigureAwait(false),
-                        baseType,
-                        cancellation).ConfigureAwait(false))
-                        continue;
+                    var sourceType = await Nodes.FromNodeAsync(annotated, cancellation).ConfigureAwait(false);
+                    var sourceName = LastEntityNameIdentifier(annotated.TypeName);
                     static IdentifierNode? Name(SyntaxNode? value) => value switch
                     {
                         IdentifierNode name => name,
                         PropertyAccessExpressionNode { Name: IdentifierNode name } => name,
                         _ => null
                     };
-                    if (Name(baseNode.Expression) is { } baseName && Name(annotated.Expression) is { } name)
-                        Error(name, DiagnosticCode.JSDoc01DoesNotMatchTheExtends2Clause, tag.TagName!.Text, name.Text, baseName.Text);
+                    if (baseNode.Expression is { } baseExpression && ConstantEvaluator.EntityName(baseExpression))
+                    {
+                        if (await IdenticalAsync(sourceType, baseType, cancellation).ConfigureAwait(false))
+                            continue;
+                        if (Name(baseExpression) is { } baseName && sourceName is { } name)
+                            Error(name, DiagnosticCode.JSDoc01DoesNotMatchTheExtends2Clause, tag.TagName!.Text, name.Text, baseName.Text);
+                    }
+                    else if (sourceName is { } mismatchedName && baseNode.Expression is { } rawExpression
+                        && !await Relations.RelatedAsync(baseType, sourceType, RelationKind.Assignable, cancellation).ConfigureAwait(false))
+                    {
+                        var source = SemanticSyntax.Source(node);
+                        var expressionText = source is not null && rawExpression.Pos >= 0 && rawExpression.End >= rawExpression.Pos
+                            ? source.Source.Text[rawExpression.Pos..rawExpression.End]
+                            : default;
+                        Error(mismatchedName, DiagnosticCode.JSDoc01DoesNotMatchTheExtends2Clause, tag.TagName!.Text, mismatchedName.Text, expressionText);
+                    }
                 }
     }
+
+    private static IdentifierNode? LastEntityNameIdentifier(SyntaxNode? name) => name switch
+    {
+        IdentifierNode identifier => identifier,
+        QualifiedNameNode { Right: IdentifierNode right } => right,
+        _ => null,
+    };
 }

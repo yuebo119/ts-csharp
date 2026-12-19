@@ -59,7 +59,7 @@ public sealed partial class LanguageServiceDocument
             Utf8String label = default;
             for (int i = 0; i < expressions.Count; i++)
             {
-                var clause = factory.NewCaseOrDefaultClause(K.CaseClause, expressions[i], new([]));
+                var clause = factory.NewCaseClause(expressions[i], new([]));
                 if (i == 0) label = plain.Print(clause, cancellation: cancellation) + " ..."u8;
                 else result.Append(preferences.FormatCodeSettings.NewLineCharacter);
                 result.Append(capabilities.Snippets ? await printer.PrintAsync(clause, File, cancellation) : plain.Print(clause, cancellation: cancellation));

@@ -211,9 +211,9 @@ public sealed partial class Scanner
 
     public SyntaxKind ScanJsxIdentifier()
     {
-        if (Kind < SyntaxKind.Identifier)
+        if (Kind < SyntaxKind.Identifier || Kind == SyntaxKind.PrivateIdentifier)
             return Kind;
-        bool privateName = text[TokenStart] == '#';
+        bool privateName = false;
         pos = TokenStart + (privateName ? 1 : 0);
         return Kind = ScanIdentifier(privateName, true, out SyntaxKind identifierKind) ? identifierKind : IdentifierKind(Value);
     }

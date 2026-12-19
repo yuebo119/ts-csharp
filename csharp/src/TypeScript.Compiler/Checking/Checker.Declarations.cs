@@ -80,7 +80,9 @@ internal sealed partial class Checker
                         if (await Relations.ExplainAsync(withThis, target, RelationKind.Assignable, cancellation) is { } explanation)
                             await ReportRelationMessageAsync(
                                 node.Name,
-                                DiagnosticCode.Interface0IncorrectlyExtendsInterface1,
+                                (baseType.Flags & TypeFlags.TypeParameter) != 0
+                                    ? DiagnosticCode.Interface0CannotExtendTypeParameter1
+                                    : DiagnosticCode.Interface0IncorrectlyExtendsInterface1,
                                 withThis,
                                 target,
                                 RelationKind.Assignable,

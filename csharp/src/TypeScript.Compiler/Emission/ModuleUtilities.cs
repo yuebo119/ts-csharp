@@ -12,8 +12,12 @@ internal static class ModuleUtilities
 {
     internal static SyntaxNode? RewriteSpecifier(EmitContext context, SyntaxNode? node, CompilerOptions options)
     {
-        if (options.RewriteRelativeImportExtensions != true || node is not StringLiteralNode literal) return node;
-        var text = literal.Text;
+        if (options.RewriteRelativeImportExtensions != true
+            || node is not (StringLiteralNode or NoSubstitutionTemplateLiteralNode)) return node;
+        Utf8String text;
+        TokenFlags tokenFlags;
+        if (node is StringLiteralNode literal) { text = literal.Text; tokenFlags = literal.TokenFlags; }
+        else { var template = (NoSubstitutionTemplateLiteralNode)node; text = template.Text; tokenFlags = template.TemplateFlags; }
         if (!(text.StartsWith("./"u8) || text.StartsWith("../"u8))
             || text.EndsWith(".d.ts"u8) || text.EndsWith(".d.mts"u8) || text.EndsWith(".d.cts"u8)) return node;
         int length;
@@ -23,7 +27,9 @@ internal static class ModuleUtilities
         else if (text.EndsWith(".cts"u8)) { length = 4; extension = ".cjs"u8; }
         else if (text.EndsWith(".ts"u8)) { length = 3; extension = ".js"u8; }
         else return node;
-        var result = context.Factory.NewStringLiteral(text[..^length] + extension, literal.TokenFlags);
+        SyntaxNode result = node is NoSubstitutionTemplateLiteralNode
+            ? context.Factory.NewNoSubstitutionTemplateLiteral(text[..^length] + extension, tokenFlags)
+            : context.Factory.NewStringLiteral(text[..^length] + extension, tokenFlags);
         context.SetOriginal(result, node);
         context.SetCommentRange(result, new(node.Pos, node.End));
         context.SetSourceMapRange(result, new(node.Pos, node.End));

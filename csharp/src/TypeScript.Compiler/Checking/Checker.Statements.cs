@@ -99,7 +99,8 @@ internal sealed partial class Checker
         SourceFileNode file => file.Statements,
         BlockNode block => block.Statements,
         ModuleBlockNode block => block.Statements,
-        CaseOrDefaultClauseNode clause => clause.Statements,
+        CaseClauseNode clause => clause.Statements,
+        DefaultClauseNode clause => clause.Statements,
         _ => null
     };
 
@@ -165,9 +166,9 @@ internal sealed partial class Checker
         AmbientStatement(node);
         var expression = await Expressions.CheckAsync(node.Expression!, cancellation: cancellation).ConfigureAwait(false);
         bool sawDefault = false, reportedDefault = false;
-        foreach (CaseOrDefaultClauseNode clause in ((CaseBlockNode)node.CaseBlock!).Clauses!)
+        foreach (SyntaxNode clause in ((CaseBlockNode)node.CaseBlock!).Clauses!)
         {
-            if (clause.Kind == SyntaxKind.DefaultClause && !reportedDefault)
+            if (clause is DefaultClauseNode && !reportedDefault)
             {
                 if (sawDefault)
                 {
@@ -177,7 +178,7 @@ internal sealed partial class Checker
                 }
                 sawDefault = true;
             }
-            if (clause.Expression is { } value)
+            if (clause is CaseClauseNode { Expression: { } value })
             {
                 var caseType = await Expressions.CheckAsync(value, cancellation: cancellation).ConfigureAwait(false);
                 if ((caseType.Flags & TypeFlags.Nullable) == 0
@@ -191,7 +192,8 @@ internal sealed partial class Checker
                         DiagnosticCode.Type0IsNotComparableToType1,
                         cancellation).ConfigureAwait(false);
             }
-            foreach (var statement in clause.Statements!)
+            var statements = clause is CaseClauseNode caseClause ? caseClause.Statements : ((DefaultClauseNode)clause).Statements;
+            foreach (var statement in statements!)
                 await CheckSourceElementAsync(statement, cancellation).ConfigureAwait(false);
             if (program.Symbols.Program.Configuration.Options.NoFallthroughCasesInSwitch == true
                 && program.Symbols.Binding(clause)?.Get(clause)?.EndFlow is { } flow && await FlowTypes.Reachability.ReachableAsync(
