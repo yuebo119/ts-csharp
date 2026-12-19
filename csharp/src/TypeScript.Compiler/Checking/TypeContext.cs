@@ -343,9 +343,10 @@ public sealed class TypeContext
         if (alias is not null)
             foreach (var argument in alias.TypeArguments)
                 RequireOwned(argument);
-        var key = (TypeCacheKey.Instantiation([objectType, indexType], alias, false), flags);
+        var persistent = flags & AccessFlags.Persistent;
+        var key = (TypeCacheKey.Instantiation([objectType, indexType], alias, false), persistent);
         if (!indexedAccesses.TryGetValue(key, out var result))
-            indexedAccesses.Add(key, result = new(this, objectType, indexType, flags & AccessFlags.Persistent) { Alias = alias });
+            indexedAccesses.Add(key, result = new(this, objectType, indexType, persistent) { Alias = alias });
         return result;
     }
 

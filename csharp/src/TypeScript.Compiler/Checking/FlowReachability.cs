@@ -158,7 +158,9 @@ internal sealed class FlowReachability(IFlowGraphHost host)
                 {
                     if (postSuper.TryGetValue(flow, out bool cached))
                         return cached;
-                    postSuper[flow] = await PostSuperWorkerAsync(flow, reductions, true, cancellation).ConfigureAwait(false);
+                    var resolved = await PostSuperWorkerAsync(flow, reductions, true, cancellation).ConfigureAwait(false);
+                    postSuper[flow] = resolved;
+                    return resolved;
                 }
                 skipCache = false;
             }

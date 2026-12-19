@@ -46,6 +46,7 @@ internal sealed class TypeVariables(Func<TypeReference, CancellationToken, Value
                         }
             }
             result |= (flags & O.Anonymous) != 0 && type.Symbol is { Declarations.Length: > 0 } symbol
+                && symbol.Declarations[0] is not (SourceFileNode or ModuleDeclarationNode)
                 && (symbol.Flags & (SymbolFlags.Function | SymbolFlags.Method | SymbolFlags.Class | SymbolFlags.TypeLiteral | SymbolFlags.ObjectLiteral)) != 0
                 || (flags & (O.Mapped | O.ReverseMapped | O.ObjectRestType | O.InstantiationExpressionType)) != 0;
         }

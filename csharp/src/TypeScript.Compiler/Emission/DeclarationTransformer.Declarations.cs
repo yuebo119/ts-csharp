@@ -470,25 +470,25 @@ internal sealed partial class DeclarationTransformer
         else name = Context.NewUniqueName(exportEquals && (source.Flags & NodeFlags.JavaScriptFile) != 0 ? "_exports"u8 : "_default"u8, new(GeneratedIdentifierFlags.Optimistic));
         cjsAssignmentName = name;
         var modifiers = needsDeclare ? new NodeList([F.NewToken(K.DeclareKeyword)]) : null;
-        if (unwrapped is ClassExpressionNode type)
-        {
-            var declaration = Located(await ClassExpressionAsync(type, name, modifiers), input);
-            var export = F.NewExportAssignment(null, exportEquals, null, name);
-            Context.AddFlags(export, EmitFlags.NoComments);
-            return F.NewSyntaxList([export, declaration]);
-        }
-        if (unwrapped.HasFunctionSignature)
-        {
-            var declaration = Located(await PromoteFunctionAsync(unwrapped, name, modifiers, (assignment as ITypedNode)?.Type), input);
-            var export = F.NewExportAssignment(null, exportEquals, null, name);
-            Context.AddFlags(export, EmitFlags.NoComments);
-            return F.NewSyntaxList([export, declaration]);
-        }
         var saved = SaveContext();
         tracker.PushErrorFallbackNode(assignment);
         try
         {
             tracker.Diagnostic = new(null, _ => new(input, Messages.Default_export_of_the_module_has_or_is_using_private_name_0));
+            if (unwrapped is ClassExpressionNode type)
+            {
+                var declaration = Located(await ClassExpressionAsync(type, name, modifiers), input);
+                var export = F.NewExportAssignment(null, exportEquals, null, name);
+                Context.AddFlags(export, EmitFlags.NoComments);
+                return F.NewSyntaxList([export, declaration]);
+            }
+            if (unwrapped.HasFunctionSignature)
+            {
+                var declaration = Located(await PromoteFunctionAsync(unwrapped, name, modifiers, (assignment as ITypedNode)?.Type), input);
+                var export = F.NewExportAssignment(null, exportEquals, null, name);
+                Context.AddFlags(export, EmitFlags.NoComments);
+                return F.NewSyntaxList([export, declaration]);
+            }
             var initializer = Primitive(unwrapped) ? await checker.CreateLiteralConstForEmitAsync(assignment, Context, Cancellation) : null;
             var inferredType = initializer is null ? await EnsureTypeAsync(assignment) : null;
             var statement = Located(F.NewVariableStatement(modifiers,

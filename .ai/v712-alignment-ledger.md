@@ -3,7 +3,7 @@
 上游范围：`f29aeb9f825d96feea27841f3f7342dbf0df68a8`（2026-09-19）→ `v7.1.2` = `715a8bf8d11b6ffac48be74167ea8caefa09e7a7`（2026-12-17）。
 本账本收录触及编译器/客户端/生成脚本、且非纯测试的 379 个上游提交。状态：`[ ]` 待处理 / `[~]` 部分移植 / `[x]` 已验证对齐 / `[-]` 判定无需 C# 改动（附理由）。
 
-本轮已移植并验证（2026-12-19）：`75e50a46dd`、`e3d3877568`、`23091b541b`、`0f7a537886`、`551bdf887d`、`62b4f963d1`、`cfca676d8a`、`298282deda`、`b5f1effdc2`、`1d7796ad18`、`9382f4f26d`、`2f9fd09a10`、`87c44d6c7d`、`745e055078`、`31afaaef3f`、`1d0c7e9702`、`11bd5190e6`、`f8ee3a2254`、`b96365b4ed`、`648048e913`、`c696807428`、`c1181741ae`、`7ad39ee444`、`e5ae01b9ef`、`c46bcd6089`、`f2dc8795ef`、`5b20f2000e`、`9dcc382220`、`9973e1c8b5`；另有 `e8fd69fc1e`（选项模型迁移）等资产类提交。行状态将在下一批次按提交逐条回写。
+本轮已移植并验证（2026-12-19）：`75e50a46dd`、`e3d3877568`、`23091b541b`、`0f7a537886`、`551bdf887d`、`62b4f963d1`、`cfca676d8a`、`298282deda`、`b5f1effdc2`、`1d7796ad18`、`9382f4f26d`、`2f9fd09a10`、`87c44d6c7d`、`745e055078`、`31afaaef3f`、`1d0c7e9702`、`11bd5190e6`、`f8ee3a2254`、`b96365b4ed`、`648048e913`、`c696807428`、`c1181741ae`、`7ad39ee444`、`e5ae01b9ef`、`c46bcd6089`、`f2dc8795ef`、`5b20f2000e`、`9dcc382220`、`9973e1c8b5`；另有 `e8fd69fc1e`（选项模型迁移）等资产类提交。以上 29 条已在账本行状态中标记为 `[x]`；阶段 8 继续标记 `eebb8dc407`、`056d69edb8`、`5a757e98d3`、`58fb153dbe` 为 `[x]`（累计 33 条），`838ee5de25` 与 `15dee00a1c` 为 `[~]`（声明发射已对齐，递归深度差 1 层与缓存键待补）；阶段 9 标记 `a2fcfdeb25`、`11648117da`、`7355d6de17` 为 `[x]`（累计 36 条），`8a8b103d5a` 为 `[-]`（C# 的 AggregateAsync 已在拼接前判空，Go 与 C# 该用例诊断一致）；阶段 10 继续标记 `7d744e3caf`、`3f953582b8` 为 `[x]`（累计 38 条），其余条目仍待逐条处理。
 
 | 状态 | 提交 | 日期 | 领域 | 上游提交说明 |
 | --- | --- | --- | --- | --- |
@@ -18,40 +18,40 @@
 | [ ] | `9bf8d16d09` | 2026-12-09 | 执行/项目/增量/宿主 | 🤖 Pick PR #65879 (Ensure content mapper packages are ...) into release-7.1 (#65885) |
 | [ ] | `8659af1eb2` | 2026-12-09 | Checker/配置/模块解析/语言服务/LSP/API/客户端/执行/项目/增量/宿主 | 🤖 Pick PR #65848 (Fix content mapper bugs with projec...) into release-7.1 (#65858) |
 | [ ] | `dd4f06011c` | 2026-12-04 | 语法/AST/Binder/Checker/语言服务/LSP | 🤖 Pick PR #65665 (Fix more LS escaping related bugs) into release-7.1 (#65792) |
-| [ ] | `8a8b103d5a` | 2026-12-03 | Checker | 🤖 Pick PR #65398 (fix(checker): avoid crashing on inv...) into release-7.1 (#65773) |
+| [-] | `8a8b103d5a` | 2026-12-03 | Checker | 🤖 Pick PR #65398 (fix(checker): avoid crashing on inv...) into release-7.1 (#65773) |
 | [ ] | `5987069e5c` | 2026-12-03 | 配置/模块解析 | Bump version to 7.1.1-rc |
 | [ ] | `872ef782e0` | 2026-12-03 | 语法/AST/Binder/API/客户端 | Fix `isNameFirst` effect on Go VisitEachChild and RemoteNode.forEachChild (#65769) |
-| [ ] | `11648117da` | 2026-12-02 | Checker | Return declared type from getTypeAtLocation for names inside type references (#65761) |
+| [x] | `11648117da` | 2026-12-02 | Checker | Return declared type from getTypeAtLocation for names inside type references (#65761) |
 | [ ] | `510df88ada` | 2026-12-02 | Checker | Fix NodeBuilder porting bug (#65753) |
 | [ ] | `d51b64b7aa` | 2026-12-02 | 语言服务/LSP/API/客户端 | Normalize URI-valued DocumentIdentifier inputs (#65646) |
-| [ ] | `23091b541b` | 2026-12-01 | 语法/AST/Binder | Parse readonly.Something and keyof.Other (#65669) |
+| [x] | `23091b541b` | 2026-12-01 | 语法/AST/Binder | Parse readonly.Something and keyof.Other (#65669) |
 | [ ] | `091247c9f5` | 2026-12-01 | Checker | Also track increasing type IDs for base constraint walks (#65555) |
 | [ ] | `265968360d` | 2026-12-01 | API/客户端 | Append decoded AST children into reserved list storage (#65750) |
 | [ ] | `4b2efbfc27` | 2026-12-01 | Checker | Build set instead of binary searching for denormalized origins (#65619) |
 | [ ] | `a2287367ff` | 2026-12-01 | 语法/AST/Binder | Fix language service crash on super type arguments before a template literal (#65699) |
-| [ ] | `648048e913` | 2026-12-01 | Checker | Fix issue in `getNarrowedTypeWorker` (#65745) |
+| [x] | `648048e913` | 2026-12-01 | Checker | Fix issue in `getNarrowedTypeWorker` (#65745) |
 | [ ] | `02712d1675` | 2026-12-01 | Checker | Inline the common fast-fail of isSimpleTypeRelatedTo (#65038) |
 | [ ] | `0fe802e560` | 2026-11-30 | Checker | Fast-reject string/template literals against template literal targets (#65734) |
 | [ ] | `c4c1873e1f` | 2026-11-30 | Checker/API/客户端 | Add ConditionalTypeRoot to API (#65739) |
 | [ ] | `f4955a8b6e` | 2026-11-30 | API/客户端 | Update PGO file (#65736) |
-| [ ] | `1d7796ad18` | 2026-11-30 | 执行/项目/增量/宿主 | Report tsconfig errors and exit non-zero for `tsc --showConfig` (#65732) |
-| [ ] | `7355d6de17` | 2026-11-30 | 发射/变换/打印 | Fix declaration emit crash on inaccessible heritage types (#64952) |
-| [ ] | `9382f4f26d` | 2026-11-30 | 语言服务/LSP | Match document highlights by file path (#65681) |
+| [x] | `1d7796ad18` | 2026-11-30 | 执行/项目/增量/宿主 | Report tsconfig errors and exit non-zero for `tsc --showConfig` (#65732) |
+| [x] | `7355d6de17` | 2026-11-30 | 发射/变换/打印 | Fix declaration emit crash on inaccessible heritage types (#64952) |
+| [x] | `9382f4f26d` | 2026-11-30 | 语言服务/LSP | Match document highlights by file path (#65681) |
 | [ ] | `4306a02488` | 2026-11-30 | Checker | Limit --generateTrace display text to anonymous and literal types (#65685) |
 | [ ] | `bf17285655` | 2026-11-30 | 发射/变换/打印 | Preserve nested CommonJS bindings in declaration emit (#65720) |
 | [ ] | `6cefc2e818` | 2026-11-30 | Checker/API/客户端 | [API] Union origin and unique symbols (#65740) |
 | [ ] | `6d32887ee8` | 2026-11-30 | Checker/配置/模块解析/语言服务/LSP/API/客户端/执行/项目/增量/宿主 | Fix module resolution fallback to declaration files of content mapper extensions outside their `include` patterns so `allowArbitraryExtensions` can still work (#65737) |
-| [ ] | `cfca676d8a` | 2026-11-30 | 诊断/数据/lib | Fix enum exponentiation folding at the int64 boundary (#65716) |
+| [x] | `cfca676d8a` | 2026-11-30 | 诊断/数据/lib | Fix enum exponentiation folding at the int64 boundary (#65716) |
 | [ ] | `ff58cae186` | 2026-11-30 | API/客户端 | Check public API for export completeness, fix missing exports (#65676) |
 | [ ] | `6327ae1667` | 2026-11-26 | 发射/变换/打印 | fix(65682): preserve export bindings in commonjs postfix updates (#65701) |
-| [ ] | `c696807428` | 2026-11-26 | 发射/变换/打印 | fix(65695): rewrite references in commonjs catch bindings (#65702) |
-| [ ] | `eebb8dc407` | 2026-11-26 | Checker | Fixed mapped types not being considered as homomorphic with substitution constraints (#63905) |
-| [ ] | `5a757e98d3` | 2026-11-25 | Checker | Cache the constraint of generic indexed access types (#65664) |
-| [ ] | `298282deda` | 2026-11-25 | Checker | Enum.A & "a" should be Enum.A and not never (#65658) |
+| [x] | `c696807428` | 2026-11-26 | 发射/变换/打印 | fix(65695): rewrite references in commonjs catch bindings (#65702) |
+| [x] | `eebb8dc407` | 2026-11-26 | Checker | Fixed mapped types not being considered as homomorphic with substitution constraints (#63905) |
+| [x] | `5a757e98d3` | 2026-11-25 | Checker | Cache the constraint of generic indexed access types (#65664) |
+| [x] | `298282deda` | 2026-11-25 | Checker | Enum.A & "a" should be Enum.A and not never (#65658) |
 | [ ] | `3713de033d` | 2026-11-25 | 配置/模块解析/执行/项目/增量/宿主/诊断/数据/lib | Avoid rebuilding later LSP project references (#64936) |
 | [ ] | `b9f8778ca0` | 2026-11-25 | 发射/变换/打印/API/客户端 | Preserve text ranges on updated and cloned API nodes (#65649) |
 | [ ] | `7fae6649ca` | 2026-11-24 | API/客户端 | Enable ESLint on packages/typescript (#65648) |
-| [ ] | `31afaaef3f` | 2026-11-24 | Checker | Use regular (non-widening) literal types for computed property names (#65659) |
+| [x] | `31afaaef3f` | 2026-11-24 | Checker | Use regular (non-widening) literal types for computed property names (#65659) |
 | [ ] | `46074db1a8` | 2026-11-24 | Checker | Normalize distributed type parameters in conditional type relationships (#64307) |
 | [ ] | `f15678d4a4` | 2026-11-24 | API/客户端 | Allow getSymbol on any Node, overload for Declaration (#65647) |
 | [ ] | `88071f4e84` | 2026-11-23 | 语言服务/LSP/API/客户端 | [api] AST utility APIs (#65586) |
@@ -59,23 +59,23 @@
 | [ ] | `8e8b07711a` | 2026-11-23 | 配置/模块解析/API/客户端 | [api] Resolution utility APIs (#65591) |
 | [ ] | `131c3d30c8` | 2026-11-23 | 诊断/数据/lib | Update localization files (#65599) |
 | [ ] | `6a35a39b31` | 2026-11-23 | 发射/变换/打印 | Fix synthesized comment emission with comment flags (#64488) |
-| [ ] | `b96365b4ed` | 2026-11-23 | Checker | Produce union types when instantiating generic contextual types (#65617) |
+| [x] | `b96365b4ed` | 2026-11-23 | Checker | Produce union types when instantiating generic contextual types (#65617) |
 | [ ] | `01f1a759d9` | 2026-11-21 | 语法/AST/Binder/API/客户端 | Remove vestigial `immediate` keyword. (#65612) |
 | [ ] | `6417c48cdb` | 2026-11-20 | API/客户端 | [api] AST predicate APIs (#65590) |
 | [ ] | `f4eb8d73f0` | 2026-11-20 | 语法/AST/Binder/Checker/语言服务/LSP/诊断/数据/lib | Fix various LS text insertion / quoting bugs (#65608) |
-| [ ] | `1d0c7e9702` | 2026-11-20 | Checker | Fix enum crash when namespace and enum share a name (#64743) |
+| [x] | `1d0c7e9702` | 2026-11-20 | Checker | Fix enum crash when namespace and enum share a name (#64743) |
 | [ ] | `d0f15bd676` | 2026-11-20 | 发射/变换/打印 | fix(65598): preserve this binding in wrapped private member calls (#65602) |
 | [ ] | `f5a247c0ca` | 2026-11-20 | Checker/API/客户端 | [api] Checker query APIs (#65589) |
 | [ ] | `c8a00cbd28` | 2026-11-20 | API/客户端 | [api] export existing JSDoc helpers (#65588) |
 | [ ] | `89aecc903e` | 2026-11-20 | API/客户端 | [api] Diagnostic utility APIs (#65587) |
 | [ ] | `6d76d1307c` | 2026-11-20 | Checker/API/客户端 | [api] Checker node builder APIs (#65585) |
-| [ ] | `58fb153dbe` | 2026-11-19 | Checker | Cache homomorphic mapped type constituent instantiations under their re-instantiation key (#65562) |
+| [x] | `58fb153dbe` | 2026-11-19 | Checker | Cache homomorphic mapped type constituent instantiations under their re-instantiation key (#65562) |
 | [ ] | `1ce7a284ac` | 2026-11-19 | Checker | Speed up property and index signature lookups (#65043) |
 | [ ] | `c71814e7d5` | 2026-11-19 | 配置/模块解析 | Add order dependence tests (#65291) |
 | [ ] | `95a2462ee9` | 2026-11-19 | API/客户端/执行/项目/增量/宿主 | Generate content mapper types from json schema (#65565) |
 | [ ] | `5440a4cc39` | 2026-11-19 | 发射/变换/打印/API/客户端 | Add support for setting emit flags and synthetic comments (#65447) |
 | [ ] | `20448db177` | 2026-11-19 | 发射/变换/打印 | Fix CommonJS declaration emit crashes (#65498) |
-| [ ] | `f8ee3a2254` | 2026-11-19 | 发射/变换/打印 | Convert patterns in object rest bindings to assignment targets (#65493) |
+| [x] | `f8ee3a2254` | 2026-11-19 | 发射/变换/打印 | Convert patterns in object rest bindings to assignment targets (#65493) |
 | [ ] | `8846c4717d` | 2026-11-19 | 诊断/数据/lib | Update localization files (#65545) |
 | [ ] | `f142b34d65` | 2026-11-19 | 执行/项目/增量/宿主 | Fix Windows module resolution for reserved path segments (#64658) |
 | [ ] | `c30d3f9ff0` | 2026-11-19 | API/客户端 | Fix incorrect last bytes sent API timing data from nested requests (#65449) |
@@ -86,17 +86,17 @@
 | [ ] | `26d0ee81ab` | 2026-11-18 | 语言服务/LSP | Add missing content-mapper LSP fallbacks (#65557) |
 | [ ] | `f52bfa70bd` | 2026-11-18 | Checker | Revert "Report cyclic structures and truncation during declaration emit" (#65567) |
 | [ ] | `665c1eb058` | 2026-11-18 | 语言服务/LSP | Prevent LSP position-conversion panic after content mapper failure (#65554) |
-| [ ] | `a2fcfdeb25` | 2026-11-18 | Checker | Fixed a crash related to variadic tuple elements with intersections containing `InstantiableNonPrimitive` (#64239) |
+| [x] | `a2fcfdeb25` | 2026-11-18 | Checker | Fixed a crash related to variadic tuple elements with intersections containing `InstantiableNonPrimitive` (#64239) |
 | [ ] | `01f4108270` | 2026-11-18 | 诊断/数据/lib | Disallow `timeZone` option in `Temporal.ZonedDateTime.prototype.toLocaleString` (#65434) |
-| [ ] | `551bdf887d` | 2026-11-18 | 语法/AST/Binder | Report TS1003 for JSX tag and attribute names starting with `#` (#65431) |
+| [x] | `551bdf887d` | 2026-11-18 | 语法/AST/Binder | Report TS1003 for JSX tag and attribute names starting with `#` (#65431) |
 | [ ] | `8c0e7e0a7d` | 2026-11-18 | 语言服务/LSP/执行/项目/增量/宿主 | Fix crash in path completions for URLs with a query or fragment (#65342) |
 | [ ] | `f4164425c9` | 2026-11-18 | Checker | Assert checker errors cannot use the Message diagnostic category (#65318) |
-| [ ] | `838ee5de25` | 2026-11-18 | Checker | Bound printing of deferred array and tuple references by their node (#65544) |
-| [ ] | `62b4f963d1` | 2026-11-18 | 语法/AST/Binder/发射/变换/打印/API/客户端 | Return a missing identifier from parseDecoratedExpression when no class follows (#65496) |
+| [~] | `838ee5de25` | 2026-11-18 | Checker | Bound printing of deferred array and tuple references by their node (#65544) |
+| [x] | `62b4f963d1` | 2026-11-18 | 语法/AST/Binder/发射/变换/打印/API/客户端 | Return a missing identifier from parseDecoratedExpression when no class follows (#65496) |
 | [ ] | `19b6a60f69` | 2026-11-18 | Checker/配置/模块解析 | Avoid closure and slice allocations in core helpers and type filtering (#65041) |
 | [ ] | `e086ad3b82` | 2026-11-18 | 发射/变换/打印 | Preserve short-circuiting in downlevel private logical assignments (#65335) |
 | [ ] | `e1ae04d264` | 2026-11-18 | Checker | Revert "Align object binding defaults with arrays" (#65556) |
-| [ ] | `0f7a537886` | 2026-11-17 | 语法/AST/Binder/Checker/语言服务/LSP/API/客户端 | Parse JSDoc `@augments` and `@implements` as TypeReference (#65537) |
+| [x] | `0f7a537886` | 2026-11-17 | 语法/AST/Binder/Checker/语言服务/LSP/API/客户端 | Parse JSDoc `@augments` and `@implements` as TypeReference (#65537) |
 | [ ] | `1188c91a18` | 2026-11-17 | 发射/变换/打印/语言服务/LSP/API/客户端 | Keep formatting fragments out of source-file statement lists (#65491) |
 | [ ] | `3898ae1001` | 2026-11-17 | 配置/模块解析/执行/项目/增量/宿主 | Prevent emitted files from retriggering native watch builds (#65475) |
 | [ ] | `aacfe85418` | 2026-11-17 | Checker/发射/变换/打印 | Fix incorrect node type annotations (#65489) |
@@ -105,7 +105,7 @@
 | [ ] | `21ba970871` | 2026-11-17 | Checker | Fix panic when declaration emit resolves an oversized tuple type (#64385) |
 | [ ] | `be7b4fec65` | 2026-11-17 | 其他 | Preserve JSON-RPC error details in string formatting (#65500) |
 | [ ] | `c73262b743` | 2026-11-17 | 执行/项目/增量/宿主 | Fix kqueue descriptor ownership across watch replacement (#65495) |
-| [ ] | `87c44d6c7d` | 2026-11-17 | Checker/诊断/数据/lib | Clarify the error when an interface extends a constrained type parameter (#65506) |
+| [x] | `87c44d6c7d` | 2026-11-17 | Checker/诊断/数据/lib | Clarify the error when an interface extends a constrained type parameter (#65506) |
 | [ ] | `68672025cc` | 2026-11-16 | Checker | Optimize `getPropertiesOfUnionOrIntersectionType` (#65529) |
 | [ ] | `e7e1efd3bc` | 2026-11-16 | 发射/变换/打印 | Create decl emit accessibility diagnostic closures lazily (#65026) |
 | [ ] | `3772d1ef3a` | 2026-11-16 | Checker | Bind every destructured parameter in node-builder scopes (#65467) |
@@ -118,21 +118,21 @@
 | [ ] | `acd44c3886` | 2026-11-13 | Checker | Restore the enclosing variance diagnostic context (#65466) |
 | [ ] | `9f6c5a2aad` | 2026-11-13 | 发射/变换/打印 | Avoid slicing truncated source map charset values (#65465) |
 | [ ] | `bd5148a891` | 2026-11-13 | Checker | Read declared members while instantiating base types (#65479) |
-| [ ] | `3f953582b8` | 2026-11-13 | Checker | Ignore source files / module declarations in couldContainTypeVariables (#65481) |
+| [x] | `3f953582b8` | 2026-11-13 | Checker | Ignore source files / module declarations in couldContainTypeVariables (#65481) |
 | [ ] | `006485800f` | 2026-11-13 | 发射/变换/打印/配置/模块解析/API/客户端/执行/项目/增量/宿主 | Handle tsc watch and profiling signals (#64085) |
 | [ ] | `c04e140021` | 2026-11-13 | 语法/AST/Binder/发射/变换/打印 | Reject visitor removal of required children (#65288) |
-| [ ] | `7d744e3caf` | 2026-11-13 | Checker | Return freshly cached post-super flow results (#65471) |
+| [x] | `7d744e3caf` | 2026-11-13 | Checker | Return freshly cached post-super flow results (#65471) |
 | [ ] | `4f1391ecd4` | 2026-11-13 | 语言服务/LSP | Normalize document URIs during decoding (#64396) |
 | [ ] | `43ab5e7116` | 2026-11-13 | 语法/AST/Binder/Checker/语言服务/LSP | Respect Unicode boundaries when scanning symbol references (#65478) |
 | [ ] | `f936cf8e6b` | 2026-11-13 | 语言服务/LSP | Fix getAdjustedLocationForDeclaration oops (#65472) |
 | [ ] | `2246758f36` | 2026-11-13 | 语言服务/LSP | Fix mistaken slice delete in extractFromSymbol (#65480) |
-| [ ] | `9dcc382220` | 2026-11-13 | Checker | Fix TODO in psuedochecker's typeNodeCouldReferToUndefined (#65470) |
-| [ ] | `745e055078` | 2026-11-13 | Checker | Suggest the ES2015 library for missing Symbol references (#65473) |
+| [x] | `9dcc382220` | 2026-11-13 | Checker | Fix TODO in psuedochecker's typeNodeCouldReferToUndefined (#65470) |
+| [x] | `745e055078` | 2026-11-13 | Checker | Suggest the ES2015 library for missing Symbol references (#65473) |
 | [ ] | `9a658196e4` | 2026-11-13 | Checker | Remove an random accessor from object literal grammar checking (#65469) |
 | [ ] | `d55dd50a49` | 2026-11-13 | 其他 | Preserve glob range negation and path boundaries (#65477) |
 | [ ] | `c99f21251b` | 2026-11-13 | 配置/模块解析 | Fix numeric falsiness and circular config parsing (#65474) |
 | [ ] | `318d1c6e14` | 2026-11-13 | 语言服务/LSP | Preserve formatter alignment across tabs and enum decorators (#65463) |
-| [ ] | `056d69edb8` | 2026-11-12 | Checker | Key deferred indexed access types by their persistent access flags (#65450) |
+| [x] | `056d69edb8` | 2026-11-12 | Checker | Key deferred indexed access types by their persistent access flags (#65450) |
 | [ ] | `ad24728023` | 2026-11-11 | Checker/发射/变换/打印/配置/模块解析/语言服务/LSP/API/客户端/执行/项目/增量/宿主/诊断/数据/lib | Allow content mapper registrations to filter their files with an `include` glob, inherit default `extension` from manifest (#65047) |
 | [ ] | `330fad80c1` | 2026-11-11 | API/客户端/执行/项目/增量/宿主 | Refresh content mapper configuration when open watched files are saved (#65446) |
 | [ ] | `1b54f27457` | 2026-11-10 | Checker/语言服务/LSP | Fix LS crashes found in checker order fuzz (#65390) |
@@ -147,28 +147,28 @@
 | [ ] | `1623a1991a` | 2026-11-09 | 语言服务/LSP/API/客户端/执行/项目/增量/宿主 | Drop old references and code relating to the tsgo name (#65373) |
 | [ ] | `f7973164a5` | 2026-11-06 | 执行/项目/增量/宿主 | Fall back to inotify when fanotify rejects mounts with EXDEV (#65325) |
 | [ ] | `a3a2070464` | 2026-11-06 | 语法/AST/Binder/语言服务/LSP/API/客户端 | Update dependencies (#65131) |
-| [ ] | `f2dc8795ef` | 2026-11-06 | 语法/AST/Binder | fix(64883): fix asi before escaped keyword class members (#64885) |
+| [x] | `f2dc8795ef` | 2026-11-06 | 语法/AST/Binder | fix(64883): fix asi before escaped keyword class members (#64885) |
 | [ ] | `fa62f87fbe` | 2026-11-06 | 发射/变换/打印 | fix: preserve getter annotation in accessor decorator metadata (#65343) |
-| [ ] | `c1181741ae` | 2026-11-06 | Checker | Require `declare` before `abstract` in class declarations (#65360) |
+| [x] | `c1181741ae` | 2026-11-06 | Checker | Require `declare` before `abstract` in class declarations (#65360) |
 | [ ] | `ee71fb304a` | 2026-11-06 | Checker/配置/模块解析/API/客户端 | Add missing Program and Project Methods (#64988) |
 | [ ] | `a59fafb8e7` | 2026-11-06 | API/客户端 | Skip heap profile sampling unless profiling (#65338) |
 | [ ] | `7502ae1a2d` | 2026-11-05 | 配置/模块解析/语言服务/LSP/执行/项目/增量/宿主 | LSP perf optimizations (#64877) |
 | [ ] | `85b8108569` | 2026-11-05 | 诊断/数据/lib | Fix TS1450 diagnostic severity for invalid dynamic imports (#65317) |
 | [ ] | `e68e564039` | 2026-11-05 | API/客户端 | add parseConfigFileTextToJson (#65328) |
 | [ ] | `7d0980895a` | 2026-11-05 | 诊断/数据/lib | Update localization files (#65085) |
-| [ ] | `c46bcd6089` | 2026-11-05 | 语法/AST/Binder | Reject unary exponentiation operands hidden by assertions (#65323) |
+| [x] | `c46bcd6089` | 2026-11-05 | 语法/AST/Binder | Reject unary exponentiation operands hidden by assertions (#65323) |
 | [ ] | `fdcfaff94d` | 2026-11-04 | Checker/API/客户端 | Adds missing methods from checker api  (#65037) |
-| [ ] | `7ad39ee444` | 2026-11-04 | Checker | Report TS2516 for non-consecutive abstract method declarations (#65099) |
+| [x] | `7ad39ee444` | 2026-11-04 | Checker | Report TS2516 for non-consecutive abstract method declarations (#65099) |
 | [ ] | `61e5bd8c46` | 2026-11-04 | 配置/模块解析 | fix(tsoptions): don't mutate ParsedCommandLine errors when computing CommonSourceDirectory (#64193) |
 | [ ] | `565a5ec6b9` | 2026-11-04 | 语法/AST/Binder | Check ASCII identifier bytes with a lookup table (#64989) |
 | [ ] | `ead7bceebb` | 2026-11-04 | 语法/AST/Binder/语言服务/LSP/API/客户端/诊断/数据/lib | Flip files from CRLF to LF (#64046) |
 | [ ] | `b8cc69cf11` | 2026-11-04 | 语法/AST/Binder | Respect parameter-initializer scope for body function declarations (#65299) |
 | [ ] | `e2bc2bcb83` | 2026-11-03 | 发射/变换/打印 | Preserve single evaluation of wrapped compound assignment targets (#65297) |
 | [ ] | `ce8b744a00` | 2026-11-03 | 配置/模块解析/执行/项目/增量/宿主 | Resolve relative content mapper packages, always resolve from the config that declares the mapper (#65105) |
-| [ ] | `b5f1effdc2` | 2026-11-03 | Checker/发射/变换/打印/配置/模块解析/API/客户端/诊断/数据/lib | Add `--disableDynamicImportExtensionRewriting` (#65289) |
+| [x] | `b5f1effdc2` | 2026-11-03 | Checker/发射/变换/打印/配置/模块解析/API/客户端/诊断/数据/lib | Add `--disableDynamicImportExtensionRewriting` (#65289) |
 | [ ] | `9aaf14873a` | 2026-11-03 | Checker/语言服务/LSP | Remove unused parameters from recursive functions (#65129) |
 | [ ] | `86b1f67e62` | 2026-11-03 | 执行/项目/增量/宿主 | Retain configured projects for API-opened files on closeProjects (#65160) |
-| [ ] | `e3d3877568` | 2026-11-03 | Checker/API/客户端/诊断/数据/lib | Make index signature declarations without a type annotation an implicit any, not a grammar error (#65283) |
+| [x] | `e3d3877568` | 2026-11-03 | Checker/API/客户端/诊断/数据/lib | Make index signature declarations without a type annotation an implicit any, not a grammar error (#65283) |
 | [ ] | `bc4b3037a7` | 2026-11-03 | 发射/变换/打印 | erase decorated abstract properties under experimentalDecorators with define semantics (#64982) |
 | [ ] | `fcf9a048af` | 2026-11-03 | 语法/AST/Binder | Report strict-mode errors for class names eval and arguments (#64682) |
 | [ ] | `ce22b000c6` | 2026-11-03 | 发射/变换/打印 | Erase types in preserved const enum initializers (#65279) |
@@ -191,7 +191,7 @@
 | [ ] | `6f5304d893` | 2026-11-02 | Checker | Avoid exponential base type search in hasBaseType (#64737) |
 | [ ] | `6161772c13` | 2026-10-30 | Checker | Avoid allocating a bool for cached computed names (#65067) |
 | [ ] | `f995d487a1` | 2026-10-30 | 配置/模块解析 | Emit the files of each checker in a deterministic order (#64922) |
-| [ ] | `9973e1c8b5` | 2026-10-30 | 发射/变换/打印 | Parenthesize new-expression callees when needed (#65060) |
+| [x] | `9973e1c8b5` | 2026-10-30 | 发射/变换/打印 | Parenthesize new-expression callees when needed (#65060) |
 | [ ] | `1f6d8e331c` | 2026-10-30 | 语法/AST/Binder | Speedup keywords lookup with a perfect hash table in GetIdentifierToken (#64992) |
 | [ ] | `60cab4b37a` | 2026-10-30 | Checker/语言服务/LSP | Align inlay hints with trailing tuple arguments (#64410) |
 | [ ] | `292e4f208f` | 2026-10-30 | Checker | Store merged symbols in a paged symbol link store (#64869) |
@@ -209,7 +209,7 @@
 | [ ] | `b59ba46580` | 2026-10-29 | 语法/AST/Binder | Reuse token lookup visitor across AST descent (#64928) |
 | [ ] | `96cbb3af6c` | 2026-10-29 | 诊断/数据/lib | fix: keep JSON.parse reviver optional in es2026 (#65012) |
 | [ ] | `2567eb9173` | 2026-10-29 | 配置/模块解析/诊断/数据/lib | Clarify error when content mapper extension ends in a built-in extension (#64921) |
-| [ ] | `e5ae01b9ef` | 2026-10-29 | Checker | Report an error for class declarations in statement position (#65005) |
+| [x] | `e5ae01b9ef` | 2026-10-29 | Checker | Report an error for class declarations in statement position (#65005) |
 | [ ] | `bdec15a7b3` | 2026-10-29 | 语言服务/LSP | Fix hang in signature help due to loop in findPrecedingMatchingToken (#65006) |
 | [ ] | `25f823dc19` | 2026-10-28 | API/客户端 | Add a default PGO profile for the compiler (#64986) |
 | [ ] | `f25ef1c35d` | 2026-10-28 | Checker | Restore behavior of getImmediateAliasedSymbol (#64867) |
@@ -314,12 +314,12 @@
 | [ ] | `d2f9dd68cf` | 2026-10-02 | Checker/API/客户端 | [api] Add various merged symbol checker methods (#64598) |
 | [ ] | `0ad3777160` | 2026-10-02 | 语言服务/LSP/API/客户端 | Allow other VS Code extensions to install LSP middleware on language feature responses (#64583) |
 | [ ] | `a4b1410230` | 2026-10-02 | 诊断/数据/lib | Fix Array.at documentation: change 'code unit' to 'item' (#64536) |
-| [ ] | `2f9fd09a10` | 2026-10-02 | 语法/AST/Binder/Checker/发射/变换/打印/配置/模块解析/语言服务/LSP/API/客户端/诊断/数据/lib | Support source phase imports (#63915) |
+| [x] | `2f9fd09a10` | 2026-10-02 | 语法/AST/Binder/Checker/发射/变换/打印/配置/模块解析/语言服务/LSP/API/客户端/诊断/数据/lib | Support source phase imports (#63915) |
 | [ ] | `09b1db0617` | 2026-10-01 | 发射/变换/打印 | Elide empty named imports next to a default import under verbatimModuleSyntax (#64578) |
 | [ ] | `59f5b0233f` | 2026-10-01 | Checker/发射/变换/打印/配置/模块解析/语言服务/LSP/API/客户端/执行/项目/增量/宿主 | Typed path prep bugfixes (#64544) |
 | [ ] | `bf00f213ff` | 2026-10-01 | 配置/模块解析/诊断/数据/lib | feat: add Promise.allKeyed and Promise.allSettledKeyed to esnext (#64093) |
 | [ ] | `af36d532b0` | 2026-10-01 | Checker | Fix export= class visibility alongside top-level export type (#64573) |
-| [ ] | `15dee00a1c` | 2026-10-01 | Checker | Detect cycles while serializing array and tuple types (#64556) |
+| [~] | `15dee00a1c` | 2026-10-01 | Checker | Detect cycles while serializing array and tuple types (#64556) |
 | [ ] | `e8fd69fc1e` | 2026-10-01 | 发射/变换/打印/配置/模块解析/API/客户端/执行/项目/增量/宿主/诊断/数据/lib | Generate compiler option definitions, create JSON schema (#64457) |
 | [ ] | `688d86d7f6` | 2026-10-01 | API/客户端 | [api] Add `getSymbol(decl)` (#64571) |
 | [ ] | `237b14a5d9` | 2026-10-01 | Checker | Stabilize merged declaration diagnostic ownership (#64566) |
@@ -341,7 +341,7 @@
 | [ ] | `65a8caeef8` | 2026-09-29 | Checker | Avoid cloning cached declaration types after truncation (#63969) |
 | [ ] | `a5c43c4d54` | 2026-09-29 | 配置/模块解析/API/客户端/执行/项目/增量/宿主 | Better manage Program options lifetimes (#64519) |
 | [ ] | `0f66f2bfbf` | 2026-09-29 | 发射/变换/打印 | Fix panic in declaration emit for `export default` arrow/function expression with unnameable inferred return type (#63989) |
-| [ ] | `11bd5190e6` | 2026-09-29 | 发射/变换/打印 | fix(64421): convert nested rest bindings to assignment targets (#64422) |
+| [x] | `11bd5190e6` | 2026-09-29 | 发射/变换/打印 | fix(64421): convert nested rest bindings to assignment targets (#64422) |
 | [ ] | `f34fb210f7` | 2026-09-29 | 语法/AST/Binder | Prevent getTypeAtLocation crash on type-only import clause (#64468) |
 | [ ] | `d3eed5a611` | 2026-09-29 | Checker | Fix regression reporting TS2565 for inherited class fields reassigned in JS (#64523) |
 | [ ] | `192ede8dcf` | 2026-09-29 | API/客户端 | [api] Improve callback FS (#64447) |
@@ -353,7 +353,7 @@
 | [ ] | `f9b3c564c6` | 2026-09-28 | Checker | Don't reduce intersections of mappings of the same object type (#64481) |
 | [ ] | `f66a5066c4` | 2026-09-28 | Checker | fix(checker): cap template literal type size to avoid unbounded growth (#64194) |
 | [ ] | `b7fb5e47a3` | 2026-09-28 | 语法/AST/Binder/API/客户端 | Fix AST generation of diamond inheritance and add missing DeclarationBase extends (#64503) |
-| [ ] | `75e50a46dd` | 2026-09-28 | Checker/发射/变换/打印/配置/模块解析/API/客户端/诊断/数据/lib | feat: add es2026 as a valid target and lib (#64096) |
+| [x] | `75e50a46dd` | 2026-09-28 | Checker/发射/变换/打印/配置/模块解析/API/客户端/诊断/数据/lib | feat: add es2026 as a valid target and lib (#64096) |
 | [ ] | `f00be21959` | 2026-09-28 | Checker | Report unused locals in class static blocks (#64485) |
 | [ ] | `04228e2806` | 2026-09-28 | Checker | Only check properties with multiple declarations for never-reduction (#64499) |
 | [ ] | `2f10683c4f` | 2026-09-28 | API/客户端 | Add getJSDocCommentsAndTags back with functionality of 6.0 (#64455) |
@@ -377,7 +377,7 @@
 | [ ] | `e4b844b352` | 2026-09-22 | 执行/项目/增量/宿主 | Schedule tsc -b projects by dependency depth to reduce builder idle time on upstream projects (#64220) |
 | [ ] | `57ad2205c9` | 2026-09-22 | 语言服务/LSP | Respect quote preference for object property completions (#64359) |
 | [ ] | `5f6db9c914` | 2026-09-22 | 配置/模块解析 | Remove implicit floating-point FMAs (#64323) |
-| [ ] | `5b20f2000e` | 2026-09-22 | Checker | Check JSDoc function type predicates (#64303) |
+| [x] | `5b20f2000e` | 2026-09-22 | Checker | Check JSDoc function type predicates (#64303) |
 | [ ] | `1ac2d5aed0` | 2026-09-21 | 语法/AST/Binder/Checker/配置/模块解析/语言服务/LSP/执行/项目/增量/宿主/诊断/数据/lib | Make all the codegen we do incremental (#64331) |
 | [ ] | `36482c8dbb` | 2026-09-21 | 语言服务/LSP | Fix import statement completion filtering in tsgo (#64357) |
 | [ ] | `145b158cf1` | 2026-09-21 | 诊断/数据/lib | Remove misplaced parameter description from RegExp#source JSDoc (#64352) |

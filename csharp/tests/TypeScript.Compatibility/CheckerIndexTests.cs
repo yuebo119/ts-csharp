@@ -64,7 +64,7 @@ internal static class CheckerIndexTests
         Check(await host.Indexed.SimplifyAsync(index, false) is UnionType { Types.Count: 2 });
         Check(await host.Indexed.SimplifyAsync(index, true) is IntersectionType { Types.Count: 2 });
         var generic = context.GetGenericIndexedAccess(p, context.StringType, AccessFlags.Writing);
-        Check(generic.AccessFlags == 0 && generic != context.GetGenericIndexedAccess(p, context.StringType, 0));
+        Check(generic.AccessFlags == 0 && generic == context.GetGenericIndexedAccess(p, context.StringType, 0));
         Check(context.GetGenericIndexedAccess(p, context.StringType, AccessFlags.Writing) == generic);
         var optional = context.GetGenericIndexedAccess(p, context.StringType, AccessFlags.Writing | AccessFlags.IncludeUndefined);
         Check(optional.AccessFlags == AccessFlags.IncludeUndefined && optional != generic);

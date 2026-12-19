@@ -18,7 +18,7 @@ internal interface IObjectInstantiationHost
 
     ValueTask<TypeParameter> MappedParameterAsync(MappedType type, CancellationToken cancellation);
 
-    ValueTask<Type> InstantiateMappedAsync(MappedType type, TypeMapper mapper, TypeAlias? alias, CancellationToken cancellation);
+    ValueTask<Type> InstantiateMappedAsync(MappedType type, IReadOnlyList<Type> typeParameters, TypeMapper mapper, TypeAlias? alias, CancellationToken cancellation);
 }
 
 // Captured outer parameters form the cache key. Members remain unresolved until
@@ -92,7 +92,7 @@ internal sealed class ObjectInstantiation(
                     newMapper,
                     alias,
                     cancellation).ConfigureAwait(false),
-            MappedType mapped => await host.InstantiateMappedAsync(mapped, newMapper, alias, cancellation).ConfigureAwait(false),
+            MappedType mapped => await host.InstantiateMappedAsync(mapped, parameters, newMapper, alias, cancellation).ConfigureAwait(false),
             _ => await AnonymousAsync(target, newMapper, alias, cancellation).ConfigureAwait(false)
         };
         context.RequireOwned(result);

@@ -101,6 +101,15 @@ internal sealed class TypeConstraints(TypeContext context, TypeAlgebra algebra, 
 
     private async ValueTask<Type?> IndexedConstraintAsync(IndexedAccessType type, CancellationToken cancellation)
     {
+        if (type.ResolvedConstraint is { } cached)
+            return cached == context.NoConstraintType ? null : cached;
+        var result = await ComputeIndexedConstraintAsync(type, cancellation).ConfigureAwait(false);
+        type.ResolvedConstraint = result ?? context.NoConstraintType;
+        return result;
+    }
+
+    private async ValueTask<Type?> ComputeIndexedConstraintAsync(IndexedAccessType type, CancellationToken cancellation)
+    {
         if (await host.IsMappedGenericAccessAsync(type, cancellation).ConfigureAwait(false))
             return await host.SubstituteMappedAccessAsync(type.ObjectType, type.IndexType, cancellation).ConfigureAwait(false);
         var index = await SimplifiedOrConstraintAsync(type.IndexType, cancellation).ConfigureAwait(false);

@@ -314,7 +314,9 @@ internal sealed partial class DeclarationTransformer : SyntaxRewriter
     private static bool CanDiagnose(SyntaxNode node) => node is VariableDeclarationNode or PropertyDeclarationNode or PropertySignatureDeclarationNode
         or BindingElementNode or GetAccessorDeclarationNode or SetAccessorDeclarationNode or ConstructSignatureDeclarationNode or CallSignatureDeclarationNode
         or MethodDeclarationNode or MethodSignatureDeclarationNode or FunctionDeclarationNode or ParameterDeclarationNode or TypeParameterDeclarationNode
-        or ExpressionWithTypeArgumentsNode or ImportEqualsDeclarationNode or TypeAliasDeclarationNode or ConstructorDeclarationNode or IndexSignatureDeclarationNode
+        or ExpressionWithTypeArgumentsNode
+        || node is TypeReferenceNode && node.Parent is HeritageClauseNode && node.Parent.Parent is not ClassExpressionNode
+        || node is ImportEqualsDeclarationNode or TypeAliasDeclarationNode or ConstructorDeclarationNode or IndexSignatureDeclarationNode
         or PropertyAccessExpressionNode or ElementAccessExpressionNode or BinaryExpressionNode or CallExpressionNode;
     private static bool LiteralName(SyntaxNode node) => node is StringLiteralNode or NumericLiteralNode
         or PrefixUnaryExpressionNode { Operator: K.PlusToken or K.MinusToken, Operand: NumericLiteralNode } || node.Kind == K.NoSubstitutionTemplateLiteral;

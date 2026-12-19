@@ -87,7 +87,9 @@ internal sealed class MappedTypes(TypeContext context, TypeAlgebra algebra, Type
 
     internal async ValueTask<Type?> HomomorphicVariableAsync(MappedType type, CancellationToken cancellation = default)
     {
-        var constraint = await ConstraintAsync(type, cancellation).ConfigureAwait(false);
+        var constraint = await ActualVariableAsync(
+            await ConstraintAsync(type, cancellation).ConfigureAwait(false),
+            cancellation).ConfigureAwait(false);
         if (constraint is IndexType index)
         {
             var variable = await ActualVariableAsync(index.Target, cancellation).ConfigureAwait(false);
@@ -169,8 +171,8 @@ internal sealed class MappedTypes(TypeContext context, TypeAlgebra algebra, Type
         return type is TypeParameter parameter ? parameter.NonDistributed : type;
     }
 
-    internal async ValueTask<Type> InstantiateAsync(MappedType type, TypeMapper mapper, TypeAlias? alias = null,
-        CancellationToken cancellation = default)
+    internal async ValueTask<Type> InstantiateAsync(MappedType type, IReadOnlyList<Type> typeParameters, TypeMapper mapper,
+        TypeAlias? alias = null, CancellationToken cancellation = default)
     {
         cancellation.ThrowIfCancellationRequested();
         context.RequireOwned(type);
@@ -227,11 +229,31 @@ internal sealed class MappedTypes(TypeContext context, TypeAlgebra algebra, Type
                     return await algebra.IntersectionAsync(parts, cancellation: cancellation).ConfigureAwait(false);
                 }
             }
-            return await objects.AnonymousAsync(
-                type,
-                TypeMapper.Prepend(variable!, source, mapper),
-                cancellation: cancellation).ConfigureAwait(false);
+            return await MappedConstituentAsync(type, typeParameters, variable!, source, mapper, cancellation).ConfigureAwait(false);
         }
+    }
+
+    private async ValueTask<Type> MappedConstituentAsync(
+        MappedType type,
+        IReadOnlyList<Type> typeParameters,
+        Type variable,
+        Type source,
+        TypeMapper mapper,
+        CancellationToken cancellation)
+    {
+        var constituentMapper = TypeMapper.Prepend(variable, source, mapper);
+        if (await constituentMapper.MapAsync(variable, cancellation).ConfigureAwait(false) != source)
+            return await objects.AnonymousAsync(type, constituentMapper, cancellation: cancellation).ConfigureAwait(false);
+        var alias = await instantiation.AliasAsync(type.Alias, constituentMapper, cancellation).ConfigureAwait(false);
+        var arguments = new Type[typeParameters.Count];
+        for (int i = 0; i < arguments.Length; i++)
+            arguments[i] = await constituentMapper.MapAsync(typeParameters[i], cancellation).ConfigureAwait(false);
+        var key = TypeCacheKey.Instantiation(arguments, alias, false);
+        if (type.Instantiations is { } cache && cache.TryGetValue(key, out var cached))
+            return cached;
+        var result = await objects.AnonymousAsync(type, constituentMapper, alias, cancellation).ConfigureAwait(false);
+        (type.Instantiations ??= [])[key] = result;
+        return result;
     }
 
     private bool IsArrayOrTuple(Type type) => host.IsArrayType(type) || type is TypeReference { Target: TupleType };

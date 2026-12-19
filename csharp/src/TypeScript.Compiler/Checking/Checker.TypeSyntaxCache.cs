@@ -17,6 +17,9 @@ internal sealed partial class Checker
     private readonly Dictionary<SerializedTypeKey, SerializedType> serializedTypeSyntax = [];
     internal int SerializedTypeSyntaxCount => serializedTypeSyntax.Count;
 
+    private bool IsArrayOrTupleType(Type type) =>
+        Instantiation.IsArrayType(type) || type is TypeReference { Target: TupleType };
+
     private async ValueTask<SyntaxNode> CachedTypeSyntaxAsync(Type type, TypeSyntaxContext state,
         Func<ValueTask<SyntaxNode>> build, CancellationToken cancellation)
     {
@@ -55,6 +58,7 @@ internal sealed partial class Checker
         {
             TypeReference { Node: { } node } => (false, null, node),
             ConditionalType conditional => (false, null, conditional.Root.Node),
+            TypeReference arrayOrTuple when IsArrayOrTupleType(arrayOrTuple) => null,
             { Symbol: { } symbol } => ((type.ObjectFlags & ObjectFlags.Anonymous) != 0
                 && (symbol.Flags & SymbolFlags.Class) != 0, symbol, null),
             _ => null

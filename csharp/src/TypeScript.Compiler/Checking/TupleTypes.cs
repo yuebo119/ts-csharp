@@ -119,6 +119,22 @@ internal sealed class TupleTypes(TypeContext context, TypeAlgebra algebra, Check
         return tuple;
     }
 
+    private async ValueTask<bool> SomeContainedTypeAsync(Type type, CancellationToken cancellation)
+    {
+        if (type is UnionOrIntersectionType composite)
+        {
+            foreach (var part in composite.Types)
+                if (await IsInstantiableOrGenericMappedAsync(part, cancellation).ConfigureAwait(false))
+                    return true;
+            return false;
+        }
+        return await IsInstantiableOrGenericMappedAsync(type, cancellation).ConfigureAwait(false);
+    }
+
+    private async ValueTask<bool> IsInstantiableOrGenericMappedAsync(Type type, CancellationToken cancellation) =>
+        (type.Flags & F.InstantiableNonPrimitive) != 0
+            || await host.IsGenericMappedAsync(type, cancellation).ConfigureAwait(false);
+
     internal async ValueTask<Type> NormalizeReferenceAsync(InterfaceType target, IReadOnlyList<Type> elements, O objectFlags = 0,
         CancellationToken cancellation = default)
     {
@@ -186,8 +202,7 @@ internal sealed class TupleTypes(TypeContext context, TypeAlgebra algebra, Check
                 await Add(type, info).ConfigureAwait(false);
             else if ((type.Flags & F.Any) != 0)
                 await Add(type, info with { Flags = E.Rest }).ConfigureAwait(false);
-            else if ((type.Flags & F.InstantiableNonPrimitive) != 0
-                || await host.IsGenericMappedAsync(type, cancellation).ConfigureAwait(false))
+            else if (await SomeContainedTypeAsync(type, cancellation).ConfigureAwait(false))
                 await Add(type, info).ConfigureAwait(false);
             else if (type is TypeReference { Target: TupleType spread } reference)
             {

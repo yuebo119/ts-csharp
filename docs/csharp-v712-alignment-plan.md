@@ -1,6 +1,6 @@
 # TypeScript v7.1.2 对齐方案与任务清单
 
-> 结论先行：**当前项目没有对齐 v7.1.2**。C# 源码仍固定在 `f29aeb9`（2026-09-19，7.1.0-dev），与本地参考 `C:\dev\GitHub\TypeScript` 的 `v7.1.2`（`715a8bf8d11b6ffac48be74167ea8caefa09e7a7`，2026-12-17）相差 456 个上游提交；此后的 C# 提交只做性能优化，没有同步上游语义。
+> 结论先行：**当前项目尚未完整对齐 v7.1.2**。资产层（版本、116 个 lib、2,247 条诊断、选项模型、193 个 AST 节点、LSP 协议表）已对齐到 `715a8bf8d11b6ffac48be74167ea8caefa09e7a7`（tag `v7.1.2`）；行为层在 379 个账本提交中已有 38 个显式移植并通过对应差分验证（约 10.0%），另有 2 项部分移植（`838ee5de25` 声明递归边界、`15dee00a1c` 数组元组循环检测）和 1 项判定无需 C# 改动（`8a8b103d5a`），其余 checker/声明发射/CommonJS/配置/API 协议 v10/LSP/客户端/content mapper 等约 300+ 项待完成。按资产与行为综合估计真实完成度约 15%~20%，不可视为已完成。
 >
 > 完整提交级账本见 [.ai/v712-alignment-ledger.md](../.ai/v712-alignment-ledger.md)。
 
@@ -132,14 +132,14 @@
 - [x] **M1-3** 迁移选项生成器到 `tools/scripts/tsc/options.ts` 模型；生成 167 条声明、133 个类型化字段；接入 `disableDynamicImportExtensionRewriting`、`plugins`；移除上游已删除的 watch 选项；帮助输出与 Go v7.1.2 一致
 - [x] **M1-4** 更新 AST schema 与生成节点（193 类；`CaseClause`/`DefaultClause` 拆分、`SourceKeyword`、移除 `ImmediateKeyword`）；完成 parser/binder/checker/emitter/LS 引用点迁移
 - [x] **M1-5** 重生成 LSP 协议（55 requests / 7 responses / 687 schemas）并适配新版 discriminated union 解码器
-- [ ] **M1-6** API 协议 v10、方法清单与客户端生成迁移（未开始）
+- [ ] **M1-6** API 协议 v10、方法清单与客户端生成迁移（未开始；API/客户端域 37 条账本提交基本全在待办）
 - [~] **M1-7** 数据快照与 manifest：referenceRevision 已更新、快照哈希待与 v7.1.2 源数据核对/刷新（`csharp/oracle` 删除后刷新工具待重建）
 - [x] **M2-1** 语法/绑定批次前半：已完成 AST schema 拆分、`readonly.Something`/`keyof.Other` 解析、JSX `#` TS1003、`parseDecoratedExpression` 缺失标识符、JSDoc `@augments/@implements` TypeReference 化、索引签名无类型注解改为隐式 any、source phase imports（`import source`/`import.source`，与 Go v7.1.2 基本与错误用例差分一致）、断言遮蔽的一元幂运算左操作数诊断、转义关键字前 ASI 处理
-- [~] **M2-2** 类型代数：已完成枚举字面量与普通字面量交集（`Enum.A & "a"`，上游用例通过）、幂运算 int64 边界、接口继承约束类型参数诊断（TS2884）、缺失 `Symbol` 的 ES2015 lib 建议、计算属性名使用非拓宽字面量类型、命名空间与枚举同名时枚举元素访问安全判断、泛型上下文类型实例化返回类型推断与 never 过滤、`getNarrowedTypeWorker` 缺失约束按 unknown 处理、`declare` 必须先于 `abstract`、非连续抽象方法 TS2516、语句位置类声明 TS1156；mapped/conditional/inference 等其余 90+ 提交待办
+- [~] **M2-2** 类型代数：已完成枚举字面量与普通字面量交集（`Enum.A & "a"`，上游用例通过）、幂运算 int64 边界、接口继承约束类型参数诊断（TS2884）、缺失 `Symbol` 的 ES2015 lib 建议、计算属性名使用非拓宽字面量类型、命名空间与枚举同名时枚举元素访问安全判断、泛型上下文类型实例化返回类型推断与 never 过滤、`getNarrowedTypeWorker` 缺失约束按 unknown 处理、`declare` 必须先于 `abstract`、非连续抽象方法 TS2516、语句位置类声明 TS1156、隔离声明交叉类型 undefined 判定（`Every`）；mapped/conditional/inference 等其余 90+ 提交待办（Checker 领域 125 条中约 106 条待办；阶段 8 已移植 `eebb8dc407` 同态映射替换约束、`056d69edb8` 持久索引访问键、`5a757e98d3` 泛型索引访问约束缓存、`58fb153dbe` 同态映射成员实例化缓存）
 - [ ] **M2-3** 流程与控制流批次（待办）
-- [~] **M2-4** 发射/变换：已完成 `--disableDynamicImportExtensionRewriting` 发射条件、`NoSubstitutionTemplateLiteral` 说明符改写、嵌套 rest 绑定递归转换为赋值目标、CommonJS 嵌套 catch 绑定变量访问、new 表达式成员链起始为未括号调用时自动加括号；声明发射/CommonJS 其余/装饰器/source map 等批次待办
-- [~] **M2-5** 选项/CLI：已完成 es2026 target/lib 接入、选项模型迁移、`--showConfig` 配置错误输出与非零退出；模块解析/配置其余修复待办
-- [~] **M3-1** 语言服务：已完成 document highlights 按规范化文件路径匹配；其余 LS 修复待办
+- [~] **M2-4** 发射/变换：已完成 `--disableDynamicImportExtensionRewriting` 发射条件、`NoSubstitutionTemplateLiteral` 说明符改写、嵌套 rest 绑定递归转换为赋值目标、CommonJS 嵌套 catch 绑定变量访问、new 表达式成员链起始为未括号调用时自动加括号；阶段 8 部分移植 `838ee5de25`（递归数组/元组声明发射已与 Go 逐字节一致，错误消息递归深度仍差 1 层）与 `15dee00a1c`（循环检测，缓存键与节点拆分待补）；声明发射/CommonJS 其余/装饰器/source map 等批次待办
+- [~] **M2-5** 选项/CLI：已完成 es2026 target/lib 接入、选项模型迁移、`--showConfig` 配置错误输出与非零退出；模块解析/配置其余约 40 条提交待办
+- [~] **M3-1** 语言服务：已完成 document highlights 按规范化文件路径匹配；其余 LS 修复待办（语言服务域 34 条中约 33 条待办）
 - [ ] **M3-2** LSP 修复与协议批次（协议表已更新，服务行为修复待办）
 - [ ] **M3-3** API 协议与方法补齐批次（待办）
 - [ ] **M3-4** JavaScript/VS Code/WASM 客户端同步（待办）
@@ -148,7 +148,7 @@
 - [ ] **M4-3** 宿主/路径/ATA 对齐（待办）
 - [ ] **M5-1** 冻结元数据与 corrections 重录（待办；当前 compatibility 目录仍保留旧 pin）
 - [ ] **M5-2** v7.1.2 oracle 差分套件全量通过（待办）
-- [~] **M5-3** 当前已通过：`Release` 0 警告 0 错误、14 个生成器 `--check`、架构门禁 169 edges/305 types、`--parser-safety`（修复 SameEntityName 深链栈溢出后 41 cases/1,421,851 nodes）；安全套件重跑中，逐字节夹具与客户端/API 门禁待办
+- [~] **M5-3** 当前已通过：`Release` 0 警告 0 错误（强制 `--no-incremental` 复核）、14 个生成器 `--check`、架构门禁 169 edges/305 types、`--parser-safety`（修复 SameEntityName 深链栈溢出后 41 cases/1,421,851 nodes）、安全套件 96/96；逐字节夹具与客户端/API 门禁待办
 - [~] **M5-4** 方案与账本已建立；报告与最终收口待完成
 
 > 提交级任务见 [.ai/v712-alignment-ledger.md](../.ai/v712-alignment-ledger.md)，执行过程中逐条更新状态。

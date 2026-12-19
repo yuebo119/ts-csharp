@@ -387,7 +387,7 @@ internal sealed partial class Checker
                 state.ExpansionDepth++;
             }
         }
-        bool trackRecursion = type is not (UnionType or TypeReference) && type is not ObjectType { Symbol: null };
+        bool trackRecursion = type is not UnionType;
         if (trackRecursion && !state.Active.Add(type))
             return await RecursiveTypeSyntaxAsync(type, state, cancellation);
         var activeType = type;

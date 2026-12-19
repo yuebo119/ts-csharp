@@ -254,7 +254,7 @@ internal static class CheckerQueryTests
         var options = new CompilerOptions();
         options.SetRaw("noLib"u8, "true"u8);
         options.SetRaw("strict"u8, "true"u8);
-        Utf8String source = Utf8String.Concat("const value=1; class C { field=1; } interface I { field:number; } "u8, "let input: string|number; if(typeof input === 'string'){ input; }"u8);
+        Utf8String source = Utf8String.Concat("const value=1; class C { field=1; } interface I { field:number; } "u8, "let input: string|number; if(typeof input === 'string'){ input; } "u8, "namespace NS { export interface Bar { b:string } } type Ref = I; type QRef = NS.Bar;"u8);
         var program = await CompilerProgram.CreateAsync(new MemoryFileSystem(new Dictionary<Utf8String, byte[]>
         { ["/project/main.ts"u8] = source.Span.ToArray() }), "/project"u8,
             new("/project/tsconfig.json"u8, options, ["/project/main.ts"u8], [], [], []));
@@ -272,6 +272,14 @@ internal static class CheckerQueryTests
         Check(classType is InterfaceType && await checker.GetTypeAtLocationAsync(declaration.Name!) == classType);
         var narrowed = file.DescendantsAndSelf().OfType<IdentifierNode>().Last(n => n.Text == "input"u8);
         Check(await checker.GetTypeAtLocationAsync(narrowed) == checker.Context.StringType);
+        var directReference = file.DescendantsAndSelf().OfType<TypeReferenceNode>().Single(r => r.TypeName is IdentifierNode name && name.Text == "I"u8);
+        var interfaceDeclaration = file.DescendantsAndSelf().OfType<InterfaceDeclarationNode>().Single(d => d.Name is IdentifierNode name && name.Text == "I"u8);
+        Check(await checker.GetTypeAtLocationAsync(directReference.TypeName!) == await checker.GetTypeAtLocationAsync(interfaceDeclaration));
+        var qualifiedName = file.DescendantsAndSelf().OfType<QualifiedNameNode>().Single(q => q.Right is IdentifierNode right && right.Text == "Bar"u8);
+        var barDeclaration = file.DescendantsAndSelf().OfType<InterfaceDeclarationNode>().Single(d => d.Name is IdentifierNode name && name.Text == "Bar"u8);
+        var barType = await checker.GetTypeAtLocationAsync(barDeclaration);
+        Check(await checker.GetTypeAtLocationAsync(qualifiedName) == barType);
+        Check(await checker.GetTypeAtLocationAsync(qualifiedName.Right!) == barType);
         var other = await program.CreateCheckerAsync();
         Check(await other.GetTypeAtLocationAsync(literal) != type);
         var repeated = await Task.WhenAll(Enumerable.Range(0, 16).Select(async _ => await checker.GetTypeAtLocationAsync(literal)));

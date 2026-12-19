@@ -48,6 +48,8 @@ internal static class CheckerMappedTests
             links.TypeNodes.Get(node).OuterTypeParameters = [t];
             return type;
         }
+        IReadOnlyList<Type> OuterParameters(MappedType type) =>
+            type.Declaration is { } declaration ? links.TypeNodes.Get(declaration).OuterTypeParameters ?? [] : [];
         var source = NewMapped(context.GetIndexTypeForGenericType(t), t, SyntaxKind.QuestionToken);
         source.Mapper = map;
         Check(source.TypeParameter is null && source.ConstraintType is null && source.TemplateType is null);
@@ -90,22 +92,23 @@ internal static class CheckerMappedTests
         Check(stripped == context.NumberType);
         Check(await host.Mapped.InstantiateTemplateAsync(strip, context.StringType, false, emptyMapper) == template);
         var wildcard = NewMapped(context.WildcardType, context.NumberType);
-        Check(await host.Mapped.InstantiateAsync(wildcard, emptyMapper) == context.WildcardType);
+        Check(await host.Mapped.InstantiateAsync(wildcard, OuterParameters(wildcard), emptyMapper) == context.WildcardType);
         var array = await host.Tuples.ArrayAsync(context.StringType);
         var constrained = context.NewTypeParameter();
         constrained.Constraint = array;
         var constrainedMapped = NewMapped(context.GetIndexTypeForGenericType(constrained), context.NumberType);
         var anyMapper = TypeMapper.Create([constrained], [context.AnyType]);
         Check(host.Resolutions.Push(constrained, TypeSystemPropertyName.ResolvedBaseConstraint));
-        Check(await host.Mapped.InstantiateAsync(constrainedMapped, anyMapper) is MappedType);
+        Check(await host.Mapped.InstantiateAsync(constrainedMapped, OuterParameters(constrainedMapped), anyMapper) is MappedType);
         Check(host.Resolutions.Pop());
-        Check(host.IsArrayType(await host.Mapped.InstantiateAsync(constrainedMapped, anyMapper)));
+        Check(host.IsArrayType(await host.Mapped.InstantiateAsync(constrainedMapped, OuterParameters(constrainedMapped), anyMapper)));
         var aliasError = new IntrinsicType(
             context,
             TypeFlags.Any,
             "error"u8)
         { Alias = context.CreateAlias(new(SymbolFlags.TypeAlias, "Unresolved"u8), []) };
-        Check(await host.Mapped.InstantiateAsync(constrainedMapped, TypeMapper.Create([constrained], [aliasError])) == aliasError);
+        Check(await host.Mapped.InstantiateAsync(constrainedMapped, OuterParameters(constrainedMapped),
+            TypeMapper.Create([constrained], [aliasError])) == aliasError);
 
         var labels = new TupleElementInfo[]
         {
@@ -115,7 +118,8 @@ internal static class CheckerMappedTests
         var tuple = await host.Tuples.CreateAsync([context.StringType, context.NumberType], labels, true);
         var tupleMapped = NewMapped(context.GetIndexTypeForGenericType(t), context.NumberType, SyntaxKind.MinusToken);
         tupleMapped.Declaration!.ReadonlyToken = new TokenNode(SyntaxKind.MinusToken);
-        var result = (TypeReference)await host.Mapped.InstantiateAsync(tupleMapped, TypeMapper.Create([t], [tuple]));
+        var result = (TypeReference)await host.Mapped.InstantiateAsync(tupleMapped, OuterParameters(tupleMapped),
+            TypeMapper.Create([t], [tuple]));
         var target = (TupleType)result.ReferencedType;
         Check(!target.IsReadonly && target.MinLength == 2 && target.ElementInfos.All(e => e.Flags == ElementFlags.Required));
         Check(target.ElementInfos.Select(e => e.LabeledDeclaration).SequenceEqual(labels.Select(e => e.LabeledDeclaration)));

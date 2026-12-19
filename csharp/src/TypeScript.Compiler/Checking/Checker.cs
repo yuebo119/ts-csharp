@@ -402,6 +402,12 @@ internal sealed partial class Checker : ITypeNodeHost, IDeclaredTypeHost, ITypeR
     public ValueTask<Type> ConditionalAsync(ConditionalRoot root, CancellationToken cancellation) =>
         Conditionals.EvaluateAsync(root, cancellation: cancellation);
 
+    public async ValueTask<Type> DeclaredTypeFromNamedTypeNodeAsync(SyntaxNode node, CancellationToken cancellation)
+    {
+        var symbol = await SymbolAtLocationAsync(node, cancellation).ConfigureAwait(false);
+        return symbol is null ? context.ErrorType : await Declared.GetAsync(symbol, cancellation).ConfigureAwait(false);
+    }
+
     public ValueTask<Type> ImportTypeAsync(ImportTypeNode node, CancellationToken cancellation) =>
         ResolveImportTypeAsync(node, cancellation);
 

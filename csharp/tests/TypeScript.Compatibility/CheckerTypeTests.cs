@@ -421,8 +421,13 @@ internal static class CheckerTypeTests
                     targets.Add(args[i + 1]);
                 }
                 if (mapped)
-                    return instantiationHost!.Mapped.InstantiateAsync((MappedType)args[0],
+                {
+                    var mappedType = (MappedType)args[0];
+                    var typeParameters = mappedType.Declaration is { } declaration
+                        ? links.TypeNodes.Get(declaration).OuterTypeParameters ?? [] : [];
+                    return instantiationHost!.Mapped.InstantiateAsync(mappedType, typeParameters,
                         TypeMapper.Create(sources.ToArray(), targets.ToArray()), Alias()).GetAwaiter().GetResult();
+                }
                 return instantiationHost!.Engine.InstantiateAsync(
                     args[0],
                     TypeMapper.Create(sources.ToArray(), targets.ToArray()),

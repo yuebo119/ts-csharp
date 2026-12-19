@@ -32,6 +32,8 @@ internal interface ITypeNodeHost
     ValueTask<Type> ConditionalAsync(ConditionalRoot root, CancellationToken cancellation);
 
     ValueTask<Type> ImportTypeAsync(ImportTypeNode node, CancellationToken cancellation);
+
+    ValueTask<Type> DeclaredTypeFromNamedTypeNodeAsync(SyntaxNode node, CancellationToken cancellation);
 }
 
 internal sealed class TypeNodes(TypeContext context, CheckerLinks links, CheckerSymbols symbols, TypeParameterScopes scopes,
@@ -413,6 +415,10 @@ internal sealed class TypeNodes(TypeContext context, CheckerLinks links, Checker
                 break;
             case ImportTypeNode import:
                 result = await host.ImportTypeAsync(import, cancellation).ConfigureAwait(false);
+                break;
+            case { Kind: K.Identifier or K.QualifiedName or K.PropertyAccessExpression }:
+                // These are not valid TypeNodes, but callers reach them when a name is part of a type node.
+                result = await host.DeclaredTypeFromNamedTypeNodeAsync(node, cancellation).ConfigureAwait(false);
                 break;
             default:
                 result = context.ErrorType;

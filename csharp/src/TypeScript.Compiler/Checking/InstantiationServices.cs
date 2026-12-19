@@ -71,8 +71,9 @@ internal sealed class InstantiationServices : ITypeInstantiationHost, ITupleType
     public ValueTask<TypeParameter> MappedParameterAsync(MappedType type, CancellationToken cancellation) =>
         Mapped.ParameterAsync(type, cancellation);
 
-    public ValueTask<Type> InstantiateMappedAsync(MappedType type, TypeMapper mapper, TypeAlias? alias, CancellationToken cancellation) =>
-        Mapped.InstantiateAsync(type, mapper, alias, cancellation);
+    public ValueTask<Type> InstantiateMappedAsync(MappedType type, IReadOnlyList<Type> typeParameters, TypeMapper mapper,
+        TypeAlias? alias, CancellationToken cancellation) =>
+        Mapped.InstantiateAsync(type, typeParameters, mapper, alias, cancellation);
 
     public ValueTask<TypeParameter> DeclaredParameterAsync(TypeParameterDeclarationNode declaration, CancellationToken cancellation) =>
         checker.ParameterAsync(declaration, cancellation);

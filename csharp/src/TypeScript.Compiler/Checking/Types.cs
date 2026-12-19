@@ -391,6 +391,7 @@ public sealed class IndexedAccessType : ConstrainedType
     public Type ObjectType { get; }
     public Type IndexType { get; }
     public AccessFlags AccessFlags { get; }
+    internal Type? ResolvedConstraint { get; set; }
 
     internal IndexedAccessType(TypeContext context, Type objectType, Type indexType, AccessFlags flags)
             : base(context, TypeFlags.IndexedAccess)

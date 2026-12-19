@@ -53,12 +53,14 @@ internal static class DeclarationDiagnostics
                 return message is null ? null : new(node, message, name);
             case TypeParameterDeclarationNode:
                 return new(node, Constraint(node)!, name);
+            case TypeReferenceNode when node.Parent is HeritageClauseNode && node.Parent.Parent is not ClassExpressionNode:
             case ExpressionWithTypeArgumentsNode:
                 var owner = node.Parent!.Parent!;
                 name = SemanticSyntax.Name(owner);
                 message = owner is ClassDeclarationNode
                     ? node.Parent is HeritageClauseNode { Token: K.ImplementsKeyword }
-                        ? Messages.Implements_clause_of_exported_class_0_has_or_is_using_private_name_1
+                        ? name is null ? Messages.Default_export_of_the_module_has_or_is_using_private_name_0
+                            : Messages.Implements_clause_of_exported_class_0_has_or_is_using_private_name_1
                         : name is null ? Messages.X_extends_clause_of_exported_class_has_or_is_using_private_name_0
                             : Messages.X_extends_clause_of_exported_class_0_has_or_is_using_private_name_1
                     : Messages.X_extends_clause_of_exported_interface_0_has_or_is_using_private_name_1;
