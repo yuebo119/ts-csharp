@@ -190,7 +190,8 @@ internal sealed partial class Checker
                                     : DiagnosticCode.FunctionOverloadMustNotBeStatic);
                         return;
                     }
-                    if (SemanticSyntax.Body(next) is { } nextBody && nextBody.End > nextBody.Pos)
+                    if (SemanticSyntax.Body(next) is { } nextBody && nextBody.End > nextBody.Pos
+                        && !SemanticSyntax.HasModifier(node, SyntaxKind.AbstractKeyword))
                     {
                         Error(
                             nextName ?? next,

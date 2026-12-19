@@ -138,6 +138,12 @@ internal sealed partial class Checker
                         return Report(modifier, DiagnosticCode.X0ModifierMustPrecede1Modifier, Utf8Literals.Export, Utf8Literals.Default);
                     break;
                 case SyntaxKind.DeclareKeyword:
+                    if (parsed && Has(ModifierFlags.Abstract))
+                        return Report(
+                            modifier,
+                            DiagnosticCode.X0ModifierMustPrecede1Modifier,
+                            Utf8Literals.Declare,
+                            Utf8Literals.Abstract);
                     if (Has(ModifierFlags.Async | ModifierFlags.Override))
                         return Report(
                             modifier,

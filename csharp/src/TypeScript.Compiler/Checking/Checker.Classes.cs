@@ -15,6 +15,8 @@ internal sealed partial class Checker
         if (!expression && SemanticSyntax.Name(node) is null && !SemanticSyntax.HasModifier(node, SyntaxKind.DefaultKeyword)
             && SemanticSyntax.Source(node)?.ParseDiagnostics.Count == 0)
             Error(node, DiagnosticCode.AClassDeclarationWithoutTheDefaultModifierMustHaveAName);
+        if (!expression && !AllowsBlockScopedDeclaration(node.Parent) && SemanticSyntax.Source(node)?.ParseDiagnostics.Count == 0)
+            Error(node, DiagnosticCode.X0DeclarationsCanOnlyBeDeclaredInsideABlock, Utf8Literals.Class);
         if (!CheckClassModifiers(node))
         {
             HeritageGrammar(

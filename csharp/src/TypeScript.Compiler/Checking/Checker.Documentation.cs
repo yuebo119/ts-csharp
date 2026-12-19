@@ -12,12 +12,15 @@ internal sealed partial class Checker
 
     public async ValueTask CheckFullSignatureAsync(SyntaxNode node, CancellationToken cancellation)
     {
-        if (node is IFullSignatureNode { FullSignature: { } annotation }
-            && await FunctionContexts.CallAsync(
+        if (node is IFullSignatureNode { FullSignature: { } annotation })
+        {
+            await CheckSourceElementAsync(annotation, cancellation).ConfigureAwait(false);
+            if (await FunctionContexts.CallAsync(
                 await Nodes.FromNodeAsync(annotation, cancellation).ConfigureAwait(false),
                 node,
                 cancellation).ConfigureAwait(false) is null)
-            Error(annotation, DiagnosticCode.AJSDocTypeTagOnAFunctionMustHaveASignatureWithTheCorrectNumberOfArguments);
+                Error(annotation, DiagnosticCode.AJSDocTypeTagOnAFunctionMustHaveASignatureWithTheCorrectNumberOfArguments);
+        }
     }
 
     private async ValueTask<Type?> DocumentationTypeReferenceAsync(SyntaxNode node, CancellationToken cancellation)

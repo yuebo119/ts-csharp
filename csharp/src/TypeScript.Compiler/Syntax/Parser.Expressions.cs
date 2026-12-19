@@ -191,6 +191,7 @@ public sealed partial class Parser
         else
             left = (await UnaryExpressionCore(minimum <= 2).ConfigureAwait(false));
         int lastBinaryPrecedence = int.MaxValue;
+        SyntaxNode lastOperand = left;
         while (true)
         {
             scanner.RescanGreaterThanToken();
@@ -199,6 +200,9 @@ public sealed partial class Parser
                 || precedence < minimum
                 || precedence == 0
                 || Token == K.InKeyword && (context & NodeFlags.DisallowInContext) != 0)
+                break;
+            if (LineBreak && (scanner.Flags & (TokenFlags.UnicodeEscape | TokenFlags.ExtendedUnicodeEscape)) != 0
+                && left.End > left.Pos)
                 break;
             K op = Token;
             if (op is K.AsKeyword or K.SatisfiesKeyword)
@@ -212,6 +216,8 @@ public sealed partial class Parser
                     : Finish(factory.NewSatisfiesExpression(left, type), start);
                 scanner.RescanGreaterThanToken();
                 int nextPrecedence = Precedence(Token);
+                if (Token == K.AsteriskAsteriskToken)
+                    ReportInvalidExponentiationOperand(lastOperand);
                 if (nextPrecedence > lastBinaryPrecedence || Token == K.AsteriskAsteriskToken && nextPrecedence == lastBinaryPrecedence)
                     break;
                 continue;
@@ -231,15 +237,8 @@ public sealed partial class Parser
 
             if (precedence == 2 && !IsAssignmentLeft(left))
                 break;
-            if (op == K.AsteriskAsteriskToken
-                && left is PrefixUnaryExpressionNode { Operator: not (K.PlusPlusToken or K.MinusMinusToken) } or DeleteExpressionNode
-                    or TypeOfExpressionNode or VoidExpressionNode or AwaitExpressionNode or TypeAssertionNode)
-                ErrorOnNode(
-                    left,
-                    left is TypeAssertionNode
-                        ? Messages.A_type_assertion_expression_is_not_allowed_in_the_left_hand_side_of_an_exponentiation_expression_Consider_enclosing_the_expression_in_parentheses
-                        : Messages.An_unary_expression_with_the_0_operator_is_not_allowed_in_the_left_hand_side_of_an_exponentiation_expression_Consider_enclosing_the_expression_in_parentheses,
-                    left is PrefixUnaryExpressionNode unary ? TokenFacts.Text(unary.Operator) : Utf8String.EnumName(left.Kind));
+            if (op == K.AsteriskAsteriskToken)
+                ReportInvalidExponentiationOperand(left);
 
             var operatorToken = ParseToken();
             SyntaxNode right = await ExpressionCore(
@@ -248,9 +247,37 @@ public sealed partial class Parser
             left = Finish(factory.NewBinaryExpression(null, left, null, operatorToken, right), start);
             assignmentComplete = precedence <= 2;
             lastBinaryPrecedence = precedence;
+            lastOperand = left;
         }
 
         return left;
+    }
+
+    private void ReportInvalidExponentiationOperand(SyntaxNode operand)
+    {
+        if (operand is not (PrefixUnaryExpressionNode { Operator: not (K.PlusPlusToken or K.MinusMinusToken) }
+            or DeleteExpressionNode or TypeOfExpressionNode or VoidExpressionNode or AwaitExpressionNode or TypeAssertionNode))
+            return;
+        if (operand is TypeAssertionNode)
+        {
+            ErrorOnNode(
+                operand,
+                Messages.A_type_assertion_expression_is_not_allowed_in_the_left_hand_side_of_an_exponentiation_expression_Consider_enclosing_the_expression_in_parentheses);
+            return;
+        }
+        K unary = operand switch
+        {
+            PrefixUnaryExpressionNode prefix => prefix.Operator,
+            DeleteExpressionNode => K.DeleteKeyword,
+            TypeOfExpressionNode => K.TypeOfKeyword,
+            VoidExpressionNode => K.VoidKeyword,
+            AwaitExpressionNode => K.AwaitKeyword,
+            _ => K.Unknown
+        };
+        ErrorOnNode(
+            operand,
+            Messages.An_unary_expression_with_the_0_operator_is_not_allowed_in_the_left_hand_side_of_an_exponentiation_expression_Consider_enclosing_the_expression_in_parentheses,
+            TokenFacts.Text(unary));
     }
 
     private async ValueTask<bool> IsArrowCore(bool allowReturnType = true)
