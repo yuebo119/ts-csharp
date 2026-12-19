@@ -43,7 +43,8 @@ internal interface IAliasTargetHost
 
 internal sealed class AliasTargets(CheckerSymbols symbols, AliasResolver aliases, EntityNames names, IAliasTargetHost host)
 {
-    internal async ValueTask<Symbol?> TargetAsync(SyntaxNode? declaration, CancellationToken cancellation = default)
+    internal async ValueTask<Symbol?> TargetAsync(SyntaxNode? declaration, bool dontRecursivelyResolve = false,
+        CancellationToken cancellation = default)
     {
         await Task.CompletedTask.ConfigureAwait(RuntimeHelpers.TryEnsureSufficientExecutionStack()
             ? ConfigureAwaitOptions.None : ConfigureAwaitOptions.ForceYielding);
@@ -70,7 +71,9 @@ internal sealed class AliasTargets(CheckerSymbols symbols, AliasResolver aliases
                 var immediate = await host.ExternalModuleAsync(declaration, specifier,
                     Attributes(declaration is NamespaceImportNode ? declaration.Parent!.Parent! : declaration.Parent!),
                     cancellation).ConfigureAwait(false);
-                var resolved = await EsModuleAsync(immediate, declaration, specifier!, cancellation).ConfigureAwait(false);
+                var resolved = dontRecursivelyResolve
+                    ? await ExternalModuleAsync(immediate, true, cancellation).ConfigureAwait(false)
+                    : await EsModuleAsync(immediate, declaration, specifier!, cancellation).ConfigureAwait(false);
                 aliases.MarkTypeOnly(declaration);
                 return resolved;
             case ImportSpecifierNode or BindingElementNode:

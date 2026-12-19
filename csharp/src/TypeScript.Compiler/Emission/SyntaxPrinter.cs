@@ -772,9 +772,8 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
                     }
                 }
             }
-            if ((flags & EmitFlags.NoLeadingComments) == 0)
-                foreach (var comment in context.LeadingComments(node))
-                    SyntheticComment(comment, leading: true);
+            foreach (var comment in context.LeadingComments(node))
+                SyntheticComment(comment, leading: true);
             commentsDisabled |= (flags & EmitFlags.NoNestedComments) != 0;
         }
         if (arrowBody) writer.Write("("u8);
@@ -795,9 +794,8 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
         commentsDisabled = state.OldCommentsDisabled;
         if (state.Comments)
         {
-            if ((state.Flags & EmitFlags.NoTrailingComments) == 0)
-                foreach (var comment in context.TrailingComments(state.Node))
-                    SyntheticComment(comment, leading: false);
+            foreach (var comment in context.TrailingComments(state.Node))
+                SyntheticComment(comment, leading: false);
             containerPos = state.ContainerPos;
             containerEnd = state.ContainerEnd;
             declarationListContainerEnd = state.DeclarationListContainerEnd;

@@ -177,7 +177,12 @@ public abstract partial class SyntaxRewriter(EmitContext context, CancellationTo
             return null;
         var updated = await VisitRawAsync(node).ConfigureAwait(false);
         if (updated is SyntaxListNode list)
-            updated = list.Children.Length == 1 ? list.Children[0] : Context.Factory.NewBlock(new(list.Children), true);
+            updated = list.Children.Length switch
+            {
+                0 => null,
+                1 => list.Children[0],
+                _ => Context.Factory.NewBlock(new(list.Children), true)
+            };
         if (updated is null or NotEmittedStatementNode)
         {
             updated = EmitContext.CopyRange(Context.Factory.NewEmptyStatement(), node);

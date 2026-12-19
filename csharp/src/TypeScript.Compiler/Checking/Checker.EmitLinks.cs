@@ -122,10 +122,10 @@ internal sealed partial class Checker
             if (parent is ForInOrOfStatementNode { Initializer: VariableDeclarationListNode { Declarations.Count: 0 }, Expression: { } expression }
                 && Descendant(node, expression))
                 return false;
-            if (parent is ComputedPropertyNameNode computed && (computed.Parent is EnumMemberNode
-                || computed.Parent is not (GetAccessorDeclarationNode or SetAccessorDeclarationNode)
+            if (parent is ComputedPropertyNameNode computed
+                && computed.Parent is not (GetAccessorDeclarationNode or SetAccessorDeclarationNode)
                     && computed.Parent?.Parent is TypeLiteralNode or ClassDeclarationNode or ClassExpressionNode or InterfaceDeclarationNode
-                    && computed.Expression is BinaryExpressionNode { OperatorToken.Kind: K.InKeyword }))
+                    && computed.Expression is BinaryExpressionNode { OperatorToken.Kind: K.InKeyword })
                 return false;
             if (parent is HeritageClauseNode heritage)
             {

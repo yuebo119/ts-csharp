@@ -339,7 +339,7 @@ internal sealed partial class Checker
         var target = (symbol.CheckFlags & Binding.CheckFlags.Instantiated) != 0
             ? links.Values.TryGet(symbol)?.Target ?? symbol : symbol;
         IReadOnlyList<Type> parameters;
-        if ((target.Flags & (SymbolFlags.Class | SymbolFlags.Interface | SymbolFlags.Alias)) != 0)
+        if ((target.Flags & (SymbolFlags.Class | SymbolFlags.Interface | SymbolFlags.TypeAlias)) != 0)
             parameters = program.Scopes.Local(symbol, cancellation);
         else if ((target.Flags & SymbolFlags.Function) != 0 && symbol.ValueDeclaration is { HasFunctionSignature: true } function)
             parameters = (await Signatures.FromDeclarationAsync(function, cancellation)).TypeParameters;

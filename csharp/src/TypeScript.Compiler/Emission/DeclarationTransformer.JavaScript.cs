@@ -332,7 +332,10 @@ internal sealed partial class DeclarationTransformer
                         if (PropertyText(name) == "constructor"u8) continue;
                         if (name is PrefixUnaryExpressionNode) name = F.NewComputedPropertyName(name);
                         if (name is IdentifierNode identifier && !TokenFacts.IsIdentifierText(identifier.Text)) name = F.NewStringLiteral(identifier.Text, TokenFlags.None);
-                        var property = F.NewPropertyDeclaration(isStatic ? new([F.NewToken(K.StaticKeyword)]) : null, name, null, await EnsureTypeAsync(node), null);
+                        var modifierFlags = CombinedFlags(node) & ~(ModifierFlags.Public | ModifierFlags.Async | ModifierFlags.Override);
+                        if (node.Parent is not SourceFileNode) modifierFlags &= ~ModifierFlags.Ambient;
+                        if (isStatic) modifierFlags |= ModifierFlags.Static;
+                        var property = F.NewPropertyDeclaration(FromModifierFlags(modifierFlags), name, null, await EnsureTypeAsync(node), null);
                         if (node.Parent is ExpressionStatementNode statement) Located(property, statement);
                         if (properties is null) properties = new SyntaxNode[4];
                         else if (propertyCount == properties.Length) Array.Resize(ref properties, properties.Length * 2);

@@ -12,6 +12,7 @@ public sealed record ContentMapper(Utf8String Package, Utf8String[] Extensions, 
 {
     public SourceFileNode? SourceFile { get; init; }
     public SyntaxNode? OptionsSyntax { get; init; }
+    public SyntaxNode? MapperSyntax { get; init; }
     public Utf8String ContributionId { get; init; }
 }
 
@@ -33,7 +34,7 @@ public sealed partial class ConfigParser
             Error(Messages.Compiler_option_0_requires_a_value_of_type_1, Utf8Literals.ContentMappers, Utf8Literals.Array);
             return [];
         }
-        var definitions = new List<(Utf8String Package, Utf8String[] Extensions, JsonElement? Options, SyntaxNode? OptionsSyntax)>();
+        var definitions = new List<(Utf8String Package, Utf8String[] Extensions, JsonElement? Options, SyntaxNode? OptionsSyntax, SyntaxNode? Syntax)>();
         var seen = new HashSet<Utf8String>(fileSystem.CaseSensitive ? Utf8StringComparer.Ordinal : Utf8StringComparer.OrdinalIgnoreCase);
         Utf8String[] builtins = [Utf8Literals.Ts, Utf8Literals.Tsx, Utf8Literals.DTs, Utf8Literals.Mts, Utf8Literals.Cts, Utf8Literals.DMts, Utf8Literals.DCts, Utf8Literals.Js, Utf8Literals.Jsx, Utf8Literals.Mjs, Utf8Literals.Cjs, Utf8Literals.Json];
         int index = 0;
@@ -96,7 +97,7 @@ public sealed partial class ConfigParser
                 ? obj.Properties?.OfType<PropertyAssignmentNode>().LastOrDefault(
                     p => p.Name is StringLiteralNode { Text.Span: var matchedText } && matchedText.SequenceEqual("options"u8) || p.Name is IdentifierNode { Text.Span: var matchedText2 } && matchedText2.SequenceEqual("options"u8))?.Initializer
                 : null;
-            definitions.Add((JsonStrings.GetString(package), accepted.ToArray(), mapperOptions, optionSyntax));
+            definitions.Add((JsonStrings.GetString(package), accepted.ToArray(), mapperOptions, optionSyntax, syntax));
         }
         if (definitions.Count > 0 && options.RunExternalCode != true)
         {
@@ -170,7 +171,7 @@ public sealed partial class ConfigParser
                     exec.EnumerateArray().Select(v => JsonStrings.GetString(v)).ToArray(),
                     compiler,
                     dynamic)
-                { SourceFile = source.Source, OptionsSyntax = definition.OptionsSyntax });
+                { SourceFile = source.Source, OptionsSyntax = definition.OptionsSyntax, MapperSyntax = definition.Syntax });
         }
         return result.ToArray();
     }

@@ -1227,11 +1227,8 @@ public sealed partial class SyntaxPrinter
 
     private void Emit(ShorthandPropertyAssignmentNode shorthand) =>
         Push(
-            Modifiers(shorthand),
             N(shorthand.Name),
-            N(shorthand.PostfixToken),
-            Annotation(shorthand.Type),
-            Initializer(shorthand.ObjectAssignmentInitializer));
+            shorthand.ObjectAssignmentInitializer is null ? default : S(T(Utf8Literals.AssignmentSeparator), N(shorthand.ObjectAssignmentInitializer)));
 
     private void Emit(SpreadAssignmentNode spread) =>
         Push(T(Utf8Literals.Ellipsis), N(spread.Expression));

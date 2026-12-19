@@ -21,7 +21,7 @@ internal interface IIndexedAccessValidationHost
         Symbol? related = null);
 }
 
-internal sealed class IndexedAccessValidation(TypeContext context, TypeKeys keys, MappedTypes mapped, MappedMembers members,
+internal sealed class IndexedAccessValidation(TypeContext context, TypeKeys keys, MappedTypes mapped,
     IndexSignatures indexes, TypeRelations relations, TypeViews views, TypeProperties properties, IIndexedAccessValidationHost host)
 {
     internal async ValueTask<Type> CheckAsync(Type type, SyntaxNode node, CancellationToken cancellation = default)
@@ -31,10 +31,7 @@ internal sealed class IndexedAccessValidation(TypeContext context, TypeKeys keys
             return type;
         var objectType = access.ObjectType;
         var indexType = access.IndexType;
-        var objectIndex = objectType is MappedType mapping && await mapped.IsGenericAsync(mapping, cancellation).ConfigureAwait(false)
-            && await members.NameKindAsync(mapping, cancellation).ConfigureAwait(false) == MappedTypeNameTypeKind.Remapping
-                ? await keys.MappedAsync(mapping, cancellation: cancellation).ConfigureAwait(false)
-                : await keys.GetAsync(objectType, cancellation: cancellation).ConfigureAwait(false);
+        var objectIndex = await keys.GetAsync(objectType, cancellation: cancellation).ConfigureAwait(false);
         bool numberIndex = (await host.IndexesAsync(
             objectType,
             cancellation).ConfigureAwait(false)).Any(i => i.KeyType == context.NumberType);

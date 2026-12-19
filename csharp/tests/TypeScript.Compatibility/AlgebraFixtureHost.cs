@@ -42,6 +42,9 @@ internal sealed class AlgebraFixtureHost(TypeContext context) : ITypeAlgebraHost
     public void ReportComplexity(Utf8String operation, long size) =>
         Diagnostics.Add(DiagnosticCode.ExpressionProducesAUnionTypeThatIsTooComplexToRepresent);
 
+    public void TemplateLiteralTooLarge() =>
+        Diagnostics.Add(DiagnosticCode.TypeInstantiationIsExcessivelyDeepAndPossiblyInfinite);
+
     public ValueTask<Type?> GetBaseConstraintAsync(Type type, CancellationToken cancellation)
         => ResolveBaseConstraint is { } resolve ? resolve(
             type,

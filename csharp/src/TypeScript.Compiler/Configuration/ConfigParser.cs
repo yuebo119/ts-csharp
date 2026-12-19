@@ -98,6 +98,13 @@ public sealed partial class ConfigParser(IFileSystem fileSystem, Utf8String curr
         var layers = new Dictionary<Utf8String, ConfigLayer>(comparer);
         var values = new Dictionary<Utf8String, ConfigValues>(comparer);
         var active = new HashSet<Utf8String>(comparer);
+        var activeChain = new List<(Utf8String Identity, Utf8String Path)>();
+        void Deactivate(Utf8String identity)
+        {
+            if (!active.Remove(identity)) return;
+            for (int i = activeChain.Count - 1; i >= 0; i--)
+                if (activeChain[i].Identity == identity) { activeChain.RemoveAt(i); break; }
+        }
         var errors = new List<Diagnostic>();
         var extended = new List<Utf8String>();
         var work = new Stack<(Utf8String Path, bool Finish)>();
@@ -121,14 +128,22 @@ public sealed partial class ConfigParser(IFileSystem fileSystem, Utf8String curr
                     identity = fileSystem.RealPath(item.Path);
                     if (!active.Add(identity))
                     {
+                        int start = activeChain.FindIndex(entry => entry.Identity == identity);
+                        var cycle = new List<Utf8String>();
+                        if (start >= 0)
+                            for (int i = start; i < activeChain.Count; i++) cycle.Add(activeChain[i].Path);
+                        else
+                            foreach (var entry in active) cycle.Add(entry);
+                        cycle.Add(item.Path);
                         errors.Add(
                             new(
                                 Messages.Circularity_detected_while_resolving_configuration_Colon_0,
                                 0,
                                 0,
-                                [Utf8String.Join(" -> "u8, active.Append(item.Path))]));
+                                [Utf8String.Join(" -> "u8, cycle)]));
                         continue;
                     }
+                    activeChain.Add((identity, item.Path));
                 }
                 SourceText? text = item.Path == fileName && rootText is not null ? rootText
                     : fileSystem is ICompilerSourceProvider provider ? provider.ReadSource(item.Path)?.Text
@@ -137,7 +152,7 @@ public sealed partial class ConfigParser(IFileSystem fileSystem, Utf8String curr
                 {
                     errors.Add(new(Messages.Cannot_read_file_0, -1, 0, [item.Path]));
                     if (item.Path != fileName) extended.Add(item.Path);
-                    active.Remove(identity);
+                    Deactivate(identity);
                     continue;
                 }
                 var syntax = new ConfigSyntax(item.Path, text, errors, cancellation, includeSyntaxDiagnostics);
@@ -178,7 +193,7 @@ public sealed partial class ConfigParser(IFileSystem fileSystem, Utf8String curr
                 if (rootLayer && parents.Count > 0)
                 {
                     identity = fileSystem.RealPath(item.Path);
-                    active.Add(identity);
+                    if (active.Add(identity)) activeChain.Add((identity, item.Path));
                 }
                 layers[item.Path] = new(syntax, parents.ToArray(), identity, errors.Count);
                 work.Push((item.Path, true));
@@ -373,7 +388,7 @@ public sealed partial class ConfigParser(IFileSystem fileSystem, Utf8String curr
             }
             if (item.Path != fileName)
                 extended.Add(item.Path);
-            active.Remove(current.Identity);
+            Deactivate(current.Identity);
         }
         if (!values.TryGetValue(fileName, out var result))
             return new(fileName, existing ?? new(), [], [], errors.ToArray(), extended.ToArray());
@@ -551,7 +566,7 @@ public sealed partial class ConfigParser(IFileSystem fileSystem, Utf8String curr
             filesSelected,
             references.ToArray(),
             errors.ToArray(),
-            extended.Distinct(comparer).ToArray())
+            extended.Distinct(comparer).Where(path => !comparer.Equals(path, fileName)).ToArray())
         {
             ApiOptions = apiOptions,
             WatchOptions = result.Watch,

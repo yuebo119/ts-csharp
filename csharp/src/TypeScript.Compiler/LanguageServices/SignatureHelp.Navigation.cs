@@ -217,9 +217,10 @@ public sealed partial class LanguageServiceDocument
 
         private async ValueTask<SyntaxNode?> MatchingAsync(SyntaxNode token, K kind)
         {
-            int guess = file.Source.Text.LastIndexOf(TokenFacts.Text(kind));
+            var precedingText = file.Source.Text[..Math.Clamp(token.Pos, 0, file.Source.Text.Length)];
+            int guess = precedingText.LastIndexOf(TokenFacts.Text(kind));
             if (guess < 0) return null;
-            if (guess < token.Pos && file.Source.Text.LastIndexOf(TokenFacts.Text(token.Kind)) < guess
+            if (guess < token.Pos && precedingText.LastIndexOf(TokenFacts.Text(token.Kind)) < guess
                 && await PrecedingAsync(guess + 1) is { } guessed && guessed.Kind == kind) return guessed;
             int count = 0; var close = token.Kind;
             while (await PrecedingAsync(token.Pos) is { } preceding)

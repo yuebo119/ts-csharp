@@ -131,6 +131,7 @@ internal sealed class IndexedTypes(TypeContext context, TypeAlgebra algebra, Typ
             return true;
         }
         return (type.Flags & TypeFlags.Object) != 0
+            && (type.ObjectFlags & (ObjectFlags.ClassOrInterface | ObjectFlags.Reference)) == 0
             && !(type is MappedType mapping && await mapped.IsGenericAsync(mapping, cancellation).ConfigureAwait(false))
             && (await properties.GetAsync(type, cancellation).ConfigureAwait(false)).Count == 0
             && await host.IndexesAsync(type, cancellation).ConfigureAwait(false) is [var index] && index.KeyType == context.StringType;

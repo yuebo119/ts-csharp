@@ -48,6 +48,7 @@ internal sealed partial class TypeAlgebra
             return context.WildcardType;
         var newTypes = new List<Type>();
         var newTexts = new List<Utf8String>();
+        long newTextLength = 0;
         var text = new Utf8StringBuilder().Append(texts[0].Span);
         var frames = new Stack<(IReadOnlyList<Utf8String> Texts, IReadOnlyList<Type> Types, int Index, Utf8String? Suffix)>();
         frames.Push((texts, types, 0, null));
@@ -67,21 +68,35 @@ internal sealed partial class TypeAlgebra
             {
                 text.Append(TemplateString(type).Span);
                 text.Append(following.Span);
+                if (TooLarge()) return TooLargeError();
             }
             else if (type is TemplateLiteralType template)
             {
                 text.Append(template.Texts[0].Span);
+                if (TooLarge()) return TooLargeError();
                 frames.Push((template.Texts, template.Types, 0, following));
             }
             else if (await host.IsGenericIndexAsync(type, cancellation).ConfigureAwait(false) || IsPatternPlaceholder(type))
             {
                 newTypes.Add(type);
-                newTexts.Add(Wtf8.CombineSurrogatePairs(text.ToUtf8String()));
+                var segment = Wtf8.CombineSurrogatePairs(text.ToUtf8String());
+                newTexts.Add(segment);
+                newTextLength += segment.Length;
                 text.Clear();
                 text.Append(following.Span);
+                if (TooLarge()) return TooLargeError();
             }
             else
                 return context.StringType;
+        }
+        // Recursive instantiations such as `Recur<any, `${S}_${S}`>` double the text (or the
+        // number of placeholders) on every iteration and exhaust memory long before the tail
+        // recursion limit is reached.
+        bool TooLarge() => newTextLength + text.Length > 50_000_000 || newTypes.Count > 100_000;
+        Type TooLargeError()
+        {
+            host.TemplateLiteralTooLarge();
+            return context.ErrorType;
         }
         if (newTypes.Count == 0)
             return context.GetStringLiteralType(Wtf8.CombineSurrogatePairs(text.ToUtf8String()));

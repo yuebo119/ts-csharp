@@ -27,7 +27,7 @@ internal sealed partial class CommonJsModuleTransformer
             case WithStatementNode statement:
                 var updatedWith = Context.Clone(statement);
                 updatedWith.Expression = await VisitAsync(statement.Expression);
-                updatedWith.Statement = await EmbeddedAsync(statement.Statement, false);
+                updatedWith.Statement = await EmbeddedAsync(statement.Statement, false) ?? F.NewEmptyStatement();
                 return updatedWith;
             default: throw new InvalidOperationException();
         }
@@ -44,7 +44,7 @@ internal sealed partial class CommonJsModuleTransformer
         updated.Initializer = statements.Count > 0 ? null : initializer;
         updated.Condition = await VisitAsync(node.Condition);
         updated.Incrementor = await InAsync(node.Incrementor, discard: true);
-        updated.Statement = await EmbeddedAsync(node.Statement, true);
+        updated.Statement = await EmbeddedAsync(node.Statement, true, topLevel);
         statements.Add(updated);
         return Many(statements);
     }
@@ -58,7 +58,7 @@ internal sealed partial class CommonJsModuleTransformer
         updated.Initializer = node.Initializer is VariableDeclarationListNode ? await InAsync(node.Initializer, discard: true)
             : await new AssignmentPatternRewriter(this).VisitAsync(node.Initializer);
         updated.Expression = await VisitAsync(node.Expression);
-        var body = (await EmbeddedAsync(node.Statement, true))!;
+        var body = (await EmbeddedAsync(node.Statement, true, topLevel))!;
         if (exports.Count > 0)
         {
             if (body is BlockNode block)

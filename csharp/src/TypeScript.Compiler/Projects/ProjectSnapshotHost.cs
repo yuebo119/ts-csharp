@@ -22,7 +22,8 @@ public sealed class ProjectSnapshotHost : IAsyncDisposable
     internal Utf8StringComparer Comparer { get; }
 
     public ProjectSnapshotHost(IFileSystem fileSystem, ProjectHostOptions? options = null)
-        : this(fileSystem, options, new(log: options?.MapperLog) { StartProcess = options?.StartMapperProcess }) { }
+        : this(fileSystem, options, new(log: options?.MapperLog)
+        { StartProcess = options?.StartMapperProcess, NodeExecutablePath = options?.NodeExecutablePath ?? default }) { }
 
     internal ProjectSnapshotHost(IFileSystem fileSystem, ProjectHostOptions? options, ContentMapperHost mapperHost)
     {

@@ -571,6 +571,8 @@ internal sealed partial class Checker : IFunctionContextHost, IFunctionBodyHost,
             && SemanticSyntax.Body(SemanticSyntax.RootDeclaration(node).Parent!) is null)
         {
             NoteRenamedBindingElement(node);
+            if (program.Symbols.Declaration(node) is { } renamedSymbol)
+                await Values.GetAsync(renamedSymbol, cancellation).ConfigureAwait(false);
             return true;
         }
         if (node.DotDotDotToken is not null && node.Parent!.Kind == SyntaxKind.ObjectBindingPattern && TargetYear < 2018)

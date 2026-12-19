@@ -206,31 +206,37 @@ internal sealed class TypeConstraints(TypeContext context, TypeAlgebra algebra, 
     // so a single per-checker buffer replaces the per-level array snapshot. The depth budget below
     // caps the stack at 50 entries, so the initial capacity never grows; if it ever did, ancestor
     // views into the old buffer stay valid because they never read at or beyond their own depth.
-    private RecursionIdentity[] recursionIdentities = new RecursionIdentity[64];
+    private readonly record struct RecursionFrame(RecursionIdentity Identity, uint Id);
 
-    private readonly struct RecursionStack(RecursionIdentity[] identities, int count)
+    private RecursionFrame[] recursionIdentities = new RecursionFrame[64];
+
+    private readonly struct RecursionStack(RecursionFrame[] frames, int count)
     {
         internal int Count => count;
 
-        internal bool Contains(RecursionIdentity identity)
+        // Type IDs are assigned in creation order: expanding instantiations (Foo<T> -> Foo<Foo<T>>)
+        // create types with higher IDs, while walking into component types with the same identity,
+        // such as the object type of an indexed access (T["a"]["a"] -> T["a"]), moves to lower IDs
+        // and terminates.
+        internal bool Repeats(RecursionIdentity identity, uint id)
         {
             for (int i = 0; i < count; i++)
-                if (identities[i] == identity)
+                if (frames[i].Identity == identity && id >= frames[i].Id)
                     return true;
             return false;
         }
     }
 
-    private RecursionStack Push(RecursionStack stack, RecursionIdentity identity)
+    private RecursionStack Push(RecursionStack stack, RecursionIdentity identity, uint id)
     {
         var buffer = recursionIdentities;
         if (stack.Count == buffer.Length)
         {
-            var grown = new RecursionIdentity[buffer.Length * 2];
+            var grown = new RecursionFrame[buffer.Length * 2];
             buffer.AsSpan(0, stack.Count).CopyTo(grown);
             recursionIdentities = buffer = grown;
         }
-        buffer[stack.Count] = identity;
+        buffer[stack.Count] = new(identity, id);
         return new(buffer, stack.Count + 1);
     }
 
@@ -252,9 +258,9 @@ internal sealed class TypeConstraints(TypeContext context, TypeAlgebra algebra, 
         {
             var identity = await recursion.IdentityAsync(type, cancellation).ConfigureAwait(false);
             // These are the reference's constraint exploration budgets, not native stack limits.
-            if (stack.Count < 10 || stack.Count < 50 && !stack.Contains(identity))
+            if (stack.Count < 10 || stack.Count < 50 && !stack.Repeats(identity, type.Id))
             {
-                var next = Push(stack, identity);
+                var next = Push(stack, identity, type.Id);
                 var simplified = await host.SimplifyAsync(type, false, cancellation).ConfigureAwait(false);
                 constraint = await ComputeBaseAsync(simplified, next, cancellation).ConfigureAwait(false);
             }

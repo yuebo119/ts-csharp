@@ -853,6 +853,20 @@ public sealed partial class CompilerProgram
                     if (skipModuleResolution || import.Name.Length == 0)
                         continue;
                     modes[i] = UsageMode(import.Node, path, options, parsed.Format, parsed.PackageType);
+                    // An import of an ambient module declared in this same file resolves locally
+                    // without running module resolution, matching Strada.
+                    bool localAmbient = false;
+                    for (int a = 0; a < syntax.AmbientModuleNames.Count; a++)
+                        if (syntax.AmbientModuleNames[a] == import.Name) { localAmbient = true; break; }
+                    if (localAmbient)
+                    {
+                        var traced = options.TraceResolution == true
+                            ? new ResolvedModule { TraceMessages = [new Diagnostic(
+                                Messages.Module_0_was_resolved_as_locally_declared_ambient_module_in_file_1, 0, 0,
+                                [import.Name, syntax.FileName])] } : new ResolvedModule();
+                        lookups[i] = Task.FromResult(traced);
+                        continue;
+                    }
                     if (concurrent)
                         lookups[i] = resolver.ResolveAsync(import.Name, resolutionFile, modes[i], cancellation: cancellation).AsTask();
                 }

@@ -197,7 +197,12 @@ internal sealed class TypeRelations(TypeContext context, TypeNormalization norma
                     cancellation: cancellation).ConfigureAwait(false);
             var cached = relation.Get(in key);
             if (cached != 0)
+            {
+                // Preserve reliability flags recorded with the cached result so variance measurement
+                // keeps Unmeasurable/Unreliable when a probe is answered from the cache.
+                State.Reliability |= cached & RelationComparisonResult.ReportsMask;
                 return (cached & RelationComparisonResult.Succeeded) != 0;
+            }
         }
         var session = RentSession(kind);
         var operation = Operation(session, kind, reportErrors: false);

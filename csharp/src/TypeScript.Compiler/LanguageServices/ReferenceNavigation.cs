@@ -90,8 +90,10 @@ internal static class ReferenceNavigation
         {
             cancellation.ThrowIfCancellationRequested();
             int end = position + name.Length;
-            if ((position == 0 || !TokenFacts.IsIdentifierPart(text[position - 1]))
-                && (end == text.Length || !TokenFacts.IsIdentifierPart(text[end]))) yield return position;
+            int beforePoint = position == 0 ? -1 : Wtf8.DecodeLast(text.Span[..position], out _);
+            int afterPoint = end == text.Length ? -1 : Wtf8.Decode(text.Span[end..], out _);
+            if ((position == 0 || !TokenFacts.IsIdentifierPart(beforePoint))
+                && (end == text.Length || !TokenFacts.IsIdentifierPart(afterPoint))) yield return position;
             int start = end + 1;
             if (start > text.Length) yield break;
             int next = text.Span[start..].IndexOf(name.Span);

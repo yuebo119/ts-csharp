@@ -19,7 +19,7 @@ internal static class CheckerAliasTests
         internal List<Symbol> Warnings { get; } = [];
         internal List<Symbol> Cycles { get; } = [];
 
-        public ValueTask<Symbol?> TargetAsync(SyntaxNode declaration, CancellationToken cancellation) => Targets[declaration](cancellation);
+        public ValueTask<Symbol?> TargetAsync(SyntaxNode declaration, bool dontRecursivelyResolve, CancellationToken cancellation) => Targets[declaration](cancellation);
 
         public void CircularAlias(Symbol symbol, SyntaxNode declaration) => Cycles.Add(symbol);
 

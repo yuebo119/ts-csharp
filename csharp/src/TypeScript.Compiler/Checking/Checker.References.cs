@@ -19,8 +19,10 @@ internal sealed partial class Checker
         {
             cancellation.ThrowIfCancellationRequested();
             int end = position + name.Length;
-            if ((position == 0 || !TokenFacts.IsIdentifierPart(text[position - 1]))
-                && (end == text.Length || !TokenFacts.IsIdentifierPart(text[end])))
+            int beforePoint = position == 0 ? -1 : Wtf8.DecodeLast(text.Span[..position], out _);
+            int afterPoint = end == text.Length ? -1 : Wtf8.Decode(text.Span[end..], out _);
+            if ((position == 0 || !TokenFacts.IsIdentifierPart(beforePoint))
+                && (end == text.Length || !TokenFacts.IsIdentifierPart(afterPoint)))
             {
                 var node = await SyntaxNavigation.GetTouchingPropertyNameAsync(file, position, cancellation).ConfigureAwait(false);
                 if (node is IdentifierNode identifier && identifier.Text == name)

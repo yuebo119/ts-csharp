@@ -34,7 +34,7 @@ internal sealed partial class Checker : ITypeNodeHost, IDeclaredTypeHost, ITypeR
         References = new(context, links, program.Symbols, program.Scopes, Declared, program.EntityNames, program.Aliases,
             Algebra, Instantiation.Constraints, Instantiation.Engine, Instantiation.Objects, Instantiation.Resolutions, this);
         Nodes = new(context, links, program.Symbols, program.Scopes, Algebra, Instantiation.Tuples, Instantiation.Objects,
-            Instantiation.Mapped, Instantiation.TypeNodeFlow, this);
+            Instantiation.Mapped, Instantiation.TypeNodeFlow, Algebra.Order, this);
         Signatures = new(context, links, program.Symbols, program.Scopes, Instantiation.Engine, Algebra, Instantiation.Resolutions, this);
         Bases = new(
             context,
@@ -235,7 +235,6 @@ internal sealed partial class Checker : ITypeNodeHost, IDeclaredTypeHost, ITypeR
             context,
             Keys,
             Instantiation.Mapped,
-            Instantiation.Members,
             IndexSignatures,
             Relations,
             Views,

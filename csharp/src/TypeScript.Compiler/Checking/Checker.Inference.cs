@@ -96,7 +96,7 @@ internal sealed partial class Checker : ITypeInferenceHost, IInferredConstraintH
 
     public async ValueTask<bool> MutableArrayLikeAsync(Type type, CancellationToken cancellation)
         => IsArray(type) && !IsReadonlyArray(type) || type is TypeReference { Target: TupleType { IsReadonly: false } }
-            || (type.Flags & (TypeFlags.Any | TypeFlags.Nullable)) == 0 && await AssignableAsync(type, AnyArray, cancellation);
+            || (type.Flags & (TypeFlags.Any | TypeFlags.Nullable | TypeFlags.Never)) == 0 && await AssignableAsync(type, AnyArray, cancellation);
 
     public ValueTask<bool> ConstTypeVariableAsync(Type type, CancellationToken cancellation) =>
         Inference.ConstVariableAsync(type, cancellation);

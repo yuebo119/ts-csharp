@@ -145,11 +145,17 @@ internal sealed partial class CommonJsModuleTransformer
     private async ValueTask<SyntaxNode> FunctionAsync(FunctionDeclarationNode node)
     {
         if (!Exported(node)) return (await VisitEachChildAsync(node))!;
+        // Match the reference: exported functions visit their parameters and body directly rather than
+        // through the function-body hook, so temporaries introduced while visiting them hoist to the file.
+        var parameters = await VisitListAsync(node.Parameters);
+        var body = await VisitAsync(node.Body);
         var result = Context.Clone(node);
         result.Modifiers = RemoveExport(node.Modifiers);
         result.Name = Context.GetDeclarationName(node);
         result.TypeParameters = null; result.Type = null; result.FullSignature = null;
-        return (await VisitEachChildAsync(result))!;
+        result.Parameters = parameters;
+        result.Body = body;
+        return result;
     }
     private async ValueTask<SyntaxNode> ClassAsync(ClassDeclarationNode node)
     {

@@ -124,7 +124,7 @@ internal sealed partial class Checker : ISignatureHost, IStructuredMemberHost, I
     public async ValueTask<IReadOnlyList<Signature>> SignaturesAsync(Type type, bool construct, CancellationToken cancellation)
     {
         type = await Views.ReducedApparentAsync(type, cancellation);
-        if (type is not StructuredType structured)
+        if (type is not StructuredType structured || structured is MappedType or ReverseMappedType)
             return [];
         await Members.ResolveAsync(structured, cancellation);
         return (construct ? structured.ConstructSignatures : structured.CallSignatures) ?? [];

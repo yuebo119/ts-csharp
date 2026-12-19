@@ -129,12 +129,13 @@ internal sealed class TypeViews(TypeContext context, TypeAlgebra algebra, TypeCo
                 type.ObjectFlags |= ObjectFlags.IsNeverIntersectionComputed;
                 try
                 {
-                    foreach (var property in await host.CompositePropertiesAsync(intersection, cancellation).ConfigureAwait(false))
-                        if (await NeverPropertyAsync(property, cancellation).ConfigureAwait(false))
-                        {
-                            type.ObjectFlags |= ObjectFlags.IsNeverIntersection;
-                            break;
-                        }
+                    if (!await IsMappingOfSameObjectTypeAsync(intersection, cancellation).ConfigureAwait(false))
+                        foreach (var property in await host.CompositePropertiesAsync(intersection, cancellation).ConfigureAwait(false))
+                            if (await NeverPropertyAsync(property, cancellation).ConfigureAwait(false))
+                            {
+                                type.ObjectFlags |= ObjectFlags.IsNeverIntersection;
+                                break;
+                            }
                     cancellation.ThrowIfCancellationRequested();
                 }
                 catch
@@ -230,5 +231,20 @@ internal sealed class TypeViews(TypeContext context, TypeAlgebra algebra, TypeCo
             }
         }
         return (type.ObjectFlags & ObjectFlags.IsUnknownLikeUnion) != 0;
+    }
+
+    private async ValueTask<bool> IsMappingOfSameObjectTypeAsync(IntersectionType intersection, CancellationToken cancellation)
+    {
+        var types = intersection.Types;
+        if (types.Count == 0 || types[0] is not MappedType first)
+            return false;
+        var firstType = await members.ModifiersTypeAsync(first, cancellation).ConfigureAwait(false);
+        if ((firstType.Flags & TypeFlags.Object) == 0)
+            return false;
+        for (int i = 1; i < types.Count; i++)
+            if (types[i] is not MappedType mapped
+                || await members.ModifiersTypeAsync(mapped, cancellation).ConfigureAwait(false) != firstType)
+                return false;
+        return true;
     }
 }

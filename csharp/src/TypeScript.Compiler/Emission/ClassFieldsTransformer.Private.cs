@@ -139,7 +139,7 @@ internal sealed partial class ClassFieldsTransformer
         if (extra is not null) args.Add(extra);
         return Context.HelperCall(EmitHelpers.ClassPrivateFieldGet, "__classPrivateFieldGet"u8, [.. args]);
     }
-    private async ValueTask<SyntaxNode> PrivateSetAsync(PrivateInfo info, SyntaxNode receiver, SyntaxNode value, K op)
+    private async ValueTask<SyntaxNode> PrivateSetAsync(PrivateInfo info, SyntaxNode receiver, SyntaxNode value, K op, bool suppressReceiverComments = false)
     {
         receiver = (await VisitAsync(receiver))!;
         value = (await VisitAsync(value))!;
@@ -150,6 +150,7 @@ internal sealed partial class ClassFieldsTransformer
             value = Context.Binary(PrivateGet(info, read), NonAssignment(op), value);
         }
         Context.SetCommentRange(receiver, new(-1, receiver.End));
+        if (suppressReceiverComments) Context.AddFlags(receiver, EmitFlags.NoComments);
         var extra = info.Kind == "a"u8 ? info.Setter : info.Kind == "f"u8 && info.Static ? info.Storage : null;
         List<SyntaxNode> args = [receiver, info.Brand!, value, F.NewStringLiteral(info.Kind, TokenFlags.None)];
         if (extra is not null) args.Add(extra);

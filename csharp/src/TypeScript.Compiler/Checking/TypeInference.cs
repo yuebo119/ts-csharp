@@ -215,7 +215,8 @@ internal sealed partial class TypeInference(TypeContext context, TypeAlgebra alg
                 inference.NonFixingMapper,
                 cancellation: cancellation).ConfigureAwait(false)
                 ?? throw new InvalidOperationException("Inference constraint instantiation returned no type");
-            if (inferred is not null && (inference.Flags & InferenceFlags.NoConstraintChecks) == 0)
+            // A pure return type inference is still filtered in a recursive call resolution, whose result can become the type of the enclosing declaration.
+            if (inferred is not null && ((inference.Flags & InferenceFlags.NoConstraintChecks) == 0 || info.Priority == InferencePriority.ReturnType))
             {
                 var withThis = await host.WithThisAsync(instantiated, inferred, false, cancellation).ConfigureAwait(false);
                 if (await inference.CompareTypes(inferred, withThis, cancellation).ConfigureAwait(false) == Ternary.False)

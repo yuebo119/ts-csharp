@@ -15,10 +15,25 @@ public sealed partial class ApiSession
     {
         if (value.ValueKind == JsonValueKind.Object)
         {
-            var uri = ApiJson.String(value, "uri"u8);
-            return uri.IsEmpty ? host.FileName(default) : DocumentUris.ToFileName(uri);
+            bool found = false;
+            Utf8String uri = default;
+            foreach (var property in value.EnumerateObject())
+            {
+                if (property.Name != "uri") continue;
+                if (found) throw new ApiException("DocumentIdentifier: duplicate field \"uri\"");
+                if (property.Value.ValueKind != JsonValueKind.String) throw new ApiException("DocumentIdentifier: uri must be a non-empty string");
+                uri = ApiJson.String(property.Value);
+                if (uri.IsEmpty) throw new ApiException("DocumentIdentifier: uri must be a non-empty string");
+                found = true;
+            }
+            if (!found) throw new ApiException("DocumentIdentifier: object must contain uri");
+            try { return DocumentUris.ToFileName(uri); }
+            catch (ArgumentException error) { throw new ApiException(error.Message); }
         }
-        return host.FileName(ApiJson.String(value));
+        if (value.ValueKind != JsonValueKind.String) throw new ApiException("DocumentIdentifier: expected string or object");
+        var fileName = ApiJson.String(value);
+        if (fileName.IsEmpty) throw new ApiException("DocumentIdentifier: file name must not be empty");
+        return host.FileName(fileName);
     }
     private Utf8String[] Documents(JsonElement value, ReadOnlySpan<byte> property) => ApiJson.Array(value, property).Select(Document).ToArray();
     private Utf8String Document(JsonElement value, CompilerProgram program) => value.ValueKind == JsonValueKind.Object

@@ -84,6 +84,7 @@ internal static partial class LspProtocol
                         if (field is null) continue;
                         seen.Add(name);
                         if (field.RejectNull && property.Value.ValueKind == JsonValueKind.Null) Fail($"null value is not allowed for field \"{name}\"");
+                        if (field.Type.Contains("DocumentUri", StringComparison.Ordinal)) ValidateDocumentUriValues(property.Value);
                         pending.Push((Schemas[field.Type], property.Value));
                     }
                     var missing = schema.Fields!.Where(field => field.Required && !seen.Contains(field.Name)).Select(field => field.Name).ToArray();
@@ -165,6 +166,24 @@ internal static partial class LspProtocol
             }
             else if (current.ValueKind == JsonValueKind.Array)
                 foreach (var element in current.EnumerateArray()) pending.Push(element);
+        }
+    }
+
+    private static void ValidateDocumentUriValues(JsonElement value)
+    {
+        Stack<JsonElement> pending = new(); pending.Push(value);
+        while (pending.TryPop(out var current))
+        {
+            if (current.ValueKind == JsonValueKind.String)
+            {
+                try { LanguageServices.DocumentUris.Normalize(Utf8String.FromString(current.GetString()!)); }
+                catch (ArgumentException) { Fail("invalid URI"); }
+            }
+            else if (current.ValueKind == JsonValueKind.Array)
+                foreach (var item in current.EnumerateArray()) pending.Push(item);
+            else if (current.ValueKind == JsonValueKind.Object)
+                foreach (var property in current.EnumerateObject())
+                    if (property.Name == "uri") pending.Push(property.Value);
         }
     }
 

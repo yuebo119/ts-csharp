@@ -149,7 +149,7 @@ internal sealed partial class Checker
                     Error(property.Name!, DiagnosticCode.X0IsNotAValidKeyForAnImportAttributesType, ImportAttributeName(property.Name!));
                     break;
                 }
-                if (property.Type is not LiteralTypeNode { Literal: StringLiteralNode or NoSubstitutionTemplateLiteralNode })
+                if (property.Type is not LiteralTypeNode { Literal: StringLiteralNode })
                 {
                     Error(property.Type, DiagnosticCode.AnImportAttributesPropertyMustHaveAStringLiteralTypeAnnotation);
                     break;

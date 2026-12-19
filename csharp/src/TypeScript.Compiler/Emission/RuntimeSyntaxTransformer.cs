@@ -252,6 +252,9 @@ internal sealed class RuntimeSyntaxTransformer(EmitContext context, CompilerOpti
         if (node.ModuleReference is ExternalModuleReferenceNode)
             return await VisitEachChildAsync(node);
         var reference = Context.CreateExpressionFromEntityName(node.ModuleReference!);
+        reference = reference is IdentifierNode identifier
+            ? await ExpressionIdentifierAsync(identifier)
+            : (await VisitAsync(reference))!;
         Context.SetFlags(reference, EmitFlags.NoComments | EmitFlags.NoNestedComments);
         if (IsNamespaceExport(node))
         {
@@ -328,7 +331,10 @@ internal sealed class RuntimeSyntaxTransformer(EmitContext context, CompilerOpti
         if (exported || node is ClassExpressionNode)
             modified.Modifiers = FilterModifiers(modified.Modifiers, K.ExportKeyword, K.DefaultKeyword);
         var originalMembers = node is ClassDeclarationNode declaration ? declaration.Members : ((ClassExpressionNode)node).Members;
-        if (updated is ClassDeclarationNode { Name: null } anonymous && (exported || DecoratorSyntax.ChildDecorated(options.ExperimentalDecorators == true, node)))
+        bool exportDefault = SemanticSyntax.HasModifier(node, K.ExportKeyword) && SemanticSyntax.HasModifier(node, K.DefaultKeyword);
+        if (updated is ClassDeclarationNode { Name: null } anonymous && (exported
+            || DecoratorSyntax.ChildDecorated(options.ExperimentalDecorators == true, node)
+            || !exportDefault && DecoratorSyntax.ClassDecorated(options.ExperimentalDecorators == true, node)))
             anonymous.Name = ContainerName(node);
         updated = (await VisitEachChildAsync(updated))!;
         var members = updated is ClassDeclarationNode cd ? cd.Members : ((ClassExpressionNode)updated).Members;

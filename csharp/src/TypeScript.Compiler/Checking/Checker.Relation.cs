@@ -23,7 +23,18 @@ internal sealed partial class Checker : ITypeNormalizationHost, ITypeRelationHos
     public ValueTask<Type> SimplifyAsync(Type type, bool writing, CancellationToken cancellation)
             => type is IndexedAccessType indexed ? Indexed.SimplifyAsync(indexed, writing, cancellation)
                 : type is ConditionalType conditional ? Conditionals.SimplifyAsync(conditional, writing, cancellation)
+                : type is IndexType index ? SimplifyIndexAsync(index, cancellation)
                 : ValueTask.FromResult(type);
+
+    private async ValueTask<Type> SimplifyIndexAsync(IndexType index, CancellationToken cancellation)
+    {
+        if (index.Target is MappedType target
+            && await Instantiation.Mapped.IsGenericAsync(target, cancellation).ConfigureAwait(false)
+            && target.Declaration?.NameType is not null
+            && !MappedMembers.HasKeyofConstraint(target))
+            return await Keys.MappedAsync(target, cancellation: cancellation).ConfigureAwait(false);
+        return index;
+    }
 
     public ValueTask<Ternary> IdentityAsync(RelationOperation operation, Type source, Type target, CancellationToken cancellation)
             => Identity.CompareAsync(operation, source, target, cancellation);

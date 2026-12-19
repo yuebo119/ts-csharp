@@ -121,9 +121,9 @@ internal sealed partial class CommonJsModuleTransformer(EmitContext context, Com
         try { return await VisitListAsync(list); }
         finally { mode = saved; }
     }
-    private async ValueTask<SyntaxNode?> EmbeddedAsync(SyntaxNode? node, bool iteration)
+    private async ValueTask<SyntaxNode?> EmbeddedAsync(SyntaxNode? node, bool iteration, bool nested = true)
     {
-        var saved = mode; mode = Mode.Nested;
+        var saved = mode; mode = nested ? Mode.Nested : Mode.Normal;
         try { return iteration ? await VisitIterationBodyAsync(node) : await VisitEmbeddedStatementAsync(node); }
         finally { mode = saved; }
     }

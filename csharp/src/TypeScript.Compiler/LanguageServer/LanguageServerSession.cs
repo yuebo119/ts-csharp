@@ -304,6 +304,7 @@ internal sealed partial class LanguageServerSession(IFileSystem fileSystem, Lang
             {
                 CurrentDirectory = cwd, DefaultLibraryDirectory = options.DefaultLibraryDirectory, TypingsLocation = options.TypingsLocation,
                 PositionEncoding = encoding, RunExternalCode = Boolean(initializationOptions, "runExternalCode"u8),
+                NodeExecutablePath = String(initializationOptions, "nodeExecutablePath"u8),
                 StartMapperProcess = options.StartMapperProcess,
                 MapperLog = logger.MapperMessage,
                 Progress = progress is null ? null : progress.EnqueueAsync,

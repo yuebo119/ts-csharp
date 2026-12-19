@@ -27,8 +27,8 @@ internal sealed class MetadataSerializer(EmitContext context, Checker checker, C
     private static SyntaxNode? AccessorType(SyntaxNode node, SyntaxNode? container)
     {
         var pair = DecoratorSyntax.Accessors(DecoratorSyntax.Members(container), node);
-        if (pair.Setter is { } setter)
-            return SetterParameter(setter)?.Type;
+        if (pair.Setter is { } setter && SetterParameter(setter)?.Type is { } setterType)
+            return setterType;
         return pair.Getter?.Type;
     }
 

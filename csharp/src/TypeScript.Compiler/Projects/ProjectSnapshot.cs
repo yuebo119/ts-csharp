@@ -32,6 +32,7 @@ public sealed record ProjectHostOptions
     public Utf8String TypingsLocation { get; init; }
     public PositionEncoding PositionEncoding { get; init; } = PositionEncoding.Utf8;
     public bool RunExternalCode { get; init; }
+    public Utf8String NodeExecutablePath { get; init; }
     public int Concurrency { get; init; } = 4;
     public int MaxCheckers { get; init; } = 4;
     public TimeSpan CheckerIdleTimeout { get; init; } = TimeSpan.FromSeconds(30);

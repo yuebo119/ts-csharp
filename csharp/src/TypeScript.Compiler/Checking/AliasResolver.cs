@@ -7,7 +7,7 @@ namespace TypeScript.Compiler.Checking;
 
 internal interface IAliasResolverHost
 {
-    ValueTask<Symbol?> TargetAsync(SyntaxNode declaration, CancellationToken cancellation);
+    ValueTask<Symbol?> TargetAsync(SyntaxNode declaration, bool dontRecursivelyResolve, CancellationToken cancellation);
 
     void CircularAlias(Symbol symbol, SyntaxNode declaration);
 
@@ -50,7 +50,7 @@ internal sealed class AliasResolver(CheckerSymbols symbols, CheckerLinks links, 
         try
         {
             var declaration = Declaration(symbol) ?? throw new InvalidOperationException("Alias symbol has no alias declaration");
-            var target = await host.TargetAsync(declaration, cancellation).ConfigureAwait(false);
+            var target = await host.TargetAsync(declaration, false, cancellation).ConfigureAwait(false);
             if (NonLocal(target))
                 target = await IndirectionAsync(symbol, target!, cancellation).ConfigureAwait(false);
             cancellation.ThrowIfCancellationRequested();
@@ -106,7 +106,7 @@ internal sealed class AliasResolver(CheckerSymbols symbols, CheckerLinks links, 
         var previousTypeOnly = data.TypeOnlyDeclaration;
         try
         {
-            var target = await host.TargetAsync(declaration, cancellation).ConfigureAwait(false);
+            var target = await host.TargetAsync(declaration, true, cancellation).ConfigureAwait(false);
             cancellation.ThrowIfCancellationRequested();
             return data.ImmediateTarget = target;
         }

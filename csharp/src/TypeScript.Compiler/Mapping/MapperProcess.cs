@@ -36,11 +36,13 @@ internal sealed class MapperProcess : IAsyncDisposable
         Utf8String locale,
         Action<Utf8String>? log,
         CancellationToken cancellation,
-        Func<ProcessStartInfo, Process>? startProcess = null)
+        Func<ProcessStartInfo, Process>? startProcess = null,
+        Utf8String nodeExecutablePath = default)
     {
         if (mapper.Exec.Length == 0)
             throw new MapperException(MapperFailure.Initialize, Utf8Literals.MapperDeclaresNoExecutable);
-        var start = new ProcessStartInfo(mapper.Exec[0].ToString())
+        var executable = mapper.Exec[0] == "node"u8 && !nodeExecutablePath.IsEmpty ? nodeExecutablePath : mapper.Exec[0];
+        var start = new ProcessStartInfo(executable.ToString())
         {
             WorkingDirectory = mapper.PackageDirectory.ToString(),
             UseShellExecute = false,

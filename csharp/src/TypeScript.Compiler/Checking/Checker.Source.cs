@@ -438,6 +438,8 @@ internal sealed partial class Checker
                 case EnumMemberNode member:
                     if (member.Name is PrivateIdentifierNode)
                         Error(member, DiagnosticCode.AnEnumMemberCannotBeNamedWithAPrivateIdentifier);
+                    if (member.Name is ComputedPropertyNameNode computedName)
+                        await Expressions.CheckAsync(computedName.Expression!, cancellation: cancellation).ConfigureAwait(false);
                     if (member.Initializer is not null)
                         await Expressions.CheckAsync(member.Initializer, cancellation: cancellation).ConfigureAwait(false);
                     break;

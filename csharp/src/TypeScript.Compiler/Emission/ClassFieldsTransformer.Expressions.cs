@@ -251,7 +251,7 @@ internal sealed partial class ClassFieldsTransformer
             var info = Private(name)!;
             var (receiver, initialize) = CopiableReceiver((await VisitAsync(access.Expression))!);
             read = PrivateGet(info, initialize ?? receiver);
-            write = await PrivateSetAsync(info, receiver, node.Right!, K.EqualsToken);
+            write = await PrivateSetAsync(info, Context.Clone(receiver), node.Right!, K.EqualsToken, suppressReceiverComments: true);
         }
         else
         {
@@ -265,7 +265,7 @@ internal sealed partial class ClassFieldsTransformer
             if (result is not null) write = Context.Binary(write, K.CommaToken, result);
         }
         // Keep the write inside the short-circuit branch. The setter must not run when the read decides the result.
-        return Original(Context.Binary(read, NonAssignment(node.OperatorToken!.Kind), F.NewParenthesizedExpression(write)), node);
+        return Original(Context.Binary(read, NonAssignment(node.OperatorToken!.Kind), write), node);
     }
 
     private async ValueTask<SyntaxNode?> AssignmentTargetAsync(SyntaxNode node)

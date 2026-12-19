@@ -77,11 +77,22 @@ public sealed class TypeEraser(EmitContext context, CompilerOptions options, Can
                 if (expression.TypeArguments is null) return await VisitEachChildAsync(expression);
                 return await RewriteAsync(expression, n => n.TypeArguments = null);
             case PropertyDeclarationNode property:
+                bool decoratedAbstract = options.ExperimentalDecorators == true
+                    && (SemanticSyntax.HasModifier(property, K.DeclareKeyword) || SemanticSyntax.HasModifier(property, K.AbstractKeyword))
+                    && property.Modifiers?.Any(n => n is DecoratorNode) == true;
                 if ((SemanticSyntax.HasModifier(property, K.DeclareKeyword) || SemanticSyntax.HasModifier(property, K.AbstractKeyword))
-                    && !(options.ExperimentalDecorators == true && property.Modifiers?.Any(n => n is DecoratorNode) == true))
+                    && !decoratedAbstract)
                     return null;
-                if (property.PostfixToken is null && property.Type is null) return await VisitEachChildAsync(property);
-                return await RewriteAsync(property, n => { n.PostfixToken = null; n.Type = null; });
+                SyntaxNode erasedProperty = property.PostfixToken is null && property.Type is null
+                    ? (await VisitEachChildAsync(property))!
+                    : (await RewriteAsync(property, n => { n.PostfixToken = null; n.Type = null; }))!;
+                if (decoratedAbstract && !ReferenceEquals(erasedProperty, property) && (property.Flags & NodeFlags.Ambient) == 0)
+                {
+                    // `abstract` is elided by modifier visiting; mark the rebuilt node ambient so the
+                    // decorator transform erases the field and treats its computed name like a declare property.
+                    erasedProperty.Flags |= NodeFlags.Ambient;
+                }
+                return erasedProperty;
             case ConstructorDeclarationNode constructor:
                 if (Missing(constructor.Body))
                     return null;
@@ -231,6 +242,11 @@ public sealed class TypeEraser(EmitContext context, CompilerOptions options, Can
                 if (clause.PhaseModifier == K.TypeKeyword)
                     return null;
                 var bindings = await VisitAsync(clause.NamedBindings);
+                // Empty {} due to type-only import erasure can be skipped if there is also a default import.
+                if (clause.Name is not null && bindings is NamedImportsNode namedBindings
+                    && (namedBindings.Elements is null || namedBindings.Elements.Count == 0)
+                    && clause.NamedBindings is NamedImportsNode { Elements.Count: > 0 })
+                    bindings = null;
                 if (clause.Name is null && bindings is null)
                     return null;
                 if (ReferenceEquals(bindings, clause.NamedBindings))
@@ -270,8 +286,18 @@ public sealed class TypeEraser(EmitContext context, CompilerOptions options, Can
                 var exportsResult = Context.Clone(exports);
                 exportsResult.Elements = exportElements;
                 return exportsResult;
-            case EnumDeclarationNode enumeration when SemanticSyntax.HasModifier(enumeration, K.ConstKeyword):
-                return enumeration;
+            case EnumDeclarationNode enumeration:
+                if (!SemanticSyntax.HasModifier(enumeration, K.ConstKeyword))
+                    return await VisitEachChildAsync(enumeration);
+                if (options.PreserveConstEnums != true && options.IsolatedModules != true && options.VerbatimModuleSyntax != true)
+                    return enumeration;
+                // Preserve the const modifier for the runtime syntax transform, but erase types in initializers.
+                var enumMembers = await VisitListAsync(enumeration.Members);
+                if (ReferenceEquals(enumMembers, enumeration.Members))
+                    return enumeration;
+                var updatedEnum = Context.Clone(enumeration);
+                updatedEnum.Members = enumMembers;
+                return updatedEnum;
         }
         return await VisitEachChildAsync(node);
     }

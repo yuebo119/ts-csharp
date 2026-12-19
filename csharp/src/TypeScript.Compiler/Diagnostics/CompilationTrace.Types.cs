@@ -30,7 +30,7 @@ internal sealed partial class CompilationTrace
             var type = recorder.Types[index];
             Utf8String display = default;
             if (index < displayCount && recorder.Checker is { } checker && ((type.ObjectFlags & ObjectFlags.Anonymous) != 0
-                || (type.Flags & (TypeFlags.Literal | TypeFlags.TemplateLiteral | TypeFlags.UnionOrIntersection)) != 0))
+                || (type.Flags & TypeFlags.Literal) != 0))
             {
                 try { display = await checker.GetTypeDisplayAsync(type).ConfigureAwait(false); }
                 catch (Exception error) when (error is InvalidOperationException or ArgumentException or KeyNotFoundException or NullReferenceException)

@@ -54,6 +54,12 @@ internal sealed partial class Checker : ITypeAlgebraHost
         TrackDiagnostic(DiagnosticNode, DiagnosticCode.ExpressionProducesAUnionTypeThatIsTooComplexToRepresent);
     }
 
+    void ITypeAlgebraHost.TemplateLiteralTooLarge()
+    {
+        if (ReportTypeRecursionLimit())
+            Diagnostics.Add(DiagnosticCode.TypeInstantiationIsExcessivelyDeepAndPossiblyInfinite);
+    }
+
     public async ValueTask<bool> DerivedAsync(Type source, Type target, CancellationToken cancellation)
     {
         await Task.CompletedTask.ConfigureAwait(

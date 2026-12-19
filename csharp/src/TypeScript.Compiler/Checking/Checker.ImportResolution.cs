@@ -51,7 +51,11 @@ internal sealed partial class Checker
             module = program.Symbols.Program.GetFile(reference.Resolution.FileName)?.Binding.Symbol;
         }
         attributes ??= context.EmptyObjectType;
-        if (module is null || !await Views.EmptyAnonymousAsync(attributes, cancellation))
+        // Pattern ambient modules are not considered when a resolved file exists and the import has no
+        // attributes, so non-module errors for such imports are preserved.
+        bool resolvedFile = reference?.Resolution.IsResolved == true
+            && program.Symbols.Program.GetFile(reference.Resolution.FileName) is not null;
+        if (!await Views.EmptyAnonymousAsync(attributes, cancellation) || !resolvedFile)
         {
             var candidates = new List<(PatternModule Module, Type Type)>();
             foreach (var pattern in program.Symbols.PatternModules)

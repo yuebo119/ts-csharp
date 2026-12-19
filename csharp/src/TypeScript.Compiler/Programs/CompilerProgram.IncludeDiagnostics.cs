@@ -139,8 +139,13 @@ public sealed partial class CompilerProgram
     {
         private Diagnostic MapperOptionDiagnostic(MapperOptionDiagnostic diagnostic)
         {
-            var source = diagnostic.Mapper.SourceFile;
-            var node = diagnostic.Mapper.OptionsSyntax;
+            // A mapper inherited through "extends" has no syntax in this config file, so its option
+            // diagnostic has no location, like other program-time config errors.
+            var source = config.SourceFile;
+            if (source is null || !ReferenceEquals(diagnostic.Mapper.SourceFile, source))
+                return new(new(diagnostic.Code, DiagnosticCategory.Error, default, diagnostic.Message), 0, 0, [])
+                { Source = diagnostic.Source };
+            var node = diagnostic.Mapper.OptionsSyntax ?? diagnostic.Mapper.MapperSyntax;
             foreach (var segment in diagnostic.Path)
             {
                 var next = segment.ValueKind == System.Text.Json.JsonValueKind.String ? Property(node, JsonStrings.GetString(segment))
@@ -150,13 +155,13 @@ public sealed partial class CompilerProgram
                 node = next;
             }
             int start = 0, length = 0;
-            if (node is not null && source is not null)
+            if (node is not null)
             {
                 var scanner = new Scanner(source.Source); scanner.ResetPosition(Math.Max(0, node.Pos)); scanner.Scan();
                 start = scanner.TokenStart; length = node.End - start;
             }
             return new(new(diagnostic.Code, DiagnosticCategory.Error, default, diagnostic.Message), start, length, [])
-            { FileName = source?.FileName, Source = diagnostic.Source };
+            { FileName = node is not null ? source.FileName : null, Source = diagnostic.Source };
         }
     }
 }

@@ -56,6 +56,7 @@ public sealed class ContentMapperHost : IAsyncDisposable
     private long nextProject;
     private bool closed;
     internal Func<ProcessStartInfo, Process>? StartProcess { get; init; }
+    internal Utf8String NodeExecutablePath { get; init; }
 
     public ContentMapperHost(Utf8String locale = default, Action<Utf8String>? log = null)
     {
@@ -284,7 +285,7 @@ public sealed class ContentMapperHost : IAsyncDisposable
         long time = Stopwatch.GetTimestamp();
         try
         {
-            return await MapperProcess.Start(entry.Mapper, locale, log, lifetime.Token, StartProcess).ConfigureAwait(false);
+            return await MapperProcess.Start(entry.Mapper, locale, log, lifetime.Token, StartProcess, NodeExecutablePath).ConfigureAwait(false);
         }
         finally
         {

@@ -327,6 +327,7 @@ internal sealed partial class ClassFieldsTransformer : SyntaxRewriter
             }
             if (environment.Decorated)
             {
+                if (expressions.Count == 0) return updated;
                 foreach (var expression in expressions.Take(pendingCount)) pendingStatements.Add(F.NewExpressionStatement(expression));
                 foreach (var expression in expressions.Skip(pendingCount)) pendingStatements.Add(PropertyStatement(expression, staticOrigins[expression]));
                 var classReference = temp ?? (LowerPrivate ? environment.This : null);

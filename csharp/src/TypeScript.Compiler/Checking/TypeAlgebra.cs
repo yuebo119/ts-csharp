@@ -32,6 +32,8 @@ internal interface ITypeAlgebraHost
     ValueTask<bool> MatchesPatternAsync(Type literal, Type pattern, CancellationToken cancellation);
 
     void ReportComplexity(Utf8String operation, long size);
+
+    void TemplateLiteralTooLarge();
 }
 
 internal sealed partial class TypeAlgebra(TypeContext context, TypeOrder order, ITypeAlgebraHost host)

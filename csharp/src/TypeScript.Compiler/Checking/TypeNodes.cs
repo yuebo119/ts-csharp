@@ -37,7 +37,7 @@ internal interface ITypeNodeHost
 }
 
 internal sealed class TypeNodes(TypeContext context, CheckerLinks links, CheckerSymbols symbols, TypeParameterScopes scopes,
-    TypeAlgebra algebra, TupleTypes tuples, ObjectInstantiation objects, MappedTypes mapped, TypeNodeFlow flow, ITypeNodeHost host)
+    TypeAlgebra algebra, TupleTypes tuples, ObjectInstantiation objects, MappedTypes mapped, TypeNodeFlow flow, TypeOrder order, ITypeNodeHost host)
 {
     internal ValueTask<Type> FromNodeAsync(SyntaxNode node, CancellationToken cancellation = default)
     {
@@ -495,6 +495,7 @@ internal sealed class TypeNodes(TypeContext context, CheckerLinks links, Checker
         foreach (var (_, symbol) in binding.Locals)
             if ((symbol.Flags & SymbolFlags.TypeParameter) != 0)
                 (result ??= []).Add(scopes.Parameter(symbols.Merger.GetMergedSymbol(symbol)!));
+        if (result is { Count: > 1 }) result.Sort((left, right) => order.Compare(left, right));
         return result;
     }
 

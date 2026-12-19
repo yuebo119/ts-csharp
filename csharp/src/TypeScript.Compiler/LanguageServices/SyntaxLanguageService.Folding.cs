@@ -36,10 +36,32 @@ public static partial class SyntaxLanguageService
                 var positions = projection.FromPosition(range.End, MappingFeature.FoldingRanges);
                 if (positions.FirstOrDefault(position => position.Fidelity != MappingFidelity.None) is { Position: > 0 } mapped
                     && mapped.Position <= file.Source.Length && file.Source.Text[mapped.Position - 1] is (byte)'}' or (byte)']' or (byte)')' or (byte)'`' or (byte)'>'
-                    && endLine > range.Start.Line) endLine--;
+                    && endLine > range.Start.Line)
+                {
+                    bool adjust = projection.IsMapped
+                        ? FollowedByNonTrivia(projection.OriginalText, projection.OriginalRange(range).End)
+                        : FollowedByNonTrivia(file.Source.Text, mapped.Position);
+                    if (adjust) endLine--;
+                }
             }
             ranges.Add(new(range.Start.Line, range.Start.Character, endLine, range.End.Character, kind, collapsedText ? banner : null));
         }
+
+        private static bool FollowedByNonTrivia(Utf8String text, int offset)
+        {
+            int pos = offset;
+            while (pos < text.Length)
+            {
+                int point = Wtf8.Decode(text.Span[pos..], out int width);
+                if (point is '\r' or '\n' or 0x2028 or 0x2029) return false;
+                if (!IsWhiteSpaceSingleLine(point)) return true;
+                pos += width;
+            }
+            return false;
+        }
+
+        private static bool IsWhiteSpaceSingleLine(int point) => point is ' ' or '\t' or '\v' or '\f'
+            or 0x0085 or 0x00A0 or 0x1680 or (>= 0x2000 and <= 0x200A) or 0x202F or 0x205F or 0x3000 or 0xFEFF;
 
         internal async ValueTask<FoldingRange[]> CollectAsync()
         {

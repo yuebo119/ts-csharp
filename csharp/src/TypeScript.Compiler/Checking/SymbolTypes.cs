@@ -327,7 +327,7 @@ internal sealed class SymbolTypes(TypeContext context, CheckerLinks links, Check
         try
         {
             var target = await aliases.ResolveAsync(symbol, cancellation).ConfigureAwait(false);
-            var export = await targets.TargetAsync(AliasResolver.Declaration(symbol), cancellation).ConfigureAwait(false);
+            var export = await targets.TargetAsync(AliasResolver.Declaration(symbol), false, cancellation).ConfigureAwait(false);
             if (data.ResolvedType is null)
             {
                 var result = (await aliases.FlagsAsync(target, cancellation: cancellation).ConfigureAwait(false) & S.Value) != 0

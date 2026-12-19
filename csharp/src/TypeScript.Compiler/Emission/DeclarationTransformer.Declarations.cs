@@ -17,7 +17,7 @@ internal sealed partial class DeclarationTransformer
         needsDeclare = false;
         var modifiers = Modifiers(node);
         var typeParameters = await VisitListAsync(node.TypeParameters);
-        var type = await VisitAsync(node.Type);
+        var type = await VisitAsync(node.Type) ?? F.NewKeywordTypeNode(K.AnyKeyword);
         if (ReferenceEquals(modifiers, node.Modifiers) && ReferenceEquals(typeParameters, node.TypeParameters)
             && ReferenceEquals(type, node.Type))
             return node;

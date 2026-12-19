@@ -290,6 +290,14 @@ internal static class OptionValues
                     [Utf8String.Concat("--"u8, definition.Name), Utf8String.Join(", "u8,
                         definition.Values.Where(v => !definition.DeprecatedValues.Contains(v)).Select(v => "'"u8 + v + "'"u8))]);
 
+    private static bool IsFalsy(JsonElement value) => value.ValueKind switch
+    {
+        JsonValueKind.Null or JsonValueKind.False => true,
+        JsonValueKind.String => JsonStrings.GetString(value) == Utf8String.Empty,
+        JsonValueKind.Number => value.TryGetDouble(out double number) && number == 0,
+        _ => false,
+    };
+
     internal static JsonElement? Convert(
         OptionDefinition definition,
         JsonElement value,
@@ -334,9 +342,7 @@ internal static class OptionValues
             var items = new List<JsonElement>();
             foreach (var item in value.EnumerateArray())
                 if (Convert(definition, item, directory, error, true) is { } converted
-                    && (definition.PreserveFalsy
-                        || converted.ValueKind != JsonValueKind.Null
-                            && !(converted.ValueKind == JsonValueKind.String && JsonStrings.GetString(converted) == Utf8String.Empty)))
+                    && (definition.PreserveFalsy || !IsFalsy(converted)))
                     items.Add(converted);
             return Array(items);
         }
@@ -447,6 +453,13 @@ public sealed class CommandLineParser(IFileSystem fileSystem, Utf8String current
                 }
                 Utf8String? next = index < frame.Args.Count ? frame.Args[index] : (Utf8String?)null;
                 if (!resolvePaths) definition = definition with { IsFilePath = false, ElementIsFilePath = false };
+                if (definition.Name == "runExternalCode"u8 && frame.Response is not null)
+                {
+                    Error(Messages.Option_0_can_only_be_specified_on_command_line, definition.Name);
+                    if (Utf8String.Equals(next, "true"u8) || Utf8String.Equals(next, "false"u8) || Utf8String.Equals(next, "null"u8))
+                        index++;
+                    continue;
+                }
                 if (definition.IsConfigOnly)
                 {
                     if (next == Utf8Literals.Null || next == Utf8Literals.False && definition.Kind == OptionKind.Boolean)

@@ -1,6 +1,7 @@
 using TypeScript.Compiler.Text;
 using System.Runtime.CompilerServices;
 using TypeScript.Compiler.Binding;
+using TypeScript.Compiler.Syntax;
 
 namespace TypeScript.Compiler.Checking;
 
@@ -188,6 +189,12 @@ internal sealed class ReverseMappedInference(TypeContext context, TypeAlgebra al
         var limit = await LimitedConstraintAsync(target, constraint, cancellation).ConfigureAwait(false);
         foreach (var property in await host.PropertiesAsync(source, cancellation).ConfigureAwait(false))
         {
+            // Private and protected properties are never produced by keyof, so they have no counterpart in a
+            // reverse mapped type. Copying them would surface them as public properties of the inferred type.
+            if (property.ValueDeclaration is { } memberDeclaration
+                && (SemanticSyntax.HasModifier(memberDeclaration, SyntaxKind.PrivateKeyword)
+                    || SemanticSyntax.HasModifier(memberDeclaration, SyntaxKind.ProtectedKeyword)))
+                continue;
             if (limit is not null
                 && !await host.AssignableAsync(
                     await keys.PropertyAsync(property, TypeFlags.StringOrNumberLiteralOrUnique, false, cancellation).ConfigureAwait(false),
