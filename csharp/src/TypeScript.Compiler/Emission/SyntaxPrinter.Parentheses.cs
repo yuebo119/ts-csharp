@@ -127,7 +127,7 @@ public sealed partial class SyntaxPrinter
                 var n = (NewExpressionNode)parent;
                 if (n.Expression == child)
                 {
-                    if (expression.Kind == K.CallExpression)
+                    if (HasUnparenthesizedCallAtStartOfMemberChain(child))
                         return true;
                     minimum = Precedence.Member;
                     break;
@@ -283,6 +283,35 @@ public sealed partial class SyntaxPrinter
         K.IndexedAccessType or K.ArrayType or K.OptionalType => 6,
         _ => 7
     };
+
+    private static bool HasUnparenthesizedCallAtStartOfMemberChain(SyntaxNode node)
+    {
+        while (true)
+        {
+            node = SkipPartial(node);
+            if (ExpressionPrecedence(node) < Precedence.Member)
+                return false;
+            switch (node.Kind)
+            {
+                case K.CallExpression:
+                    return true;
+                case K.PropertyAccessExpression:
+                    node = ((PropertyAccessExpressionNode)node).Expression!;
+                    break;
+                case K.ElementAccessExpression:
+                    node = ((ElementAccessExpressionNode)node).Expression!;
+                    break;
+                case K.ExpressionWithTypeArguments:
+                    node = ((ExpressionWithTypeArgumentsNode)node).Expression!;
+                    break;
+                case K.TaggedTemplateExpression:
+                    node = ((TaggedTemplateExpressionNode)node).Tag!;
+                    break;
+                default:
+                    return false;
+            }
+        }
+    }
 
     private bool TypeNeedsParentheses(SyntaxNode parent, SyntaxNode child)
     {

@@ -198,7 +198,7 @@ internal sealed partial class Checker
     {
         ParenthesizedTypeNode parentheses => CouldReferToUndefined(parentheses.Type!),
         UnionTypeNode union => union.Types!.Any(CouldReferToUndefined),
-        IntersectionTypeNode intersection => intersection.Types!.Any(CouldReferToUndefined),
+        IntersectionTypeNode intersection => intersection.Types!.All(CouldReferToUndefined),
         TypeReferenceNode or TypeQueryNode or IndexedAccessTypeNode or ConditionalTypeNode or ImportTypeNode
             or OptionalTypeNode or RestTypeNode or TypeOperatorNode or TypePredicateNode => true,
         _ => node.Kind == SyntaxKind.UndefinedKeyword
