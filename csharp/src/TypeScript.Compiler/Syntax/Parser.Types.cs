@@ -67,7 +67,7 @@ public sealed partial class Parser
                 return false;
             }
             int membersEnd = Pos;
-            var members = new NodeList(builder.Detach(out int count), membersStart, membersEnd, count: count);
+            var members = builder.ToNodeList(membersStart, membersEnd);
             Next();
             bool safeSuffix = Token is K.SemicolonToken or K.CommaToken or K.CloseBraceToken or K.CloseParenToken
                 or K.CloseBracketToken or K.GreaterThanToken or K.EqualsToken or K.EqualsGreaterThanToken
@@ -201,7 +201,7 @@ public sealed partial class Parser
             types.Add(first);
             while (Take(separator))
                 types.Add(await UnionConstituentCore(intersection, true).ConfigureAwait(false));
-            NodeList list = new(types.Detach(out int count), start, Pos, count: count);
+            NodeList list = types.ToNodeList(start, Pos);
             return intersection ? Finish(factory.NewIntersectionTypeNode(list), start) : Finish(factory.NewUnionTypeNode(list), start);
         }
         finally
@@ -247,7 +247,7 @@ public sealed partial class Parser
                 types.Add(StartsFunctionType()
                     ? await FunctionTypeInIntersectionAsync().ConfigureAwait(false)
                     : await PostfixTypeCore().ConfigureAwait(false));
-            NodeList list = new(types.Detach(out int count), start, Pos, count: count);
+            NodeList list = types.ToNodeList(start, Pos);
             return Finish(factory.NewIntersectionTypeNode(list), start);
         }
         finally

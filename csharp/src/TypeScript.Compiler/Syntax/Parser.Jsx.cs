@@ -97,7 +97,7 @@ public sealed partial class Parser
                 Next();
         }
 
-        var attributeList = Finish(factory.NewJsxAttributes(new(attributes.Detach(out int attributeCount), attributesStart, Pos, count: attributeCount)), attributesStart);
+        var attributeList = Finish(factory.NewJsxAttributes(attributes.ToNodeList(attributesStart, Pos)), attributesStart);
         if (Token != K.GreaterThanToken)
         {
             Expected(K.SlashToken);
@@ -294,7 +294,7 @@ public sealed partial class Parser
                 }
             }
 
-            return new(children.Detach(out int childCount), start, Pos, count: childCount);
+            return children.ToNodeList(start, Pos);
         }
         finally
         {

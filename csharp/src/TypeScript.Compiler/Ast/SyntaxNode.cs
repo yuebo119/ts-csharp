@@ -164,7 +164,10 @@ public abstract class SyntaxNode(SyntaxKind kind)
 
 public sealed class NodeList : IReadOnlyList<SyntaxNode>
 {
-    private readonly SyntaxNode[] nodes;
+    // Either SyntaxNode[] (count >= 2), a single SyntaxNode (count == 1) or an empty array.
+    // Keeping single-element lists in this reference slot avoids the wrapper's array allocation
+    // without growing the NodeList object; the slot holds the node reference directly.
+    private object? storage;
     private readonly int count;
     private readonly bool? trailingComma;
     public int Pos { get; private set; }
@@ -173,11 +176,21 @@ public sealed class NodeList : IReadOnlyList<SyntaxNode>
     public bool IsMissing { get; }
     public bool HasTrailingComma => trailingComma ?? (count != 0 && this[count - 1].End < End);
     public int Count => count;
-    public SyntaxNode this[int index] => nodes[index];
+    public SyntaxNode this[int index]
+    {
+        get
+        {
+            if (storage is SyntaxNode[] array)
+                return array[index];
+            if (index == 0 && storage is SyntaxNode single)
+                return single;
+            throw new ArgumentOutOfRangeException(nameof(index));
+        }
+    }
 
     public NodeList(SyntaxNode[] nodes, int pos = -1, int end = -1, bool isMissing = false, bool? trailingComma = null, int count = -1)
     {
-        this.nodes = nodes;
+        storage = nodes;
         this.count = count < 0 ? nodes.Length : count;
         this.trailingComma = trailingComma;
         Pos = pos;
@@ -185,21 +198,55 @@ public sealed class NodeList : IReadOnlyList<SyntaxNode>
         IsMissing = isMissing;
     }
 
-    public int IndexOf(SyntaxNode node) => Array.IndexOf(nodes, node, 0, count);
+    public NodeList(SyntaxNode first, int pos = -1, int end = -1, bool isMissing = false, bool? trailingComma = null)
+    {
+        storage = first;
+        count = 1;
+        this.trailingComma = trailingComma;
+        Pos = pos;
+        End = end;
+        IsMissing = isMissing;
+    }
 
-    public ReadOnlySpan<SyntaxNode> AsSpan() => nodes.AsSpan(0, count);
+    public int IndexOf(SyntaxNode node)
+    {
+        if (storage is SyntaxNode[] array)
+            return Array.IndexOf(array, node, 0, count);
+        return ReferenceEquals(storage, node) ? 0 : -1;
+    }
 
-    public ReadOnlySpan<SyntaxNode>.Enumerator GetEnumerator() => ((ReadOnlySpan<SyntaxNode>)nodes.AsSpan(0, count)).GetEnumerator();
+    public ReadOnlySpan<SyntaxNode> AsSpan()
+    {
+        if (storage is SyntaxNode[] array)
+            return array.AsSpan(0, count);
+        if (storage is SyntaxNode)
+            return MemoryMarshal.CreateReadOnlySpan(
+                ref System.Runtime.CompilerServices.Unsafe.As<object?, SyntaxNode>(ref storage), 1);
+        return ReadOnlySpan<SyntaxNode>.Empty;
+    }
 
-    IEnumerator<SyntaxNode> IEnumerable<SyntaxNode>.GetEnumerator() => new ArraySegment<SyntaxNode>(nodes, 0, count).GetEnumerator();
+    public ReadOnlySpan<SyntaxNode>.Enumerator GetEnumerator() => AsSpan().GetEnumerator();
+
+    IEnumerator<SyntaxNode> IEnumerable<SyntaxNode>.GetEnumerator()
+    {
+        if (storage is SyntaxNode[] array)
+            return new ArraySegment<SyntaxNode>(array, 0, count).GetEnumerator();
+        if (storage is SyntaxNode single)
+            return ((IEnumerable<SyntaxNode>)new[] { single }).GetEnumerator();
+        return ((IEnumerable<SyntaxNode>)Array.Empty<SyntaxNode>()).GetEnumerator();
+    }
 
     IEnumerator IEnumerable.GetEnumerator() => ((IEnumerable<SyntaxNode>)this).GetEnumerator();
 
     internal NodeList Map(IReadOnlyDictionary<SyntaxNode, SyntaxNode> copies)
     {
+        if (count == 0)
+            return new(Array.Empty<SyntaxNode>(), Pos, End, IsMissing, HasTrailingComma, 0);
+        if (count == 1)
+            return new(copies[this[0]], Pos, End, IsMissing, HasTrailingComma);
         var mapped = new SyntaxNode[count];
         for (int i = 0; i < count; i++)
-            mapped[i] = copies[nodes[i]];
+            mapped[i] = copies[this[i]];
         return new(mapped, Pos, End, IsMissing, HasTrailingComma, count);
     }
 }

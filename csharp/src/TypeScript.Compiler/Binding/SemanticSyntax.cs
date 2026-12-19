@@ -12,8 +12,8 @@ internal static class SemanticSyntax
     internal static bool HasModifier(SyntaxNode node, K kind)
     {
         if (node.ModifierList is { } list)
-            foreach (var modifier in list.AsSpan())
-                if (modifier.Kind == kind)
+            for (int i = 0; i < list.Count; i++)
+                if (list[i].Kind == kind)
                     return true;
         return false;
     }

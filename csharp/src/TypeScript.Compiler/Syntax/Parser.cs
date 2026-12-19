@@ -161,10 +161,17 @@ public sealed partial class Parser
 
                 if (expressions.Count != 0)
                 {
-                    var items = expressions.Detach(out int expressionCount);
-                    SyntaxNode expression = expressionCount == 1
-                        ? items[0]
-                        : Finish(factory.NewArrayLiteralExpression(new(items, start, Pos, count: expressionCount), false), start);
+                    SyntaxNode expression;
+                    if (expressions.Count == 1)
+                    {
+                        var single = expressions.Detach(out _);
+                        expression = single[0];
+                    }
+                    else
+                    {
+                        var arrayLiteral = expressions.ToNodeList(start, Pos);
+                        expression = Finish(factory.NewArrayLiteralExpression(arrayLiteral, false), start);
+                    }
                     statements.Add(Finish(factory.NewExpressionStatement(expression), expression.Pos, expression.End));
                     bool saved = hasError;
                     ValidateJson(expression);
@@ -236,7 +243,7 @@ public sealed partial class Parser
         var eof = await WithJSDocCore(ParseToken(), endTrivia).ConfigureAwait(false);
         statements.AddRange(reparsedStatements);
         reparsedStatements.Clear();
-        SourceFileNode file = Finish(factory.NewSourceFile(new(statements.Detach(out int statementCount), start, end, count: statementCount), eof), start);
+        SourceFileNode file = Finish(factory.NewSourceFile(statements.ToNodeList(start, end), eof), start);
         file.Flags |= sourceFlags;
         file.FileName = options.FileName;
         file.Source = source;
@@ -911,9 +918,8 @@ public sealed partial class Parser
             if (first is null)
                 return null;
             if (nodes is null)
-                return new NodeList([first], start, Pos);
-            var items = nodes.Detach(out int count);
-            return new(items, start, Pos, count: count);
+                return new NodeList(first, start, Pos);
+            return nodes.ToNodeList(start, Pos);
         }
         finally
         {

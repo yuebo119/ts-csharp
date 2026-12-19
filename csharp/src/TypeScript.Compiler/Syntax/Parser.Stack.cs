@@ -104,6 +104,25 @@ public sealed partial class Parser
             Count = 0;
             return result;
         }
+
+        internal NodeList ToNodeList(int start, int end)
+        {
+            int count = Count;
+            if (count == 0)
+            {
+                Count = 0;
+                return new NodeList(Array.Empty<SyntaxNode>(), start, end, count: 0);
+            }
+            if (count == 1)
+            {
+                var node = Items[0];
+                Items[0] = null!;
+                Count = 0;
+                return new NodeList(node, start, end);
+            }
+            var items = Detach(out int detachedCount);
+            return new NodeList(items, start, end, count: detachedCount);
+        }
     }
 
     // Every recursive parser production starts with `await ParseStack`. The common path only needs
@@ -177,7 +196,7 @@ public sealed partial class Parser
                 if (Pos == before)
                     Next();
             }
-            return new(nodes.Detach(out int count), start, Pos, count: count);
+            return nodes.ToNodeList(start, Pos);
         }
         finally
         {
@@ -234,7 +253,7 @@ public sealed partial class Parser
                     Next();
                 }
             }
-            return new(nodes.Detach(out int count), start, Pos, count: count);
+            return nodes.ToNodeList(start, Pos);
         }
         finally
         {

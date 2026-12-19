@@ -220,12 +220,8 @@ public sealed partial class Parser
             SyntaxNode? returnType = signature.Type is ITypeExpressionNode { TypeExpression: ITypedNode { Type: { } result } }
                 ? CloneDocumentationType(result)
                 : null;
-            var items = parameters.Detach(out int parameterCount);
-            return (new(
-                items,
-                signature.Parameters?.Pos ?? signature.Pos,
-                signature.Parameters?.End ?? signature.End,
-                count: parameterCount), returnType);
+            return (parameters.ToNodeList(signature.Parameters?.Pos ?? signature.Pos,
+                signature.Parameters?.End ?? signature.End), returnType);
         }
         finally
         {
@@ -301,8 +297,7 @@ public sealed partial class Parser
             }
             if (parameters.Count == 0)
                 return null;
-            var items = parameters.Detach(out int parameterCount);
-            return new(items, firstTemplate!.Pos, lastTemplate!.End, count: parameterCount);
+            return parameters.ToNodeList(firstTemplate!.Pos, lastTemplate!.End);
         }
         finally
         {
@@ -364,8 +359,7 @@ public sealed partial class Parser
                         CopyDocumentationComment(cloneProperty, property, property.Comment);
                     properties.Add(cloneProperty);
                 }
-                var propertyItems = properties.Detach(out int propertyCount);
-                SyntaxNode result = factory.NewTypeLiteralNode(new(propertyItems, literal.Pos, literal.End, count: propertyCount));
+                SyntaxNode result = factory.NewTypeLiteralNode(properties.ToNodeList(literal.Pos, literal.End));
                 FinishReparse(result, literal);
                 if (literal.IsArrayType)
                 {

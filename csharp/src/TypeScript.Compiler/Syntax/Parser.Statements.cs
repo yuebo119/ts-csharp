@@ -589,7 +589,7 @@ public sealed partial class Parser
                         if (Pos == before)
                             Next();
                     }
-                    NodeList statementList = new(statements.Detach(out int statementCount), statementsStart, Pos, count: statementCount);
+                    NodeList statementList = statements.ToNodeList(statementsStart, Pos);
                     clauses.Add(await WithJSDocCore(
                         Finish(
                             factory.NewCaseOrDefaultClause(
@@ -604,7 +604,7 @@ public sealed partial class Parser
                 }
             }
 
-            NodeList clauseList = new(clauses.Detach(out int clauseCount), clausesStart, Pos, count: clauseCount);
+            NodeList clauseList = clauses.ToNodeList(clausesStart, Pos);
             Expected(K.CloseBraceToken);
             return Finish(factory.NewSwitchStatement(expression, Finish(factory.NewCaseBlock(clauseList), blockStart)), start);
         }
@@ -759,7 +759,7 @@ public sealed partial class Parser
 
         NodeFlags saved = context;
         context &= ~NodeFlags.DisallowInContext;
-        var result = Finish(factory.NewVariableDeclarationList(new(declarations.Detach(out int declarationCount), listStart, Pos, count: declarationCount), flags), start);
+        var result = Finish(factory.NewVariableDeclarationList(declarations.ToNodeList(listStart, Pos), flags), start);
         context = saved;
         ReturnNodeBuilder(declarations);
         return result;
@@ -1042,7 +1042,7 @@ public sealed partial class Parser
                             Error(Messages.X_0_expected, Utf8Literals.Comma);
                         }
                     }
-                    NodeList typeList = new(types.Detach(out int typeCount), typesStart, Pos, count: typeCount);
+                    NodeList typeList = types.ToNodeList(typesStart, Pos);
                     clauses.Add(Finish(factory.NewHeritageClause(keyword, typeList), clauseStart));
                 }
                 finally
@@ -1053,7 +1053,7 @@ public sealed partial class Parser
 
             if (clauses.Count == 0)
                 return null;
-            return new(clauses.Detach(out int clauseCount), start, Pos, count: clauseCount);
+            return clauses.ToNodeList(start, Pos);
         }
         finally
         {

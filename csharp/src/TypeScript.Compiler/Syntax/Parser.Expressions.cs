@@ -155,7 +155,7 @@ public sealed partial class Parser
                 return false;
             }
             int propertiesEnd = Pos;
-            var properties = new NodeList(builder.Detach(out int count), propertiesStart, propertiesEnd, count: count);
+            var properties = builder.ToNodeList(propertiesStart, propertiesEnd);
             Next();
             if (!(Token is K.SemicolonToken or K.CloseBraceToken or K.CloseParenToken or K.CloseBracketToken
                 or K.ColonToken or K.EndOfFile || minimum > 1 && Token == K.CommaToken))
@@ -998,7 +998,7 @@ public sealed partial class Parser
                     break;
             }
 
-            NodeList spanList = new(spans.Detach(out int spanCount), spansStart, Pos, count: spanCount);
+            NodeList spanList = spans.ToNodeList(spansStart, Pos);
             return type
                 ? Finish(factory.NewTemplateLiteralTypeNode(head, spanList), start)
                 : Finish(factory.NewTemplateExpression(head, spanList), start);

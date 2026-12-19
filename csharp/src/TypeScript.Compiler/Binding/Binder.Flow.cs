@@ -204,14 +204,22 @@ public sealed partial class Binder
                     await Visit(list[i]).ConfigureAwait(false);
     }
 
+    private static bool IsNoOpBinderChild(SyntaxNode child)
+    {
+        if (child.Kind <= K.LastToken)
+            return child.Kind is not (K.Identifier or K.PrivateIdentifier or K.ThisKeyword or K.SuperKeyword)
+                && (child.Flags & NodeFlags.ThisNodeHasError) == 0;
+        if (child is TypeLiteralNode simpleLiteral && SemanticSyntax.IsSimpleKeywordTypeLiteral(simpleLiteral))
+            return true;
+        return child is ObjectLiteralExpressionNode simpleObject && CanSkipSimpleObjectLiteral(simpleObject);
+    }
+
     private ValueTask EachChild(SyntaxNode node)
     {
         for (int i = 0, count = node.ChildCount; i < count; i++)
         {
             var child = node.GetChild(i);
-            if (child is TypeLiteralNode simpleLiteral && SemanticSyntax.IsSimpleKeywordTypeLiteral(simpleLiteral))
-                continue;
-            if (child is ObjectLiteralExpressionNode simpleObject && CanSkipSimpleObjectLiteral(simpleObject))
+            if (IsNoOpBinderChild(child))
                 continue;
             var pending = Visit(child);
             if (!pending.IsCompletedSuccessfully) return ContinueEachChild(node, i, count, pending);
@@ -224,7 +232,11 @@ public sealed partial class Binder
     {
         await pending.ConfigureAwait(false);
         for (int i = index + 1; i < count; i++)
-            await Visit(node.GetChild(i)).ConfigureAwait(false);
+        {
+            var child = node.GetChild(i);
+            if (!IsNoOpBinderChild(child))
+                await Visit(child).ConfigureAwait(false);
+        }
     }
 
     private ValueTask Children(SyntaxNode node)
