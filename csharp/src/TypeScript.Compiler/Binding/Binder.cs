@@ -413,6 +413,8 @@ public sealed partial class Binder
                 Anonymous(node, S.Function, Name(node) is { } functionName ? NameText(functionName) : (Symbol.InternalFunction));
                 break;
             case K.ClassDeclaration or K.ClassExpression when node is (ClassDeclarationNode or ClassExpressionNode):
+                if ((node.Flags & NodeFlags.Ambient) == 0)
+                    CheckEval(node, Name(node));
                 if (node is ClassDeclarationNode)
                     BlockMember(node, S.Class, S.ClassExcludes);
                 else

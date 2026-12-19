@@ -781,11 +781,15 @@ public sealed partial class Parser
             {
                 if (left.Kind == K.SuperKeyword)
                 {
-                    if (typeArguments is not null)
-                        ErrorOnNode(typeArguments, Messages.X_super_may_not_use_type_arguments);
                     Error(Messages.X_super_must_be_followed_by_an_argument_list_or_member_access);
-                    left = Finish(factory.NewPropertyAccessExpression(left, null, RightOfDot(true), 0), start);
-                    typeArguments = null;
+                    if (typeArguments is not null)
+                    {
+                        int typeArgumentsStart = typeArguments.Pos;
+                        var missing = Finish(factory.NewIdentifier(Utf8String.Empty), typeArgumentsStart, typeArgumentsStart);
+                        left = Finish(factory.NewPropertyAccessExpression(left, null, missing, 0), start, typeArgumentsStart);
+                    }
+                    else
+                        left = Finish(factory.NewPropertyAccessExpression(left, null, RightOfDot(true), 0), start);
                 }
                 left = Finish(
                     factory.NewTaggedTemplateExpression(

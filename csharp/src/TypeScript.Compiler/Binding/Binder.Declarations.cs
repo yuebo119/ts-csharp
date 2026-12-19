@@ -211,7 +211,7 @@ public sealed partial class Binder
     {
         if (!(name is IdentifierNode { Text.Span: var matchedText7 } identifier && (matchedText7.SequenceEqual("eval"u8) || matchedText7.SequenceEqual("arguments"u8))))
             return;
-        var message = ContainingClass(context) is not null ? Messages.Code_contained_in_a_class_is_evaluated_in_JavaScript_s_strict_mode_which_does_not_allow_this_use_of_0_For_more_information_see_https_Colon_Slash_Slashdeveloper_mozilla_org_Slashen_US_Slashdocs_SlashWeb_SlashJavaScript_SlashReference_SlashStrict_mode
+        var message = ClassLike(context) || ContainingClass(context) is not null ? Messages.Code_contained_in_a_class_is_evaluated_in_JavaScript_s_strict_mode_which_does_not_allow_this_use_of_0_For_more_information_see_https_Colon_Slash_Slashdeveloper_mozilla_org_Slashen_US_Slashdocs_SlashWeb_SlashJavaScript_SlashReference_SlashStrict_mode
             : file.ExternalModuleIndicator is not null
                 ? Messages.Invalid_use_of_0_Modules_are_automatically_in_strict_mode
                 : Messages.Invalid_use_of_0_in_strict_mode;

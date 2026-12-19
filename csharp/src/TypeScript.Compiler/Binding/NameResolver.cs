@@ -80,7 +80,7 @@ public sealed class NameResolver(CompilerOptions options, Func<SyntaxNode, Bound
                             use = (result.Flags & S.TypeParameter) != 0 && ((last.Flags & NodeFlags.Synthesized) != 0
                                 || last == (location as ITypedNode)?.Type
                                 || last.Kind is K.Parameter or K.JSDocParameterTag or K.JSDocReturnTag or K.TypeParameter);
-                        if ((meaning & result.Flags & S.Variable) != 0)
+                        if ((meaning & result.Flags & (S.Variable | S.Function)) != 0)
                         {
                             if (UseOuterVariableScope(result, location, last))
                                 use = false;

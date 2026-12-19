@@ -3,7 +3,7 @@
 上游范围：`f29aeb9f825d96feea27841f3f7342dbf0df68a8`（2026-09-19）→ `v7.1.2` = `715a8bf8d11b6ffac48be74167ea8caefa09e7a7`（2026-12-17）。
 本账本收录触及编译器/客户端/生成脚本、且非纯测试的 379 个上游提交。状态：`[ ]` 待处理 / `[~]` 部分移植 / `[x]` 已验证对齐 / `[-]` 判定无需 C# 改动（附理由）。
 
-本轮已移植并验证（2026-12-19）：`75e50a46dd`、`e3d3877568`、`23091b541b`、`0f7a537886`、`551bdf887d`、`62b4f963d1`、`cfca676d8a`、`298282deda`、`b5f1effdc2`、`1d7796ad18`、`9382f4f26d`、`2f9fd09a10`、`87c44d6c7d`、`745e055078`、`31afaaef3f`、`1d0c7e9702`、`11bd5190e6`、`f8ee3a2254`、`b96365b4ed`、`648048e913`、`c696807428`、`c1181741ae`、`7ad39ee444`、`e5ae01b9ef`、`c46bcd6089`、`f2dc8795ef`、`5b20f2000e`、`9dcc382220`、`9973e1c8b5`；另有 `e8fd69fc1e`（选项模型迁移）等资产类提交。以上 29 条已在账本行状态中标记为 `[x]`；阶段 8 继续标记 `eebb8dc407`、`056d69edb8`、`5a757e98d3`、`58fb153dbe` 为 `[x]`（累计 33 条），`838ee5de25` 与 `15dee00a1c` 为 `[~]`（声明发射已对齐，递归深度差 1 层与缓存键待补）；阶段 9 标记 `a2fcfdeb25`、`11648117da`、`7355d6de17` 为 `[x]`（累计 36 条），`8a8b103d5a` 为 `[-]`（C# 的 AggregateAsync 已在拼接前判空，Go 与 C# 该用例诊断一致）；阶段 10 继续标记 `7d744e3caf`、`3f953582b8` 为 `[x]`（累计 38 条）；阶段 11 标记 `d0f15bd676`、`e4b2d9af2f` 为 `[x]`（累计 40 条），`aaca0a466f` 为 `[-]`（C# 冲突标记已按完整前置 rune 判定，差分一致），其余条目仍待逐条处理。
+本轮已移植并验证（2026-12-19）：`75e50a46dd`、`e3d3877568`、`23091b541b`、`0f7a537886`、`551bdf887d`、`62b4f963d1`、`cfca676d8a`、`298282deda`、`b5f1effdc2`、`1d7796ad18`、`9382f4f26d`、`2f9fd09a10`、`87c44d6c7d`、`745e055078`、`31afaaef3f`、`1d0c7e9702`、`11bd5190e6`、`f8ee3a2254`、`b96365b4ed`、`648048e913`、`c696807428`、`c1181741ae`、`7ad39ee444`、`e5ae01b9ef`、`c46bcd6089`、`f2dc8795ef`、`5b20f2000e`、`9dcc382220`、`9973e1c8b5`；另有 `e8fd69fc1e`（选项模型迁移）等资产类提交。以上 29 条已在账本行状态中标记为 `[x]`；阶段 8 继续标记 `eebb8dc407`、`056d69edb8`、`5a757e98d3`、`58fb153dbe` 为 `[x]`（累计 33 条），`838ee5de25` 与 `15dee00a1c` 为 `[~]`（声明发射已对齐，递归深度差 1 层与缓存键待补）；阶段 9 标记 `a2fcfdeb25`、`11648117da`、`7355d6de17` 为 `[x]`（累计 36 条），`8a8b103d5a` 为 `[-]`（C# 的 AggregateAsync 已在拼接前判空，Go 与 C# 该用例诊断一致）；阶段 10 继续标记 `7d744e3caf`、`3f953582b8` 为 `[x]`（累计 38 条）；阶段 11 标记 `d0f15bd676`、`e4b2d9af2f` 为 `[x]`（累计 40 条），`aaca0a466f` 为 `[-]`（C# 冲突标记已按完整前置 rune 判定，差分一致）；阶段 12 标记 `b8cc69cf11`、`fcf9a048af`、`a2287367ff` 为 `[x]`（累计 43 条），其余条目仍待逐条处理。
 
 | 状态 | 提交 | 日期 | 领域 | 上游提交说明 |
 | --- | --- | --- | --- | --- |
@@ -28,7 +28,7 @@
 | [ ] | `091247c9f5` | 2026-12-01 | Checker | Also track increasing type IDs for base constraint walks (#65555) |
 | [ ] | `265968360d` | 2026-12-01 | API/客户端 | Append decoded AST children into reserved list storage (#65750) |
 | [ ] | `4b2efbfc27` | 2026-12-01 | Checker | Build set instead of binary searching for denormalized origins (#65619) |
-| [ ] | `a2287367ff` | 2026-12-01 | 语法/AST/Binder | Fix language service crash on super type arguments before a template literal (#65699) |
+| [x] | `a2287367ff` | 2026-12-01 | 语法/AST/Binder | Fix language service crash on super type arguments before a template literal (#65699) |
 | [x] | `648048e913` | 2026-12-01 | Checker | Fix issue in `getNarrowedTypeWorker` (#65745) |
 | [ ] | `02712d1675` | 2026-12-01 | Checker | Inline the common fast-fail of isSimpleTypeRelatedTo (#65038) |
 | [ ] | `0fe802e560` | 2026-11-30 | Checker | Fast-reject string/template literals against template literal targets (#65734) |
@@ -162,7 +162,7 @@
 | [ ] | `61e5bd8c46` | 2026-11-04 | 配置/模块解析 | fix(tsoptions): don't mutate ParsedCommandLine errors when computing CommonSourceDirectory (#64193) |
 | [ ] | `565a5ec6b9` | 2026-11-04 | 语法/AST/Binder | Check ASCII identifier bytes with a lookup table (#64989) |
 | [ ] | `ead7bceebb` | 2026-11-04 | 语法/AST/Binder/语言服务/LSP/API/客户端/诊断/数据/lib | Flip files from CRLF to LF (#64046) |
-| [ ] | `b8cc69cf11` | 2026-11-04 | 语法/AST/Binder | Respect parameter-initializer scope for body function declarations (#65299) |
+| [x] | `b8cc69cf11` | 2026-11-04 | 语法/AST/Binder | Respect parameter-initializer scope for body function declarations (#65299) |
 | [ ] | `e2bc2bcb83` | 2026-11-03 | 发射/变换/打印 | Preserve single evaluation of wrapped compound assignment targets (#65297) |
 | [ ] | `ce8b744a00` | 2026-11-03 | 配置/模块解析/执行/项目/增量/宿主 | Resolve relative content mapper packages, always resolve from the config that declares the mapper (#65105) |
 | [x] | `b5f1effdc2` | 2026-11-03 | Checker/发射/变换/打印/配置/模块解析/API/客户端/诊断/数据/lib | Add `--disableDynamicImportExtensionRewriting` (#65289) |
@@ -170,7 +170,7 @@
 | [ ] | `86b1f67e62` | 2026-11-03 | 执行/项目/增量/宿主 | Retain configured projects for API-opened files on closeProjects (#65160) |
 | [x] | `e3d3877568` | 2026-11-03 | Checker/API/客户端/诊断/数据/lib | Make index signature declarations without a type annotation an implicit any, not a grammar error (#65283) |
 | [ ] | `bc4b3037a7` | 2026-11-03 | 发射/变换/打印 | erase decorated abstract properties under experimentalDecorators with define semantics (#64982) |
-| [ ] | `fcf9a048af` | 2026-11-03 | 语法/AST/Binder | Report strict-mode errors for class names eval and arguments (#64682) |
+| [x] | `fcf9a048af` | 2026-11-03 | 语法/AST/Binder | Report strict-mode errors for class names eval and arguments (#64682) |
 | [ ] | `ce22b000c6` | 2026-11-03 | 发射/变换/打印 | Erase types in preserved const enum initializers (#65279) |
 | [ ] | `9286e17337` | 2026-11-03 | 语法/AST/Binder | Fix inline JSDoc links in optional type positions (#64732) |
 | [ ] | `adbf95d2b3` | 2026-11-03 | API/客户端 | Reject malformed API string table offsets (#65285) |
