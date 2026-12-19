@@ -1,0 +1,12 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>r121 优化曲线与性能对比图表</title>
+<style>body{font-family:'Segoe UI','Microsoft YaHei',sans-serif;margin:24px;color:#111827;background:#f8fafc}h1{font-size:22px}h2{font-size:17px;margin-top:28px}img{max-width:100%;background:#fff;border:1px solid #e2e8f0;border-radius:6px}code{background:#eef2ff;padding:1px 5px;border-radius:4px}</style></head><body>
+<h1>r121 优化轮：图表总览（2026-12-19）</h1>
+<p>本仓 <code>r121-final</code> 对 <code>r120-final</code> 与 <code>tsrs PGO</code>。对 tsrs 21 项 geomean = <b>1.2114</b>（控制组 p95 47.83%，噪声大未达 G0）；对 r120-final 21 项 geomean = <b>0.9993</b>（控制组 p95 24.76%）。确定性分配 medium −0.59% / huge −1.27% / declarations −0.57%，managed medium −1.11% / huge −2.50% / declarations −1.02%，getter 无时间回退；RSS 几何 0.997×；本轮 tsrs 控制组噪声 19.69~47.83%，未达 G0。</p>
+<h2>1. 优化曲线：确定性分配</h2><img src="optimization-curve.svg" alt="optimization-curve">
+<h2>2. 各负载耗时比值（本仓 ÷ tsrs）</h2><img src="ratio-vs-tsrs.svg" alt="ratio-vs-tsrs">
+<h2>3. 绝对耗时对比</h2><img src="duration-vs-tsrs.svg" alt="duration-vs-tsrs">
+<h2>4. 历轮 geomean 趋势</h2><img src="geomean-history.svg" alt="geomean-history">
+<h2>5. r121-final 对 r120-final</h2><img src="vs-r120.svg" alt="vs-r120">
+<h2>6. 峰值 RSS 对比</h2><img src="rss-vs-tsrs.svg" alt="rss-vs-tsrs">
+<h2>7. 确定性分配（r93 / r120 / r121）</h2><img src="alloc-vs-r93.svg" alt="alloc-vs-r93">
+</body></html>

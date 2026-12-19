@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 430" width="1160" height="430" font-family="'Segoe UI','Microsoft YaHei',sans-serif">
+<rect width="1160" height="430" fill="#ffffff"/>
+<text x="24" y="30" font-size="18" font-weight="700" fill="#111827">历轮对 tsrs PGO 的 21 项 geomean 趋势（纵轴从 1.00 截断）</text>
+
+<line x1="90" y1="340.0" x2="1050" y2="340.0" stroke="#e2e8f0"/>
+<text x="80" y="344.0" font-size="12" text-anchor="end" fill="#6b7280">1.00</text>
+<line x1="90" y1="296.4" x2="1050" y2="296.4" stroke="#e2e8f0"/>
+<text x="80" y="300.4" font-size="12" text-anchor="end" fill="#6b7280">1.10</text>
+<line x1="90" y1="252.7" x2="1050" y2="252.7" stroke="#e2e8f0"/>
+<text x="80" y="256.7" font-size="12" text-anchor="end" fill="#6b7280">1.20</text>
+<line x1="90" y1="209.1" x2="1050" y2="209.1" stroke="#e2e8f0"/>
+<text x="80" y="213.1" font-size="12" text-anchor="end" fill="#6b7280">1.30</text>
+<line x1="90" y1="165.5" x2="1050" y2="165.5" stroke="#e2e8f0"/>
+<text x="80" y="169.5" font-size="12" text-anchor="end" fill="#6b7280">1.40</text>
+<line x1="90" y1="121.8" x2="1050" y2="121.8" stroke="#e2e8f0"/>
+<text x="80" y="125.8" font-size="12" text-anchor="end" fill="#6b7280">1.50</text>
+<line x1="90" y1="340.0" x2="1050" y2="340.0" stroke="#059669" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="1046" y="334.0" font-size="11" text-anchor="end" fill="#059669">追平 1.0</text>
+<rect x="85.1" y="141.5" width="42" height="198.5" fill="#94a3b8" rx="3"/>
+<text x="106.1" y="133.5" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.4550</text>
+<text x="106.1" y="362" font-size="11" text-anchor="middle" fill="#374151">r92</text>
+<rect x="122.2" y="157.2" width="42" height="182.8" fill="#94a3b8" rx="3"/>
+<text x="143.2" y="149.2" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.4189</text>
+<text x="143.2" y="362" font-size="11" text-anchor="middle" fill="#374151">r93</text>
+<rect x="159.3" y="179.6" width="42" height="160.4" fill="#94a3b8" rx="3"/>
+<text x="180.3" y="171.6" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.3676</text>
+<text x="180.3" y="362" font-size="11" text-anchor="middle" fill="#374151">r105/106</text>
+<rect x="196.4" y="177.2" width="42" height="162.8" fill="#94a3b8" rx="3"/>
+<text x="217.4" y="169.2" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.3730</text>
+<text x="217.4" y="362" font-size="11" text-anchor="middle" fill="#374151">r107 批1</text>
+<rect x="233.6" y="180.9" width="42" height="159.1" fill="#94a3b8" rx="3"/>
+<text x="254.6" y="172.9" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.3647</text>
+<text x="254.6" y="362" font-size="11" text-anchor="middle" fill="#374151">r107 批2</text>
+<rect x="270.7" y="205.5" width="42" height="134.5" fill="#94a3b8" rx="3"/>
+<text x="291.7" y="197.5" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.3082</text>
+<text x="291.7" y="362" font-size="11" text-anchor="middle" fill="#374151">r108 批1</text>
+<rect x="307.8" y="204.5" width="42" height="135.5" fill="#94a3b8" rx="3"/>
+<text x="328.8" y="196.5" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.3106</text>
+<text x="328.8" y="362" font-size="11" text-anchor="middle" fill="#374151">r108 批2</text>
+<rect x="344.9" y="210.3" width="42" height="129.7" fill="#94a3b8" rx="3"/>
+<text x="365.9" y="202.3" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.2973</text>
+<text x="365.9" y="362" font-size="11" text-anchor="middle" fill="#374151">r109</text>
+<rect x="382.0" y="207.7" width="42" height="132.3" fill="#94a3b8" rx="3"/>
+<text x="403.0" y="199.7" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.3031</text>
+<text x="403.0" y="362" font-size="11" text-anchor="middle" fill="#374151">r110</text>
+<rect x="419.1" y="221.7" width="42" height="118.3" fill="#94a3b8" rx="3"/>
+<text x="440.1" y="213.7" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.2710</text>
+<text x="440.1" y="362" font-size="11" text-anchor="middle" fill="#374151">r111</text>
+<rect x="456.2" y="229.6" width="42" height="110.4" fill="#94a3b8" rx="3"/>
+<text x="477.2" y="221.6" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.2530</text>
+<text x="477.2" y="362" font-size="11" text-anchor="middle" fill="#374151">r112</text>
+<rect x="493.3" y="227.1" width="42" height="112.9" fill="#94a3b8" rx="3"/>
+<text x="514.3" y="219.1" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.2588</text>
+<text x="514.3" y="362" font-size="11" text-anchor="middle" fill="#374151">r113</text>
+<rect x="530.4" y="217.3" width="42" height="122.7" fill="#94a3b8" rx="3"/>
+<text x="551.4" y="209.3" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.2813</text>
+<text x="551.4" y="362" font-size="11" text-anchor="middle" fill="#374151">r114</text>
+<rect x="567.6" y="240.5" width="42" height="99.5" fill="#94a3b8" rx="3"/>
+<text x="588.6" y="232.5" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.2280</text>
+<text x="588.6" y="362" font-size="11" text-anchor="middle" fill="#374151">r115</text>
+<rect x="604.7" y="245.9" width="42" height="94.1" fill="#94a3b8" rx="3"/>
+<text x="625.7" y="237.9" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.2156</text>
+<text x="625.7" y="362" font-size="11" text-anchor="middle" fill="#374151">r116</text>
+<rect x="641.8" y="248.4" width="42" height="91.6" fill="#94a3b8" rx="3"/>
+<text x="662.8" y="240.4" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.2099</text>
+<text x="662.8" y="362" font-size="11" text-anchor="middle" fill="#374151">r117</text>
+<rect x="678.9" y="246.4" width="42" height="93.6" fill="#94a3b8" rx="3"/>
+<text x="699.9" y="238.4" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.2145</text>
+<text x="699.9" y="362" font-size="11" text-anchor="middle" fill="#374151">r118</text>
+<rect x="716.0" y="246.3" width="42" height="93.7" fill="#94a3b8" rx="3"/>
+<text x="737.0" y="238.3" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.2147</text>
+<text x="737.0" y="362" font-size="11" text-anchor="middle" fill="#374151">r119</text>
+<rect x="753.1" y="245.8" width="42" height="94.2" fill="#94a3b8" rx="3"/>
+<text x="774.1" y="237.8" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.2158</text>
+<text x="774.1" y="362" font-size="11" text-anchor="middle" fill="#374151">r120</text>
+<rect x="790.2" y="247.8" width="42" height="92.2" fill="#94a3b8" rx="3"/>
+<text x="811.2" y="239.8" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.2114</text>
+<text x="811.2" y="362" font-size="11" text-anchor="middle" fill="#374151">r121</text>
+<rect x="827.3" y="244.0" width="42" height="96.0" fill="#94a3b8" rx="3"/>
+<text x="848.3" y="236.0" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.2200</text>
+<text x="848.3" y="362" font-size="11" text-anchor="middle" fill="#374151">r122</text>
+<rect x="864.4" y="249.6" width="42" height="90.4" fill="#94a3b8" rx="3"/>
+<text x="885.4" y="241.6" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.2071</text>
+<text x="885.4" y="362" font-size="11" text-anchor="middle" fill="#374151">r123</text>
+<rect x="901.6" y="249.8" width="42" height="90.2" fill="#94a3b8" rx="3"/>
+<text x="922.6" y="241.8" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.2068</text>
+<text x="922.6" y="362" font-size="11" text-anchor="middle" fill="#374151">r124</text>
+<rect x="938.7" y="247.4" width="42" height="92.6" fill="#94a3b8" rx="3"/>
+<text x="959.7" y="239.4" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.2122</text>
+<text x="959.7" y="362" font-size="11" text-anchor="middle" fill="#374151">r125</text>
+<rect x="975.8" y="245.3" width="42" height="94.7" fill="#94a3b8" rx="3"/>
+<text x="996.8" y="237.3" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.2170</text>
+<text x="996.8" y="362" font-size="11" text-anchor="middle" fill="#374151">r126</text>
+<rect x="1012.9" y="250.3" width="42" height="89.7" fill="#0ea5e9" rx="3"/>
+<text x="1033.9" y="242.3" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.2055</text>
+<text x="1033.9" y="362" font-size="11" text-anchor="middle" fill="#374151">r127*</text>
+<text x="90" y="392" font-size="12" fill="#6b7280">21 项 geomean（本仓 ÷ tsrs，排除 tiny-files-incremental-edit）；r127* 控制组 p95 40.21%，与 r126 非同一批，仅作方向</text>
+</svg>

@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 430" width="1160" height="430" font-family="'Segoe UI','Microsoft YaHei',sans-serif">
+<rect width="1160" height="430" fill="#ffffff"/>
+<text x="24" y="30" font-size="18" font-weight="700" fill="#111827">历轮对 tsrs PGO 的 21 项 geomean 趋势（纵轴从 1.00 截断）</text>
+
+<line x1="90" y1="340.0" x2="1050" y2="340.0" stroke="#e2e8f0"/>
+<text x="80" y="344.0" font-size="12" text-anchor="end" fill="#6b7280">1.00</text>
+<line x1="90" y1="296.4" x2="1050" y2="296.4" stroke="#e2e8f0"/>
+<text x="80" y="300.4" font-size="12" text-anchor="end" fill="#6b7280">1.10</text>
+<line x1="90" y1="252.7" x2="1050" y2="252.7" stroke="#e2e8f0"/>
+<text x="80" y="256.7" font-size="12" text-anchor="end" fill="#6b7280">1.20</text>
+<line x1="90" y1="209.1" x2="1050" y2="209.1" stroke="#e2e8f0"/>
+<text x="80" y="213.1" font-size="12" text-anchor="end" fill="#6b7280">1.30</text>
+<line x1="90" y1="165.5" x2="1050" y2="165.5" stroke="#e2e8f0"/>
+<text x="80" y="169.5" font-size="12" text-anchor="end" fill="#6b7280">1.40</text>
+<line x1="90" y1="121.8" x2="1050" y2="121.8" stroke="#e2e8f0"/>
+<text x="80" y="125.8" font-size="12" text-anchor="end" fill="#6b7280">1.50</text>
+<line x1="90" y1="340.0" x2="1050" y2="340.0" stroke="#059669" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="1046" y="334.0" font-size="11" text-anchor="end" fill="#059669">追平 1.0</text>
+<rect x="105.5" y="141.5" width="52" height="198.5" fill="#94a3b8" rx="3"/>
+<text x="131.5" y="133.5" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.4550</text>
+<text x="131.5" y="362" font-size="11" text-anchor="middle" fill="#374151">r92</text>
+<rect x="172.9" y="157.2" width="52" height="182.8" fill="#94a3b8" rx="3"/>
+<text x="198.9" y="149.2" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.4189</text>
+<text x="198.9" y="362" font-size="11" text-anchor="middle" fill="#374151">r93</text>
+<rect x="240.4" y="179.6" width="52" height="160.4" fill="#94a3b8" rx="3"/>
+<text x="266.4" y="171.6" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.3676</text>
+<text x="266.4" y="362" font-size="11" text-anchor="middle" fill="#374151">r105/106</text>
+<rect x="307.9" y="177.2" width="52" height="162.8" fill="#94a3b8" rx="3"/>
+<text x="333.9" y="169.2" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.3730</text>
+<text x="333.9" y="362" font-size="11" text-anchor="middle" fill="#374151">r107 批1</text>
+<rect x="375.3" y="180.9" width="52" height="159.1" fill="#94a3b8" rx="3"/>
+<text x="401.3" y="172.9" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.3647</text>
+<text x="401.3" y="362" font-size="11" text-anchor="middle" fill="#374151">r107 批2</text>
+<rect x="442.8" y="205.5" width="52" height="134.5" fill="#94a3b8" rx="3"/>
+<text x="468.8" y="197.5" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.3082</text>
+<text x="468.8" y="362" font-size="11" text-anchor="middle" fill="#374151">r108 批1</text>
+<rect x="510.3" y="204.5" width="52" height="135.5" fill="#94a3b8" rx="3"/>
+<text x="536.3" y="196.5" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.3106</text>
+<text x="536.3" y="362" font-size="11" text-anchor="middle" fill="#374151">r108 批2</text>
+<rect x="577.7" y="210.3" width="52" height="129.7" fill="#94a3b8" rx="3"/>
+<text x="603.7" y="202.3" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.2973</text>
+<text x="603.7" y="362" font-size="11" text-anchor="middle" fill="#374151">r109</text>
+<rect x="645.2" y="207.7" width="52" height="132.3" fill="#94a3b8" rx="3"/>
+<text x="671.2" y="199.7" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.3031</text>
+<text x="671.2" y="362" font-size="11" text-anchor="middle" fill="#374151">r110</text>
+<rect x="712.7" y="221.7" width="52" height="118.3" fill="#94a3b8" rx="3"/>
+<text x="738.7" y="213.7" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.2710</text>
+<text x="738.7" y="362" font-size="11" text-anchor="middle" fill="#374151">r111</text>
+<rect x="780.1" y="229.6" width="52" height="110.4" fill="#94a3b8" rx="3"/>
+<text x="806.1" y="221.6" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.2530</text>
+<text x="806.1" y="362" font-size="11" text-anchor="middle" fill="#374151">r112</text>
+<rect x="847.6" y="227.1" width="52" height="112.9" fill="#94a3b8" rx="3"/>
+<text x="873.6" y="219.1" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.2588</text>
+<text x="873.6" y="362" font-size="11" text-anchor="middle" fill="#374151">r113</text>
+<rect x="915.1" y="217.3" width="52" height="122.7" fill="#94a3b8" rx="3"/>
+<text x="941.1" y="209.3" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.2813</text>
+<text x="941.1" y="362" font-size="11" text-anchor="middle" fill="#374151">r114</text>
+<rect x="982.5" y="240.5" width="52" height="99.5" fill="#0ea5e9" rx="3"/>
+<text x="1008.5" y="232.5" font-size="10" font-weight="700" text-anchor="middle" fill="#111827">1.2280</text>
+<text x="1008.5" y="362" font-size="11" text-anchor="middle" fill="#374151">r115*</text>
+<text x="90" y="392" font-size="12" fill="#6b7280">21 项 geomean（本仓 ÷ tsrs，排除 tiny-files-incremental-edit）；r115* 控制组 p95 5.70%，与 r114 非同一批，仅作方向</text>
+</svg>

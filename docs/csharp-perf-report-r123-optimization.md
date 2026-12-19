@@ -15,7 +15,7 @@ r123 对比了两个候选方向后选择 `Symbol` 紧凑化：`Symbol` 从 96 B
 - **确定性分配**（`--checkers 1 --extendedDiagnostics`，3 次交替中位）：medium **−1.05%**、huge **−0.71%**、declarations **−1.22%**；对 r93 为 **−61.29% / −76.87% / −56.59%**。
 - **确定性保留内存/相位**：`CLR managed` medium **−2.13%**、huge **−1.47%**、declarations **−2.13%**；Parse/Bind/Check/Emit 基本持平，总耗时 medium 96→89 ms、huge 180→180 ms、declarations 80→78 ms。
 - **官方配对 vs r122-final**（15 对，控制组 p95 44.55%，耗时仅方向）：21 项 geomean **1.0043**；RSS 配对几何 **0.9985×**（huge 92.51→92.05 MiB、medium 47.60→47.51 MiB、declarations 45.56→45.48 MiB）。
-- **官方配对 vs tsrs PGO**：本轮两次配对控制组 p95 分别为 44.13% 与 24.93%，均未达到 G0；第一批 21 项 geomean **1.2081**、huge **0.9071 [0.892,0.940]**、medium 1.1989、declarations 1.1890、RSS 1.6596×；第二批 geomean **1.2071**、huge **0.9143**、medium 1.1962、declarations 1.2132、RSS 1.6657×。
+- **官方配对 vs tsrs PGO**：本轮三次配对控制组 p95 分别为 44.13%、24.93%、27.82%，均未达到 G0；第一批 21 项 geomean **1.2081**、huge **0.9071 [0.892,0.940]**、medium 1.1989、declarations 1.1890、RSS 1.6596×；第二批 geomean **1.2071**、huge **0.9143**、medium 1.1962、declarations 1.2132、RSS 1.6657×。
 - **门禁**：Release 0 警告 0 错误；15 夹具 `BYTECHECK-OK (r93-base-all-rebuild == r123-c-all)`；增量 `INCREMENTAL-OK (r93-base-inc-rebuild == r123-c-inc)`；safety **96/96 pass**；架构 169 edges/305 types。
 - **最终二进制**：`built/r123-final/tsgo-cs.exe` sha256 `cb7f312ac209858595666519e0878f2d25ae965d507c853c68fc66f52fe4b7e3`，29,893,120 B。
 
@@ -67,7 +67,7 @@ r123 对比了两个候选方向后选择 `Symbol` 紧凑化：`Symbol` 从 96 B
 - RSS 配对几何 **0.9985**；huge 92.51→92.05 MiB（−0.46），medium 47.60→47.51 MiB（−0.09），declarations 45.56→45.48 MiB（−0.08）。
 - 控制组噪声大，耗时只作方向；确定性分配与 managed/RSS 改善一致。
 
-### 3.4 官方配对：r123-final vs tsrs PGO（15 对，两批均未达 G0）
+### 3.4 官方配对：r123-final vs tsrs PGO（15 对，三批均未达 G0）
 
 | 批次 | 控制组 p95 | geomean | huge | medium | declarations | RSS 几何 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -76,7 +76,7 @@ r123 对比了两个候选方向后选择 `Symbol` 紧凑化：`Symbol` 从 96 B
 
 - 第一批详值：huge 185.61 vs 204.61 ms；RSS huge 1.053×、medium 1.673×、declarations 1.716×。
 - 第二批：declarations 93.17 vs 76.80 ms，RSS 1.714×；medium RSS 1.674×。
-- 本轮机器噪声偏高，未取得 ≤10% 的安静批；r122 安静批 5.78% 仍是最近 G0 记录。
+- 第三批控制组 p95 27.82%，亦未达 G0。本轮机器噪声偏高，未取得 ≤10% 的安静批；r122 安静批 5.78% 仍是最近 G0 记录。
 
 ## 4. 复现
 

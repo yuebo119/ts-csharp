@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 862" width="1160" height="862" font-family="'Segoe UI','Microsoft YaHei',sans-serif">
+<rect width="1160" height="862" fill="#ffffff"/>
+<text x="24" y="30" font-size="18" font-weight="700" fill="#111827">峰值 RSS 对比：本仓 r124-final vs tsrs PGO（MiB）</text>
+<text x="24" y="50" font-size="12" fill="#6b7280">同批配对中位数；蓝=本仓，橙=tsrs；本仓对 tsrs 几何 1.657×（r123 为 1.660×）</text>
+<rect x="738" y="34" width="12" height="12" fill="#3b82f6" rx="2"/><text x="755" y="45" font-size="12" fill="#374151">本仓 r124-final</text>
+<rect x="908" y="34" width="12" height="12" fill="#f97316" rx="2"/><text x="925" y="45" font-size="12" fill="#374151">tsrs PGO</text>
+<text x="246" y="94" font-size="12" text-anchor="end" fill="#1f2937">version</text>
+<rect x="258" y="74" width="87.5" height="12" fill="#3b82f6" rx="2"/>
+<rect x="258" y="89" width="37.1" height="12" fill="#f97316" rx="2"/>
+<text x="351.5" y="84" font-size="11" fill="#3b82f6">12.4</text>
+<text x="301.1" y="99" font-size="11" fill="#f97316">5.3</text>
+<text x="246" y="128" font-size="12" text-anchor="end" fill="#1f2937">empty-project</text>
+<rect x="258" y="108" width="118.5" height="12" fill="#3b82f6" rx="2"/>
+<rect x="258" y="123" width="62.3" height="12" fill="#f97316" rx="2"/>
+<text x="382.5" y="118" font-size="11" fill="#3b82f6">16.8</text>
+<text x="326.3" y="133" font-size="11" fill="#f97316">8.8</text>
+<text x="246" y="162" font-size="12" text-anchor="end" fill="#1f2937">small-first-diagnostic</text>
+<rect x="258" y="142" width="157.3" height="12" fill="#3b82f6" rx="2"/>
+<rect x="258" y="157" width="91.3" height="12" fill="#f97316" rx="2"/>
+<text x="421.3" y="152" font-size="11" fill="#3b82f6">22.3</text>
+<text x="355.3" y="167" font-size="11" fill="#f97316">12.9</text>
+<text x="246" y="196" font-size="12" text-anchor="end" fill="#1f2937">medium</text>
+<rect x="258" y="176" width="331.0" height="12" fill="#3b82f6" rx="2"/>
+<rect x="258" y="191" width="200.3" height="12" fill="#f97316" rx="2"/>
+<text x="595.0" y="186" font-size="11" fill="#3b82f6">46.9</text>
+<text x="464.3" y="201" font-size="11" fill="#f97316">28.4</text>
+<text x="246" y="230" font-size="12" text-anchor="end" fill="#1f2937">declarations</text>
+<rect x="258" y="210" width="317.7" height="12" fill="#3b82f6" rx="2"/>
+<rect x="258" y="225" width="186.8" height="12" fill="#f97316" rx="2"/>
+<text x="581.7" y="220" font-size="11" fill="#3b82f6">45.0</text>
+<text x="450.8" y="235" font-size="11" fill="#f97316">26.5</text>
+<text x="246" y="264" font-size="12" text-anchor="end" fill="#1f2937">tiny-files</text>
+<rect x="258" y="244" width="344.7" height="12" fill="#3b82f6" rx="2"/>
+<rect x="258" y="259" width="261.8" height="12" fill="#f97316" rx="2"/>
+<text x="608.7" y="254" font-size="11" fill="#3b82f6">48.8</text>
+<text x="525.8" y="269" font-size="11" fill="#f97316">37.1</text>
+<text x="246" y="298" font-size="12" text-anchor="end" fill="#1f2937">huge-file</text>
+<rect x="258" y="278" width="648.1" height="12" fill="#3b82f6" rx="2"/>
+<rect x="258" y="293" width="571.9" height="12" fill="#f97316" rx="2"/>
+<text x="912.1" y="288" font-size="11" fill="#3b82f6">91.8</text>
+<text x="835.9" y="303" font-size="11" fill="#f97316">81.0</text>
+<text x="246" y="332" font-size="12" text-anchor="end" fill="#1f2937">host-paths</text>
+<rect x="258" y="312" width="165.6" height="12" fill="#3b82f6" rx="2"/>
+<rect x="258" y="327" width="94.4" height="12" fill="#f97316" rx="2"/>
+<text x="429.6" y="322" font-size="11" fill="#3b82f6">23.5</text>
+<text x="358.4" y="337" font-size="11" fill="#f97316">13.4</text>
+<text x="246" y="366" font-size="12" text-anchor="end" fill="#1f2937">tiny-files-noemit</text>
+<rect x="258" y="346" width="277.6" height="12" fill="#3b82f6" rx="2"/>
+<rect x="258" y="361" width="142.4" height="12" fill="#f97316" rx="2"/>
+<text x="541.6" y="356" font-size="11" fill="#3b82f6">39.3</text>
+<text x="406.4" y="371" font-size="11" fill="#f97316">20.2</text>
+<text x="246" y="400" font-size="12" text-anchor="end" fill="#1f2937">tiny-files-noemit-on-error</text>
+<rect x="258" y="380" width="389.5" height="12" fill="#3b82f6" rx="2"/>
+<rect x="258" y="395" width="263.9" height="12" fill="#f97316" rx="2"/>
+<text x="653.5" y="390" font-size="11" fill="#3b82f6">55.2</text>
+<text x="527.9" y="405" font-size="11" fill="#f97316">37.4</text>
+<text x="246" y="434" font-size="12" text-anchor="end" fill="#1f2937">tiny-files-incremental-edit</text>
+<rect x="258" y="414" width="373.9" height="12" fill="#3b82f6" rx="2"/>
+<rect x="258" y="429" width="274.9" height="12" fill="#f97316" rx="2"/>
+<text x="637.9" y="424" font-size="11" fill="#3b82f6">53.0</text>
+<text x="538.9" y="439" font-size="11" fill="#f97316">38.9</text>
+<text x="246" y="468" font-size="12" text-anchor="end" fill="#1f2937">medium-checkers-1</text>
+<rect x="258" y="448" width="313.4" height="12" fill="#3b82f6" rx="2"/>
+<rect x="258" y="463" width="185.1" height="12" fill="#f97316" rx="2"/>
+<text x="577.4" y="458" font-size="11" fill="#3b82f6">44.4</text>
+<text x="449.1" y="473" font-size="11" fill="#f97316">26.2</text>
+<text x="246" y="502" font-size="12" text-anchor="end" fill="#1f2937">medium-checkers-2</text>
+<rect x="258" y="482" width="317.2" height="12" fill="#3b82f6" rx="2"/>
+<rect x="258" y="497" width="194.4" height="12" fill="#f97316" rx="2"/>
+<text x="581.2" y="492" font-size="11" fill="#3b82f6">44.9</text>
+<text x="458.4" y="507" font-size="11" fill="#f97316">27.5</text>
+<text x="246" y="536" font-size="12" text-anchor="end" fill="#1f2937">medium-checkers-4</text>
+<rect x="258" y="516" width="319.1" height="12" fill="#3b82f6" rx="2"/>
+<rect x="258" y="531" width="200.6" height="12" fill="#f97316" rx="2"/>
+<text x="583.1" y="526" font-size="11" fill="#3b82f6">45.2</text>
+<text x="464.6" y="541" font-size="11" fill="#f97316">28.4</text>
+<text x="246" y="570" font-size="12" text-anchor="end" fill="#1f2937">medium-checkers-8</text>
+<rect x="258" y="550" width="331.1" height="12" fill="#3b82f6" rx="2"/>
+<rect x="258" y="565" width="214.3" height="12" fill="#f97316" rx="2"/>
+<text x="595.1" y="560" font-size="11" fill="#3b82f6">46.9</text>
+<text x="478.3" y="575" font-size="11" fill="#f97316">30.3</text>
+<text x="246" y="604" font-size="12" text-anchor="end" fill="#1f2937">medium-256m-heap-setting</text>
+<rect x="258" y="584" width="331.0" height="12" fill="#3b82f6" rx="2"/>
+<rect x="258" y="599" width="200.4" height="12" fill="#f97316" rx="2"/>
+<text x="595.0" y="594" font-size="11" fill="#3b82f6">46.9</text>
+<text x="464.4" y="609" font-size="11" fill="#f97316">28.4</text>
+<text x="246" y="638" font-size="12" text-anchor="end" fill="#1f2937">project-references-clean</text>
+<rect x="258" y="618" width="180.8" height="12" fill="#3b82f6" rx="2"/>
+<rect x="258" y="633" width="112.9" height="12" fill="#f97316" rx="2"/>
+<text x="444.8" y="628" font-size="11" fill="#3b82f6">25.6</text>
+<text x="376.9" y="643" font-size="11" fill="#f97316">16.0</text>
+<text x="246" y="672" font-size="12" text-anchor="end" fill="#1f2937">project-references-noop</text>
+<rect x="258" y="652" width="109.5" height="12" fill="#3b82f6" rx="2"/>
+<rect x="258" y="667" width="47.4" height="12" fill="#f97316" rx="2"/>
+<text x="373.5" y="662" font-size="11" fill="#3b82f6">15.5</text>
+<text x="311.4" y="677" font-size="11" fill="#f97316">6.7</text>
+<text x="246" y="706" font-size="12" text-anchor="end" fill="#1f2937">project-references-implementation</text>
+<rect x="258" y="686" width="165.8" height="12" fill="#3b82f6" rx="2"/>
+<rect x="258" y="701" width="109.1" height="12" fill="#f97316" rx="2"/>
+<text x="429.8" y="696" font-size="11" fill="#3b82f6">23.5</text>
+<text x="373.1" y="711" font-size="11" fill="#f97316">15.5</text>
+<text x="246" y="740" font-size="12" text-anchor="end" fill="#1f2937">project-references-declaration</text>
+<rect x="258" y="720" width="186.3" height="12" fill="#3b82f6" rx="2"/>
+<rect x="258" y="735" width="116.4" height="12" fill="#f97316" rx="2"/>
+<text x="450.3" y="730" font-size="11" fill="#3b82f6">26.4</text>
+<text x="380.4" y="745" font-size="11" fill="#f97316">16.5</text>
+<text x="246" y="774" font-size="12" text-anchor="end" fill="#1f2937">project-references-config</text>
+<rect x="258" y="754" width="162.7" height="12" fill="#3b82f6" rx="2"/>
+<rect x="258" y="769" width="107.6" height="12" fill="#f97316" rx="2"/>
+<text x="426.7" y="764" font-size="11" fill="#3b82f6">23.0</text>
+<text x="371.6" y="779" font-size="11" fill="#f97316">15.2</text>
+<text x="246" y="808" font-size="12" text-anchor="end" fill="#1f2937">project-references-package</text>
+<rect x="258" y="788" width="171.6" height="12" fill="#3b82f6" rx="2"/>
+<rect x="258" y="803" width="106.2" height="12" fill="#f97316" rx="2"/>
+<text x="435.6" y="798" font-size="11" fill="#3b82f6">24.3</text>
+<text x="370.2" y="813" font-size="11" fill="#f97316">15.0</text>
+</svg>

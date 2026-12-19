@@ -1,0 +1,12 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>r116 优化曲线与性能对比图表</title>
+<style>body{font-family:'Segoe UI','Microsoft YaHei',sans-serif;margin:24px;color:#111827;background:#f8fafc}h1{font-size:22px}h2{font-size:17px;margin-top:28px}img{max-width:100%;background:#fff;border:1px solid #e2e8f0;border-radius:6px}code{background:#eef2ff;padding:1px 5px;border-radius:4px}</style></head><body>
+<h1>r116 优化轮：图表总览（2026-12-19）</h1>
+<p>本仓 <code>r116-final</code> 对 <code>r115-final</code> 与 <code>tsrs PGO</code>（3779050 本地 PGO 重建）。对 tsrs 21 项 geomean = <b>1.2156</b>（控制组 p95 53.83%，仅方向）；对 r115-final 21 项 geomean = <b>0.9922</b>（控制组 p95 48.92%）。确定性分配与逐字节门禁为强证据。</p>
+<h2>1. 优化曲线：确定性分配推进</h2><img src="optimization-curve.svg" alt="optimization-curve">
+<h2>2. 各负载耗时比值（本仓 ÷ tsrs）</h2><img src="ratio-vs-tsrs.svg" alt="ratio-vs-tsrs">
+<h2>3. 绝对耗时对比</h2><img src="duration-vs-tsrs.svg" alt="duration-vs-tsrs">
+<h2>4. 历轮 geomean 趋势</h2><img src="geomean-history.svg" alt="geomean-history">
+<h2>5. r116-final 对 r115-final</h2><img src="vs-r115.svg" alt="vs-r115">
+<h2>6. 峰值 RSS 对比</h2><img src="rss-vs-tsrs.svg" alt="rss-vs-tsrs">
+<h2>7. 确定性分配（r93 / r115 / r116）</h2><img src="alloc-vs-r93.svg" alt="alloc-vs-r93">
+</body></html>
