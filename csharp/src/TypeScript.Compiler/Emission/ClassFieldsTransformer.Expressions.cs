@@ -94,11 +94,11 @@ internal sealed partial class ClassFieldsTransformer
     }
     private async ValueTask<SyntaxNode?> CallAsync(CallExpressionNode node)
     {
-        var expression = TransformSyntax.SkipParentheses(node.Expression!);
+        var expression = NamedEvaluation.SkipOuter(node.Expression!);
         if (expression is PropertyAccessExpressionNode { Name: PrivateIdentifierNode name } access && Private(name) is not null)
         {
             var (thisArg, target) = PrivateCallBinding(access);
-            var visited = (await VisitAsync(target))!;
+            var visited = named.RestoreOuter(node.Expression!, (await VisitAsync(target))!);
             var privateReceiver = (await VisitAsync(thisArg))!;
             var args = await VisitListAsync(node.Arguments);
             var result = Context.Clone(node);
@@ -113,12 +113,13 @@ internal sealed partial class ClassFieldsTransformer
     }
     private async ValueTask<SyntaxNode?> TagAsync(TaggedTemplateExpressionNode node)
     {
-        var tag = TransformSyntax.SkipParentheses(node.Tag!);
+        var tag = NamedEvaluation.SkipOuter(node.Tag!);
         if (tag is PropertyAccessExpressionNode { Name: PrivateIdentifierNode name } access && Private(name) is not null)
         {
             var (thisArg, target) = PrivateCallBinding(access);
+            var visitedTarget = named.RestoreOuter(node.Tag!, (await VisitAsync(target))!);
             var result = Context.Clone(node);
-            result.Tag = Context.MethodCall((await VisitAsync(target))!, "bind"u8, [(await VisitAsync(thisArg))!]);
+            result.Tag = Context.MethodCall(visitedTarget, "bind"u8, [(await VisitAsync(thisArg))!]);
             result.QuestionDotToken = null; result.TypeArguments = null; result.Template = await VisitAsync(node.Template);
             return result;
         }

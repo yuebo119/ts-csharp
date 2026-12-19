@@ -3,7 +3,7 @@
 上游范围：`f29aeb9f825d96feea27841f3f7342dbf0df68a8`（2026-09-19）→ `v7.1.2` = `715a8bf8d11b6ffac48be74167ea8caefa09e7a7`（2026-12-17）。
 本账本收录触及编译器/客户端/生成脚本、且非纯测试的 379 个上游提交。状态：`[ ]` 待处理 / `[~]` 部分移植 / `[x]` 已验证对齐 / `[-]` 判定无需 C# 改动（附理由）。
 
-本轮已移植并验证（2026-12-19）：`75e50a46dd`、`e3d3877568`、`23091b541b`、`0f7a537886`、`551bdf887d`、`62b4f963d1`、`cfca676d8a`、`298282deda`、`b5f1effdc2`、`1d7796ad18`、`9382f4f26d`、`2f9fd09a10`、`87c44d6c7d`、`745e055078`、`31afaaef3f`、`1d0c7e9702`、`11bd5190e6`、`f8ee3a2254`、`b96365b4ed`、`648048e913`、`c696807428`、`c1181741ae`、`7ad39ee444`、`e5ae01b9ef`、`c46bcd6089`、`f2dc8795ef`、`5b20f2000e`、`9dcc382220`、`9973e1c8b5`；另有 `e8fd69fc1e`（选项模型迁移）等资产类提交。以上 29 条已在账本行状态中标记为 `[x]`；阶段 8 继续标记 `eebb8dc407`、`056d69edb8`、`5a757e98d3`、`58fb153dbe` 为 `[x]`（累计 33 条），`838ee5de25` 与 `15dee00a1c` 为 `[~]`（声明发射已对齐，递归深度差 1 层与缓存键待补）；阶段 9 标记 `a2fcfdeb25`、`11648117da`、`7355d6de17` 为 `[x]`（累计 36 条），`8a8b103d5a` 为 `[-]`（C# 的 AggregateAsync 已在拼接前判空，Go 与 C# 该用例诊断一致）；阶段 10 继续标记 `7d744e3caf`、`3f953582b8` 为 `[x]`（累计 38 条），其余条目仍待逐条处理。
+本轮已移植并验证（2026-12-19）：`75e50a46dd`、`e3d3877568`、`23091b541b`、`0f7a537886`、`551bdf887d`、`62b4f963d1`、`cfca676d8a`、`298282deda`、`b5f1effdc2`、`1d7796ad18`、`9382f4f26d`、`2f9fd09a10`、`87c44d6c7d`、`745e055078`、`31afaaef3f`、`1d0c7e9702`、`11bd5190e6`、`f8ee3a2254`、`b96365b4ed`、`648048e913`、`c696807428`、`c1181741ae`、`7ad39ee444`、`e5ae01b9ef`、`c46bcd6089`、`f2dc8795ef`、`5b20f2000e`、`9dcc382220`、`9973e1c8b5`；另有 `e8fd69fc1e`（选项模型迁移）等资产类提交。以上 29 条已在账本行状态中标记为 `[x]`；阶段 8 继续标记 `eebb8dc407`、`056d69edb8`、`5a757e98d3`、`58fb153dbe` 为 `[x]`（累计 33 条），`838ee5de25` 与 `15dee00a1c` 为 `[~]`（声明发射已对齐，递归深度差 1 层与缓存键待补）；阶段 9 标记 `a2fcfdeb25`、`11648117da`、`7355d6de17` 为 `[x]`（累计 36 条），`8a8b103d5a` 为 `[-]`（C# 的 AggregateAsync 已在拼接前判空，Go 与 C# 该用例诊断一致）；阶段 10 继续标记 `7d744e3caf`、`3f953582b8` 为 `[x]`（累计 38 条）；阶段 11 标记 `d0f15bd676`、`e4b2d9af2f` 为 `[x]`（累计 40 条），`aaca0a466f` 为 `[-]`（C# 冲突标记已按完整前置 rune 判定，差分一致），其余条目仍待逐条处理。
 
 | 状态 | 提交 | 日期 | 领域 | 上游提交说明 |
 | --- | --- | --- | --- | --- |
@@ -64,7 +64,7 @@
 | [ ] | `6417c48cdb` | 2026-11-20 | API/客户端 | [api] AST predicate APIs (#65590) |
 | [ ] | `f4eb8d73f0` | 2026-11-20 | 语法/AST/Binder/Checker/语言服务/LSP/诊断/数据/lib | Fix various LS text insertion / quoting bugs (#65608) |
 | [x] | `1d0c7e9702` | 2026-11-20 | Checker | Fix enum crash when namespace and enum share a name (#64743) |
-| [ ] | `d0f15bd676` | 2026-11-20 | 发射/变换/打印 | fix(65598): preserve this binding in wrapped private member calls (#65602) |
+| [x] | `d0f15bd676` | 2026-11-20 | 发射/变换/打印 | fix(65598): preserve this binding in wrapped private member calls (#65602) |
 | [ ] | `f5a247c0ca` | 2026-11-20 | Checker/API/客户端 | [api] Checker query APIs (#65589) |
 | [ ] | `c8a00cbd28` | 2026-11-20 | API/客户端 | [api] export existing JSDoc helpers (#65588) |
 | [ ] | `89aecc903e` | 2026-11-20 | API/客户端 | [api] Diagnostic utility APIs (#65587) |
@@ -101,7 +101,7 @@
 | [ ] | `3898ae1001` | 2026-11-17 | 配置/模块解析/执行/项目/增量/宿主 | Prevent emitted files from retriggering native watch builds (#65475) |
 | [ ] | `aacfe85418` | 2026-11-17 | Checker/发射/变换/打印 | Fix incorrect node type annotations (#65489) |
 | [ ] | `10eae76e23` | 2026-11-17 | 语法/AST/Binder/API/客户端 | Fix JSDoc node types (#65499) |
-| [ ] | `aaca0a466f` | 2026-11-17 | 语法/AST/Binder | Check the preceding rune before recognizing conflict markers (#65464) |
+| [-] | `aaca0a466f` | 2026-11-17 | 语法/AST/Binder | Check the preceding rune before recognizing conflict markers (#65464) |
 | [ ] | `21ba970871` | 2026-11-17 | Checker | Fix panic when declaration emit resolves an oversized tuple type (#64385) |
 | [ ] | `be7b4fec65` | 2026-11-17 | 其他 | Preserve JSON-RPC error details in string formatting (#65500) |
 | [ ] | `c73262b743` | 2026-11-17 | 执行/项目/增量/宿主 | Fix kqueue descriptor ownership across watch replacement (#65495) |
@@ -187,7 +187,7 @@
 | [ ] | `4e5836fb6c` | 2026-11-02 | 配置/模块解析 | Fill the config cycle into the TS18000 circularity message (#65091) |
 | [ ] | `059d4c0349` | 2026-11-02 | Checker | Allow accessing named declared members during a type's resolution (#65059) |
 | [ ] | `f71e70d4f1` | 2026-11-02 | 配置/模块解析 | Reuse programs across edits to files with synthetic imports (#65104) |
-| [ ] | `e4b2d9af2f` | 2026-11-02 | 语法/AST/Binder | fix(65076): treat literal U+FFFD as a real rune in regex classes (#65080) |
+| [x] | `e4b2d9af2f` | 2026-11-02 | 语法/AST/Binder | fix(65076): treat literal U+FFFD as a real rune in regex classes (#65080) |
 | [ ] | `6f5304d893` | 2026-11-02 | Checker | Avoid exponential base type search in hasBaseType (#64737) |
 | [ ] | `6161772c13` | 2026-10-30 | Checker | Avoid allocating a bool for cached computed names (#65067) |
 | [ ] | `f995d487a1` | 2026-10-30 | 配置/模块解析 | Emit the files of each checker in a deterministic order (#64922) |

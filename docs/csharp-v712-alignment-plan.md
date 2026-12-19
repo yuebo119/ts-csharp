@@ -1,6 +1,6 @@
 # TypeScript v7.1.2 对齐方案与任务清单
 
-> 结论先行：**当前项目尚未完整对齐 v7.1.2**。资产层（版本、116 个 lib、2,247 条诊断、选项模型、193 个 AST 节点、LSP 协议表）已对齐到 `715a8bf8d11b6ffac48be74167ea8caefa09e7a7`（tag `v7.1.2`）；行为层在 379 个账本提交中已有 38 个显式移植并通过对应差分验证（约 10.0%），另有 2 项部分移植（`838ee5de25` 声明递归边界、`15dee00a1c` 数组元组循环检测）和 1 项判定无需 C# 改动（`8a8b103d5a`），其余 checker/声明发射/CommonJS/配置/API 协议 v10/LSP/客户端/content mapper 等约 300+ 项待完成。按资产与行为综合估计真实完成度约 15%~20%，不可视为已完成。
+> 结论先行：**当前项目尚未完整对齐 v7.1.2**。资产层（版本、116 个 lib、2,247 条诊断、选项模型、193 个 AST 节点、LSP 协议表）已对齐到 `715a8bf8d11b6ffac48be74167ea8caefa09e7a7`（tag `v7.1.2`）；行为层在 379 个账本提交中已有 40 个显式移植并通过对应差分验证（约 10.6%），另有 2 项部分移植（`838ee5de25` 声明递归边界、`15dee00a1c` 数组元组循环检测）和 2 项判定无需 C# 改动（`8a8b103d5a`、`aaca0a466f`），其余 checker/声明发射/CommonJS/配置/API 协议 v10/LSP/客户端/content mapper 等约 300+ 项待完成。按资产与行为综合估计真实完成度约 15%~20%，不可视为已完成。
 >
 > 完整提交级账本见 [.ai/v712-alignment-ledger.md](../.ai/v712-alignment-ledger.md)。
 
@@ -148,7 +148,7 @@
 - [ ] **M4-3** 宿主/路径/ATA 对齐（待办）
 - [ ] **M5-1** 冻结元数据与 corrections 重录（待办；当前 compatibility 目录仍保留旧 pin）
 - [ ] **M5-2** v7.1.2 oracle 差分套件全量通过（待办）
-- [~] **M5-3** 当前已通过：`Release` 0 警告 0 错误（强制 `--no-incremental` 复核）、14 个生成器 `--check`、架构门禁 169 edges/305 types、`--parser-safety`（修复 SameEntityName 深链栈溢出后 41 cases/1,421,851 nodes）、安全套件 96/96；逐字节夹具与客户端/API 门禁待办
+- [~] **M5-3** 当前已通过：`Release` 0 警告 0 错误（强制 `--no-incremental` 复核）、14 个生成器 `--check`、架构门禁 169 edges/305 types、`--parser-safety`（修复 SameEntityName 深链栈溢出后 41 cases/1,421,851 nodes）、安全套件最新重跑 95/96（唯一失败 `--npm-process-safety` 属已知环境基线，另一轮 96/96）；逐字节夹具与客户端/API 门禁待办
 - [~] **M5-4** 方案与账本已建立；报告与最终收口待完成
 
 > 提交级任务见 [.ai/v712-alignment-ledger.md](../.ai/v712-alignment-ledger.md)，执行过程中逐条更新状态。

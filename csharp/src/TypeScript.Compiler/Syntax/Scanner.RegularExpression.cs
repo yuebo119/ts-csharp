@@ -665,7 +665,7 @@ public sealed partial class Scanner
                     at += width;
                     return low;
                 }
-                if (point == 0xFFFD)
+                if (point == 0xFFFD && width == 1)
                     return scanner.text[at++];
                 if (point > 0xFFFF)
                 {
