@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using TypeScript.Compiler.Binding;
 using TypeScript.Compiler.Text;
@@ -20,36 +21,103 @@ public interface IModifiedNode { NodeList? Modifiers { get; set; } }
 public interface INamedNode { SyntaxNode? Name { get; } }
 internal readonly record struct SyntaxChild(SyntaxNode? Node, NodeList? List);
 
-public abstract class SyntaxNode(SyntaxKind kind)
+public abstract class SyntaxNode
 {
-    public SyntaxKind Kind { get; } = kind;
+    // Kind (9 bits), the owning BoundSourceFile id (22 bits) and a BindingFlags-override bit
+    // share one word. Binding flag overrides are rare (mutations of the parser flags), so the
+    // top bit avoids the weak-table probe on the common read; the reserved all-ones id falls
+    // back to a weak side table for the practically unreachable overflow.
+    private const int KindBits = 9;
+    private const uint KindMask = (1u << KindBits) - 1;
+    private const int BindingIdBits = 22;
+    private const uint BindingIdMask = (1u << BindingIdBits) - 1;
+    private const int BindingIdOverflow = (int)BindingIdMask;
+    private const uint BindingFlagsOverrideBit = 1u << 31;
+    private uint kindAndBinding;
+    private sealed class BindingFlagsBox(NodeFlags value)
+    {
+        internal NodeFlags Value = value;
+    }
+
+    public SyntaxKind Kind => (SyntaxKind)(kindAndBinding & KindMask);
     public NodeFlags Flags { get; set; }
     public int Pos { get; set; } = -1;
     public int End { get; set; } = -1;
     public SyntaxNode? Parent { get; internal set; }
-    [ThreadStatic] private static int identityBlock;
-    [ThreadStatic] private static int identityOffset;
-    private static int nextIdentityBlock;
-    private int identityHash = NextIdentity();
-    internal int CachedIdentityHash() => identityHash;
+    internal int CachedIdentityHash() => RuntimeHelpers.GetHashCode(this);
 
-    // Default-comparer dictionaries over AST nodes (checker caches, binder maps) previously
-    // called RuntimeHelpers.GetHashCode per probe; the identity value is already available.
-    public override int GetHashCode() => identityHash;
-    private static int NextIdentity()
+    private sealed class OverflowBindingId(int value)
     {
-        // Thread-local sequential blocks: one shared Interlocked per node contends across the
-        // parallel parse and emit threads, while the identity hash only needs distinct values.
-        int offset = identityOffset;
-        if (offset == 0 || offset == 0xFFFF)
-        {
-            identityBlock = Interlocked.Add(ref nextIdentityBlock, 1 << 16);
-            offset = 1;
-        }
-        else offset++;
-        identityOffset = offset;
-        return identityBlock + offset;
+        internal int Value = value;
     }
+
+    private static readonly ConditionalWeakTable<SyntaxNode, BindingFlagsBox> BindingFlagOverrides = new();
+    private static readonly ConditionalWeakTable<SyntaxNode, OverflowBindingId> OverflowBindingIds = new();
+
+    protected SyntaxNode(SyntaxKind kind)
+    {
+        if ((uint)kind > KindMask)
+            throw new ArgumentOutOfRangeException(nameof(kind));
+        kindAndBinding = (uint)kind;
+    }
+
+    internal int BindingId
+    {
+        get
+        {
+            uint encoded = (kindAndBinding >> KindBits) & BindingIdMask;
+            if (encoded != (uint)BindingIdOverflow)
+                return (int)encoded;
+            return OverflowBindingIds.TryGetValue(this, out var box) ? box.Value : 0;
+        }
+        set
+        {
+            uint encoded = (kindAndBinding >> KindBits) & BindingIdMask;
+            if (encoded == (uint)BindingIdOverflow)
+                OverflowBindingIds.Remove(this);
+            uint preserved = kindAndBinding & (KindMask | BindingFlagsOverrideBit);
+            if ((uint)value < (uint)BindingIdOverflow)
+                kindAndBinding = preserved | ((uint)value << KindBits);
+            else
+            {
+                kindAndBinding = preserved | ((uint)BindingIdOverflow << KindBits);
+                if (OverflowBindingIds.TryGetValue(this, out var overflow))
+                    overflow.Value = value;
+                else
+                    OverflowBindingIds.Add(this, new OverflowBindingId(value));
+            }
+        }
+    }
+
+    internal NodeFlags BindingFlags
+    {
+        get
+        {
+            if ((kindAndBinding & BindingFlagsOverrideBit) == 0)
+                return Flags;
+            return BindingFlagOverrides.TryGetValue(this, out var box) ? box.Value : Flags;
+        }
+        set
+        {
+            if (value == Flags)
+            {
+                if ((kindAndBinding & BindingFlagsOverrideBit) != 0)
+                {
+                    kindAndBinding &= ~BindingFlagsOverrideBit;
+                    BindingFlagOverrides.Remove(this);
+                }
+                return;
+            }
+            if (BindingFlagOverrides.TryGetValue(this, out var box))
+                box.Value = value;
+            else
+            {
+                BindingFlagOverrides.Add(this, new BindingFlagsBox(value));
+                kindAndBinding |= BindingFlagsOverrideBit;
+            }
+        }
+    }
+
     internal virtual SyntaxNode? DeclarationName => null;
     internal virtual NodeList? ModifierList => null;
     internal virtual bool HasFunctionSignature => false;
@@ -57,8 +125,6 @@ public abstract class SyntaxNode(SyntaxKind kind)
     internal virtual void SetChildParents() { }
     internal virtual void GetChildGroups(List<SyntaxChild> result) { }
     internal virtual NodeList? DocumentationComment => null;
-    internal int BindingId;
-    internal NodeFlags BindingFlags;
     internal virtual Symbol? BindingSymbol
     {
         get => null;
@@ -93,7 +159,11 @@ public abstract class SyntaxNode(SyntaxKind kind)
     internal virtual void ClearBindingState()
     {
         BindingId = 0;
-        BindingFlags = 0;
+        if ((kindAndBinding & BindingFlagsOverrideBit) != 0)
+        {
+            kindAndBinding &= ~BindingFlagsOverrideBit;
+            BindingFlagOverrides.Remove(this);
+        }
     }
     public abstract int ChildCount { get; }
 
@@ -105,8 +175,6 @@ public abstract class SyntaxNode(SyntaxKind kind)
     {
         var clone = (SyntaxNode)MemberwiseClone();
         clone.ClearBindingState();
-        // Clones are distinct identities; keep hashes spread across clones instead of copying.
-        clone.identityHash = NextIdentity();
         return clone;
     }
 

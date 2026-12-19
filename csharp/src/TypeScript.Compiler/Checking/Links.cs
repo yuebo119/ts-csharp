@@ -1,4 +1,5 @@
 using TypeScript.Compiler.Text;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using TypeScript.Compiler.Ast;
 using TypeScript.Compiler.Binding;
@@ -31,117 +32,278 @@ internal sealed class LinkStore<TKey, TValue> where TKey : class where TValue : 
 }
 
 // Synthetic property symbols created by a checker (object-literal members and similar) are
-// checker-private, so their value links live on the symbol itself instead of occupying the
-// shared per-checker link table. Shared program symbols keep using that table.
+// checker-private. They now use the same inline link store as shared symbols; no per-symbol
+// link object is allocated.
 internal sealed class TransientPropertySymbol(SymbolFlags flags, Utf8String name) : Symbol(flags, name)
 {
-    internal ValueSymbolLinks? OwnedLinks { get; set; }
 }
 
+internal struct ValueLinkData
+{
+    internal Type? ResolvedType;
+    internal Symbol? Target;
+    internal ValueSymbolLinksExtra? Extra;
+}
+
+internal sealed class ValueSymbolLinksExtra
+{
+    internal Type? WriteType;
+    internal TypeMapper? Mapper;
+    internal Type? ContainingType;
+    internal Type? NameType;
+    internal bool FunctionOrConstructorChecked;
+}
+
+// Per-checker symbol links are stored in blocks of ValueLinkData indexed by a dense slot; the
+// symbol -> slot map only stores the integer slot. Handles carry owner + slot so property
+// accesses stay direct array indexing and no per-symbol wrapper object is allocated.
 internal sealed class SymbolValueLinks
 {
-    private readonly RefMap<Symbol, ValueSymbolLinks> values = new();
+    private const int BlockShift = 8;
+    private const int BlockSize = 1 << BlockShift;
+    private const int BlockMask = BlockSize - 1;
 
-    internal int Count => values.Count;
+    private Symbol?[]? keys;
+    private int[]? indices;
+    private int mapCount;
+    private readonly List<ValueLinkData[]> blocks = [];
+    private int slotCount;
+    private List<int>? freeSlots;
+
+    internal int Count => mapCount;
+
+    private static int Hash(Symbol key) => TypeScript.Compiler.IdentityKeys.Hash(key);
+
+    private void Initialize()
+    {
+        keys = new Symbol?[16];
+        indices = new int[16];
+    }
+
+    private int FindIndex(Symbol key)
+    {
+        var tableKeys = keys;
+        if (tableKeys is null) return -1;
+        var tableIndices = indices!;
+        int mask = tableKeys.Length - 1;
+        int index = Hash(key) & mask;
+        while (true)
+        {
+            var existing = tableKeys[index];
+            if (existing is null) return -1;
+            if (ReferenceEquals(existing, key)) return tableIndices[index];
+            index = (index + 1) & mask;
+        }
+    }
 
     internal ValueSymbolLinks Get(Symbol key)
     {
-        if (key is TransientPropertySymbol { OwnedLinks: { } owned })
-            return owned;
-        ref var value = ref values.GetValueRefOrAddDefault(key, out _);
-        if (value is null)
+        var tableKeys = keys;
+        if (tableKeys is null)
         {
-            Diagnostics.CompilationCapture.CountLinkCreate();
-            value = new();
+            Initialize();
+            tableKeys = keys!;
         }
-        return value;
+        var tableIndices = indices!;
+        int mask = tableKeys.Length - 1;
+        int hash = Hash(key);
+        int index = hash & mask;
+        while (tableKeys[index] is { } existing)
+        {
+            if (ReferenceEquals(existing, key))
+                return new ValueSymbolLinks(this, tableIndices[index]);
+            index = (index + 1) & mask;
+        }
+        if ((mapCount + 1) * 5 > tableKeys.Length * 4)
+        {
+            Grow();
+            tableKeys = keys!;
+            tableIndices = indices!;
+            mask = tableKeys.Length - 1;
+            index = hash & mask;
+            while (tableKeys[index] is { } existing)
+            {
+                if (ReferenceEquals(existing, key))
+                    return new ValueSymbolLinks(this, tableIndices[index]);
+                index = (index + 1) & mask;
+            }
+        }
+        int slot;
+        if (freeSlots is { Count: > 0 } free)
+        {
+            slot = free[^1];
+            free.RemoveAt(free.Count - 1);
+            Data(slot) = default;
+        }
+        else
+        {
+            slot = slotCount++;
+            if ((slot >> BlockShift) >= blocks.Count)
+                blocks.Add(new ValueLinkData[BlockSize]);
+        }
+        tableKeys[index] = key;
+        tableIndices[index] = slot;
+        mapCount++;
+        Diagnostics.CompilationCapture.CountLinkCreate();
+        return new ValueSymbolLinks(this, slot);
     }
 
-    internal ValueSymbolLinks GetOwned(Symbol key)
-    {
-        if (key is not TransientPropertySymbol transient)
-            return Get(key);
-        if (transient.OwnedLinks is { } owned)
-            return owned;
-        Diagnostics.CompilationCapture.CountLinkCreate();
-        return transient.OwnedLinks = new();
-    }
+    internal ValueSymbolLinks GetOwned(Symbol key) => Get(key);
 
     internal ValueSymbolLinks? TryGet(Symbol key)
-        => key is TransientPropertySymbol { OwnedLinks: { } owned } ? owned : values.TryGet(key);
+    {
+        int slot = FindIndex(key);
+        return slot < 0 ? null : new ValueSymbolLinks(this, slot);
+    }
 
-    internal bool Has(Symbol key)
-        => key is TransientPropertySymbol { OwnedLinks: not null } || values.TryGet(key) is not null;
+    internal bool Has(Symbol key) => FindIndex(key) >= 0;
 
     internal bool Remove(Symbol key)
     {
-        if (key is TransientPropertySymbol transient && transient.OwnedLinks is not null)
+        var tableKeys = keys;
+        if (tableKeys is null) return false;
+        var tableIndices = indices!;
+        int mask = tableKeys.Length - 1;
+        int index = Hash(key) & mask;
+        while (true)
         {
-            transient.OwnedLinks = null;
-            return true;
+            var existing = tableKeys[index];
+            if (existing is null) return false;
+            if (ReferenceEquals(existing, key)) break;
+            index = (index + 1) & mask;
         }
-        return values.Remove(key);
+        int slot = tableIndices[index];
+        int hole = index;
+        int next = (hole + 1) & mask;
+        while (tableKeys[next] is { } moved)
+        {
+            int home = Hash(moved) & mask;
+            if (((hole - home) & mask) < ((next - home) & mask))
+            {
+                tableKeys[hole] = moved;
+                tableIndices[hole] = tableIndices[next];
+                hole = next;
+            }
+            next = (next + 1) & mask;
+        }
+        tableKeys[hole] = null;
+        tableIndices[hole] = 0;
+        mapCount--;
+        Data(slot) = default;
+        (freeSlots ??= []).Add(slot);
+        return true;
+    }
+
+    private void Grow()
+    {
+        var oldKeys = keys!;
+        var oldIndices = indices!;
+        var grownKeys = new Symbol?[oldKeys.Length * 2];
+        var grownIndices = new int[grownKeys.Length];
+        int mask = grownKeys.Length - 1;
+        for (int i = 0; i < oldKeys.Length; i++)
+        {
+            if (oldKeys[i] is not { } key) continue;
+            int index = Hash(key) & mask;
+            while (grownKeys[index] is not null)
+                index = (index + 1) & mask;
+            grownKeys[index] = key;
+            grownIndices[index] = oldIndices[i];
+        }
+        keys = grownKeys;
+        indices = grownIndices;
+    }
+
+    internal ref ValueLinkData Data(int slot)
+    {
+        var block = blocks[slot >> BlockShift];
+        return ref block[slot & BlockMask];
     }
 }
 
-internal sealed class ValueSymbolLinks
+internal readonly struct ValueSymbolLinks
 {
-    internal Type? ResolvedType { get; set; }
-    internal Symbol? Target { get; set; }
-    internal Type? NameType { get; set; }
+    private readonly SymbolValueLinks owner;
+    private readonly int index;
 
-    // Write types, mappers, containing types and overload check state are only used by a
-    // minority of symbols; keep them out of the per-symbol link header so the common
-    // object-literal property and variable links stay compact.
-    private ValueSymbolLinksExtra? extra;
+    internal ValueSymbolLinks(SymbolValueLinks owner, int index)
+    {
+        this.owner = owner;
+        this.index = index;
+    }
+
+    internal Type? ResolvedType
+    {
+        get => owner.Data(index).ResolvedType;
+        set => owner.Data(index).ResolvedType = value;
+    }
+
+    internal Symbol? Target
+    {
+        get => owner.Data(index).Target;
+        set => owner.Data(index).Target = value;
+    }
+
+    internal Type? NameType
+    {
+        get => owner.Data(index).Extra?.NameType;
+        set
+        {
+            ref var data = ref owner.Data(index);
+            if (value is null && data.Extra is null) return;
+            (data.Extra ??= new()).NameType = value;
+        }
+    }
 
     internal Type? WriteType
     {
-        get => extra?.WriteType;
+        get => owner.Data(index).Extra?.WriteType;
         set
         {
-            if (value is null && extra is null) return;
-            (extra ??= new()).WriteType = value;
+            ref var data = ref owner.Data(index);
+            if (value is null && data.Extra is null) return;
+            (data.Extra ??= new()).WriteType = value;
         }
     }
 
     internal TypeMapper? Mapper
     {
-        get => extra?.Mapper;
+        get => owner.Data(index).Extra?.Mapper;
         set
         {
-            if (value is null && extra is null) return;
-            (extra ??= new()).Mapper = value;
+            ref var data = ref owner.Data(index);
+            if (value is null && data.Extra is null) return;
+            (data.Extra ??= new()).Mapper = value;
         }
     }
 
     internal Type? ContainingType
     {
-        get => extra?.ContainingType;
+        get => owner.Data(index).Extra?.ContainingType;
         set
         {
-            if (value is null && extra is null) return;
-            (extra ??= new()).ContainingType = value;
+            ref var data = ref owner.Data(index);
+            if (value is null && data.Extra is null) return;
+            (data.Extra ??= new()).ContainingType = value;
         }
     }
 
     internal bool FunctionOrConstructorChecked
     {
-        get => extra?.FunctionOrConstructorChecked ?? false;
+        get => owner.Data(index).Extra?.FunctionOrConstructorChecked ?? false;
         set
         {
-            if (!value && extra is null) return;
-            (extra ??= new()).FunctionOrConstructorChecked = value;
+            ref var data = ref owner.Data(index);
+            if (!value && data.Extra is null) return;
+            (data.Extra ??= new()).FunctionOrConstructorChecked = value;
         }
     }
 
-    private sealed class ValueSymbolLinksExtra
-    {
-        internal Type? WriteType;
-        internal TypeMapper? Mapper;
-        internal Type? ContainingType;
-        internal bool FunctionOrConstructorChecked;
-    }
+    public static bool operator ==(ValueSymbolLinks left, ValueSymbolLinks right) =>
+        ReferenceEquals(left.owner, right.owner) && left.index == right.index;
+    public static bool operator !=(ValueSymbolLinks left, ValueSymbolLinks right) => !(left == right);
+    public override bool Equals(object? value) => value is ValueSymbolLinks other && this == other;
+    public override int GetHashCode() => HashCode.Combine(owner, index);
 }
 
 internal sealed class AliasSymbolLinks
@@ -198,9 +360,49 @@ internal sealed class TypeAliasLinks
     internal bool IsConstructorDeclaredProperty { get; set; }
 }
 
-internal sealed class DeclaredTypeLinks
+internal sealed class SingleLinkStore<TKey, TValue> where TKey : class where TValue : class
 {
-    internal Type? DeclaredType { get; set; }
+    private readonly RefMap<TKey, TValue> values = new();
+    internal int Count => values.Count;
+    internal TValue? Get(TKey key) => values.TryGet(key);
+    internal bool Has(TKey key) => values.TryGet(key) is not null;
+    internal bool Remove(TKey key) => values.Remove(key);
+    internal void Set(TKey key, TValue? value)
+    {
+        if (value is null)
+            values.Remove(key);
+        else
+            values.Set(key, value);
+    }
+}
+
+internal sealed class DeclaredTypeLinkStore
+{
+    private readonly SingleLinkStore<Symbol, Type> values = new();
+    internal int Count => values.Count;
+    internal DeclaredTypeLinks Get(Symbol symbol) => new(values, symbol);
+    internal DeclaredTypeLinks? TryGet(Symbol symbol) => values.Has(symbol) ? new(values, symbol) : null;
+}
+
+internal readonly struct DeclaredTypeLinks
+{
+    private readonly SingleLinkStore<Symbol, Type> store;
+    private readonly Symbol symbol;
+    internal DeclaredTypeLinks(SingleLinkStore<Symbol, Type> store, Symbol symbol)
+    {
+        this.store = store;
+        this.symbol = symbol;
+    }
+    internal Type? DeclaredType
+    {
+        get => store.Get(symbol);
+        set => store.Set(symbol, value);
+    }
+    public static bool operator ==(DeclaredTypeLinks left, DeclaredTypeLinks right) =>
+        ReferenceEquals(left.store, right.store) && ReferenceEquals(left.symbol, right.symbol);
+    public static bool operator !=(DeclaredTypeLinks left, DeclaredTypeLinks right) => !(left == right);
+    public override bool Equals(object? value) => value is DeclaredTypeLinks other && this == other;
+    public override int GetHashCode() => HashCode.Combine(store, symbol);
 }
 
 internal sealed class NodeLinks
@@ -210,15 +412,122 @@ internal sealed class NodeLinks
     internal bool HasReportedStatementInAmbientContext { get; set; }
 }
 
-internal sealed class TypeNodeLinks
+internal sealed class TypeNodeLinkStore
 {
-    internal Type? ResolvedType { get; set; }
-    internal IReadOnlyList<Type>? OuterTypeParameters { get; set; }
+    private sealed class OuterTypeParametersBox(IReadOnlyList<Type> value)
+    {
+        internal IReadOnlyList<Type> Value = value;
+    }
+
+    private readonly RefMap<SyntaxNode, Type> values = new();
+    private readonly ConditionalWeakTable<SyntaxNode, OuterTypeParametersBox> OuterTypeParameterOverrides = new();
+
+    internal int Count => values.Count;
+
+    internal TypeNodeLinks Get(SyntaxNode node) => new(this, node);
+
+    internal TypeNodeLinks? TryGet(SyntaxNode node)
+        => values.TryGet(node) is not null || OuterTypeParameterOverrides.TryGetValue(node, out _)
+            ? new(this, node) : null;
+
+    internal bool Has(SyntaxNode node)
+        => values.TryGet(node) is not null || OuterTypeParameterOverrides.TryGetValue(node, out _);
+
+    internal bool Remove(SyntaxNode node)
+    {
+        bool removed = values.Remove(node);
+        if (OuterTypeParameterOverrides.TryGetValue(node, out _))
+        {
+            OuterTypeParameterOverrides.Remove(node);
+            removed = true;
+        }
+        return removed;
+    }
+
+    internal Type? GetResolvedType(SyntaxNode node) => values.TryGet(node);
+
+    internal void SetResolvedType(SyntaxNode node, Type? value)
+    {
+        if (value is null)
+            values.Remove(node);
+        else
+            values.Set(node, value);
+    }
+
+    internal IReadOnlyList<Type>? GetOuterTypeParameters(SyntaxNode node)
+        => OuterTypeParameterOverrides.TryGetValue(node, out var box) ? box.Value : null;
+
+    internal void SetOuterTypeParameters(SyntaxNode node, IReadOnlyList<Type>? value)
+    {
+        if (value is null)
+        {
+            if (OuterTypeParameterOverrides.TryGetValue(node, out _))
+                OuterTypeParameterOverrides.Remove(node);
+            return;
+        }
+        if (OuterTypeParameterOverrides.TryGetValue(node, out var box))
+            box.Value = value;
+        else
+            OuterTypeParameterOverrides.Add(node, new OuterTypeParametersBox(value));
+    }
 }
 
-internal sealed class SymbolNodeLinks
+internal readonly struct TypeNodeLinks
 {
-    internal Symbol? ResolvedSymbol { get; set; }
+    private readonly TypeNodeLinkStore store;
+    private readonly SyntaxNode node;
+
+    internal TypeNodeLinks(TypeNodeLinkStore store, SyntaxNode node)
+    {
+        this.store = store;
+        this.node = node;
+    }
+
+    internal Type? ResolvedType
+    {
+        get => store.GetResolvedType(node);
+        set => store.SetResolvedType(node, value);
+    }
+
+    internal IReadOnlyList<Type>? OuterTypeParameters
+    {
+        get => store.GetOuterTypeParameters(node);
+        set => store.SetOuterTypeParameters(node, value);
+    }
+    public static bool operator ==(TypeNodeLinks left, TypeNodeLinks right) =>
+        ReferenceEquals(left.store, right.store) && ReferenceEquals(left.node, right.node);
+    public static bool operator !=(TypeNodeLinks left, TypeNodeLinks right) => !(left == right);
+    public override bool Equals(object? value) => value is TypeNodeLinks other && this == other;
+    public override int GetHashCode() => HashCode.Combine(store, node);
+}
+
+internal sealed class SymbolNodeLinkStore
+{
+    private readonly SingleLinkStore<SyntaxNode, Symbol> values = new();
+    internal int Count => values.Count;
+    internal SymbolNodeLinks Get(SyntaxNode node) => new(values, node);
+    internal SymbolNodeLinks? TryGet(SyntaxNode node) => values.Has(node) ? new(values, node) : null;
+}
+
+internal readonly struct SymbolNodeLinks
+{
+    private readonly SingleLinkStore<SyntaxNode, Symbol> store;
+    private readonly SyntaxNode node;
+    internal SymbolNodeLinks(SingleLinkStore<SyntaxNode, Symbol> store, SyntaxNode node)
+    {
+        this.store = store;
+        this.node = node;
+    }
+    internal Symbol? ResolvedSymbol
+    {
+        get => store.Get(node);
+        set => store.Set(node, value);
+    }
+    public static bool operator ==(SymbolNodeLinks left, SymbolNodeLinks right) =>
+        ReferenceEquals(left.store, right.store) && ReferenceEquals(left.node, right.node);
+    public static bool operator !=(SymbolNodeLinks left, SymbolNodeLinks right) => !(left == right);
+    public override bool Equals(object? value) => value is SymbolNodeLinks other && this == other;
+    public override int GetHashCode() => HashCode.Combine(store, node);
 }
 
 internal sealed class SignatureLinks
@@ -237,10 +546,10 @@ internal sealed class CheckerLinks
     internal LinkStore<Symbol, ExportTypeLinks> ExportTypes { get; } = new();
     internal LinkStore<Symbol, ModuleSymbolLinks> Modules { get; } = new();
     internal LinkStore<Symbol, TypeAliasLinks> TypeAliases { get; } = new();
-    internal LinkStore<Symbol, DeclaredTypeLinks> DeclaredTypes { get; } = new();
+    internal DeclaredTypeLinkStore DeclaredTypes { get; } = new();
     internal LinkStore<SyntaxNode, NodeLinks> Nodes { get; } = new();
-    internal LinkStore<SyntaxNode, TypeNodeLinks> TypeNodes { get; } = new();
-    internal LinkStore<SyntaxNode, SymbolNodeLinks> SymbolNodes { get; } = new();
+    internal TypeNodeLinkStore TypeNodes { get; } = new();
+    internal SymbolNodeLinkStore SymbolNodes { get; } = new();
     internal LinkStore<SyntaxNode, SignatureLinks> Signatures { get; } = new();
 
     internal bool HasResolvedProperty(object target, TypeSystemPropertyName property) => property switch

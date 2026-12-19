@@ -111,6 +111,24 @@ internal sealed class SymbolTable : IReadOnlyDictionary<Utf8String, Symbol>, ICo
             throw new ArgumentException("An item with the same key has already been added.", nameof(key));
     }
 
+    internal bool Remove(Utf8String key)
+    {
+        if (entries is Dictionary<Utf8String, Symbol> table)
+            return table.Remove(key);
+        if (entries is Entry[] group)
+            for (int i = 0; i < count; i++)
+                if (group[i].Key == key)
+                {
+                    int last = count - 1;
+                    for (; i < last; i++)
+                        group[i] = group[i + 1];
+                    group[last] = default;
+                    count = last;
+                    return true;
+                }
+        return false;
+    }
+
     internal void Clear()
     {
         if (entries is Dictionary<Utf8String, Symbol> table)

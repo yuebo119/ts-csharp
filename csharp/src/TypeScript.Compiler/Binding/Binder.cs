@@ -25,6 +25,8 @@ public sealed partial class Binder
     private readonly List<Diagnostic> diagnostics = [];
     private readonly List<SyntaxNode> containers = [];
     private readonly SymbolTable globalExports = new();
+    private Symbol? sourceSymbol;
+    private SymbolTable? sourceLocals, sourceExports;
     private readonly HashSet<Symbol> notConstEnumOnly = [];
 
     private sealed class PatternIdentity
@@ -196,6 +198,8 @@ public sealed partial class Binder
         // Simple keyword type literals carry no symbols, flow or diagnostics; binding their
         // members only to have the checker discard the per-node member tables was pure overhead.
         if (node is TypeLiteralNode simpleLiteral && SemanticSyntax.IsSimpleKeywordTypeLiteral(simpleLiteral))
+            return default;
+        if (node is VariableStatementNode exportedStatement && TryFastExportedVariableStatement(exportedStatement))
             return default;
         // Object literals whose members are all identifier:literal assignments have no flow
         // effect and no symbol consumer unless the checker falls back from its direct
@@ -773,6 +777,37 @@ public sealed partial class Binder
             Declare(Data(blockContainer).LocalTable, null, node, flags, excludes);
     }
 
+    private bool TryFastExportedVariableStatement(VariableStatementNode statement)
+    {
+        if (assignmentPattern || blockContainer != file || container != file || !result.IsModule
+            || file.ScriptKind is not (ScriptKind.TS or ScriptKind.TSX)
+            || file.ParseDiagnostics.Count != 0
+            || statement.Modifiers is not { Count: > 0 } modifiers
+            || statement.DeclarationList is not { Declarations: { Count: 1 } declarations } list
+            || (list.Flags & (NodeFlags.Let | NodeFlags.Const)) == 0
+            || (list.Flags & NodeFlags.Using) != 0
+            || (statement.Flags & (NodeFlags.ThisNodeHasError | NodeFlags.ThisNodeOrAnySubNodesHasError)) != 0
+            || (list.Flags & (NodeFlags.ThisNodeHasError | NodeFlags.ThisNodeOrAnySubNodesHasError)) != 0
+            || declarations[0] is not VariableDeclarationNode { Name: IdentifierNode name, ExclamationToken: null } declaration
+            || (declaration.Flags & (NodeFlags.ThisNodeHasError | NodeFlags.ThisNodeOrAnySubNodesHasError)) != 0
+            || (name.Flags & (NodeFlags.ThisNodeHasError | NodeFlags.ThisNodeOrAnySubNodesHasError)) != 0
+            || declaration.Type is not null && !IsNoOpBinderChild(declaration.Type)
+            || declaration.Initializer is not null && !IsNoOpBinderChild(declaration.Initializer)
+            || !SemanticSyntax.HasModifier(statement, K.ExportKeyword))
+            return false;
+        for (int i = 0; i < modifiers.Count; i++)
+            if (!IsNoOpBinderChild(modifiers[i]))
+                return false;
+        if (!TryCreateFastExportedVariable(declaration, name))
+            return false;
+        Data(statement).Flow = currentFlow;
+        Data(name).Flow = currentFlow;
+        CheckIdentifier(name);
+        if (declaration.Initializer is not null)
+            Initialized(declaration);
+        return true;
+    }
+
     private bool TryFastExportedVariable(VariableDeclarationNode node)
     {
         if (file.ScriptKind is not (ScriptKind.TS or ScriptKind.TSX)
@@ -780,27 +815,39 @@ public sealed partial class Binder
             || node.Name is not IdentifierNode identifier
             || node.Parent is not VariableDeclarationListNode { Flags: var listFlags } list
             || (listFlags & (NodeFlags.Let | NodeFlags.Const)) == 0
-            || (listFlags & (NodeFlags.Using | NodeFlags.AwaitUsing)) != 0
+            || (listFlags & NodeFlags.Using) != 0
             || list.Parent is not VariableStatementNode statement
             || !SemanticSyntax.HasModifier(statement, K.ExportKeyword))
             return false;
-        var locals = Data(file).LocalTable;
-        var sourceSymbol = SymbolOf(file);
-        if (sourceSymbol is null)
+        return TryCreateFastExportedVariable(node, identifier);
+    }
+
+    private bool TryCreateFastExportedVariable(VariableDeclarationNode node, IdentifierNode identifier)
+    {
+        var source = sourceSymbol ??= SymbolOf(file);
+        if (source is null)
             return false;
-        var exports = sourceSymbol.ExportTable;
+        var locals = sourceLocals ??= Data(file).LocalTable;
+        var exports = sourceExports ??= source.ExportTable;
         var name = identifier.Text;
-        if (locals.ContainsKey(name) || exports.ContainsKey(name))
+        ref var exportEntry = ref exports.GetValueRefOrAddDefault(name, out bool exportExists);
+        if (exportExists)
             return false;
+        ref var localEntry = ref locals.GetValueRefOrAddDefault(name, out bool localExists);
+        if (localExists)
+        {
+            exports.Remove(name);
+            return false;
+        }
         CheckEval(node, identifier);
         var local = NewSymbol(S.ExportValue, name);
         local.DeclarationList = new SymbolDeclarations(node);
-        var exported = NewSymbol(S.BlockScopedVariable, name, sourceSymbol);
+        var exported = NewSymbol(S.BlockScopedVariable, name, source);
         exported.DeclarationList = new SymbolDeclarations(node);
         exported.ValueDeclaration = node;
         local.ExportSymbol = exported;
-        locals[name] = local;
-        exports[name] = exported;
+        localEntry = local;
+        exportEntry = exported;
         Data(node).Symbol = exported;
         Data(node).LocalSymbol = local;
         return true;

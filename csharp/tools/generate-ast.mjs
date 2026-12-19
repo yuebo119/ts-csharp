@@ -29,15 +29,45 @@ function baseNames(definition, result = new Set()) {
     }
     return result;
 }
-function bindingFields(definition, kind, options, name) {
+// Binding slots are emitted only where the binder can actually write them. The previous
+// DeclarationBase/FlowNodeBase rules gave every declaration a LocalSymbol slot and every
+// expression/declaration a Flow slot even though most kinds never receive one, growing hot
+// nodes such as PropertySignature/PropertyDeclaration by 16 bytes and Identifiers/literals
+// by 8 bytes on every parse.
+const localSymbolClasses = new Set([
+    "VariableDeclarationNode", "FunctionDeclarationNode", "ClassDeclarationNode", "InterfaceDeclarationNode",
+    "TypeAliasDeclarationNode", "EnumDeclarationNode", "ModuleDeclarationNode", "ImportClauseNode",
+    "ImportEqualsDeclarationNode", "NamespaceImportNode", "ImportSpecifierNode", "ExportSpecifierNode",
+    "BindingElementNode",
+]);
+const flowClasses = new Set([
+    "IdentifierNode", "KeywordExpressionNode", "QualifiedNameNode", "FunctionExpressionNode", "ArrowFunctionNode",
+    "MetaPropertyNode", "IfStatementNode", "DoStatementNode", "WhileStatementNode", "ForStatementNode",
+    "ForInOrOfStatementNode", "BreakStatementNode", "ContinueStatementNode", "ReturnStatementNode",
+    "WithStatementNode", "SwitchStatementNode", "ThrowStatementNode", "TryStatementNode", "DebuggerStatementNode",
+    "LabeledStatementNode", "ExpressionStatementNode", "VariableStatementNode", "MethodDeclarationNode",
+    "GetAccessorDeclarationNode", "SetAccessorDeclarationNode", "BindingElementNode",
+    "PropertyAccessExpressionNode", "ElementAccessExpressionNode", "NonNullExpressionNode",
+]);
+const noLocalsClasses = new Set(["ObjectLiteralExpressionNode", "TypeLiteralNode"]);
+// Hot member nodes keep only their common two fields inline; these optional fields live in
+// a lazily allocated extras object (Ast/PropertyNodeStorage.cs).
+const compactedProperties = new Map([
+    ["PropertySignatureDeclarationNode", new Set(["Modifiers", "PostfixToken", "Initializer"])],
+    ["PropertyAssignmentNode", new Set(["Modifiers", "PostfixToken", "Type"])],
+]);
+function bindingFields(definition, kind, options, name, className) {
     const bases = baseNames(definition), kinds = new Set(options ?? [kind]), fields = [];
     const hasKind = (...values) => values.some(value => kinds.has(value));
-    if (bases.has("DeclarationBase")) fields.push(["Symbol", "Symbol?"], ["LocalSymbol", "Symbol?"]);
-    if (bases.has("FlowNodeBase") || bases.has("ExpressionBase") || bases.has("DeclarationBase")) fields.push(["Flow", "FlowNode?"]);
-    if (
+    if (bases.has("DeclarationBase")) {
+        fields.push(["Symbol", "Symbol?"]);
+        if (localSymbolClasses.has(className)) fields.push(["LocalSymbol", "Symbol?"]);
+    }
+    if ((bases.has("FlowNodeBase") || bases.has("ExpressionBase") || bases.has("DeclarationBase")) && flowClasses.has(className)) fields.push(["Flow", "FlowNode?"]);
+    if (!noLocalsClasses.has(className) && (
         bases.has("LocalsContainerBase") || bases.has("FunctionLikeBase")
         || hasKind("ClassDeclaration", "ClassExpression", "EnumDeclaration", "ObjectLiteralExpression", "TypeLiteral", "JsxAttributes", "InterfaceDeclaration", "ModuleDeclaration", "TypeAliasDeclaration", "JSTypeAliasDeclaration", "MappedType", "ConditionalType", "ClassStaticBlockDeclaration", "IndexSignature")
-    ) fields.push(["Locals", "SymbolTable?"]);
+    )) fields.push(["Locals", "SymbolTable?"]);
     if (bases.has("FunctionLikeWithBodyBase") || hasKind("ClassStaticBlockDeclaration") || name === "CaseOrDefaultClause") fields.push(["EndFlow", "FlowNode?"]);
     if (bases.has("FunctionLikeWithBodyBase") || hasKind("ClassStaticBlockDeclaration")) fields.push(["ReturnFlow", "FlowNode?"]);
     return fields;
@@ -179,12 +209,36 @@ for (const [name, definition] of Object.entries(definitions)) {
     lines.push(`    public ${className}(${kind ? "" : "SyntaxKind kind"}) : base(${kind ? `SyntaxKind.${kind}` : "kind"})`, "    {");
     if (options) lines.push(`        if (kind is not (${options.map(k => `SyntaxKind.${k}`).join(" or ")})) throw new ArgumentOutOfRangeException(nameof(kind));`);
     lines.push("    }");
+    const compacted = compactedProperties.get(className);
     for (const m of fields) {
-        if (m.name === "Flags") continue;
+        if (m.name === "Flags" || compacted?.has(upper(m.name))) continue;
         const t = type(m);
         lines.push(`    public ${t} ${upper(m.name)} { get; set; }${t.endsWith("[]") ? " = [];" : ""}`);
     }
-    const binding = bindingFields(definition, kind, options, name);
+    if (compacted) {
+        const compactFields = fields.filter(m => compacted.has(upper(m.name)));
+        lines.push("    private sealed class OptionalFields", "    {");
+        for (const m of compactFields) lines.push(`        internal ${type(m)} ${upper(m.name)};`);
+        lines.push("    }", "    private OptionalFields? optional;");
+        for (const m of compactFields) {
+            const property = upper(m.name), t = type(m);
+            lines.push(
+                `    public ${t} ${property}`,
+                "    {",
+                `        get => optional?.${property};`,
+                "        set",
+                "        {",
+                "            if (value is null)",
+                "            {",
+                `                if (optional is { } fields) fields.${property} = null;`,
+                "                return;",
+                "            }",
+                `            (optional ??= new OptionalFields()).${property} = value;`,
+                "        }",
+                "    }");
+        }
+    }
+    const binding = bindingFields(definition, kind, options, name, className);
     for (const [property, fieldType] of binding) lines.push(`    internal override ${fieldType} Binding${property} { get; set; }`);
     if (binding.length) {
         lines.push("    internal override void ClearBindingState()", "    {", "        base.ClearBindingState();");

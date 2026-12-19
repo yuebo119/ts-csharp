@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using TypeScript.Compiler.Text;
 using System.Collections.ObjectModel;
 using TypeScript.Compiler.Ast;
@@ -8,17 +9,46 @@ namespace TypeScript.Compiler.Binding;
 
 public class Symbol
 {
-    private static long nextId;
+    private static int nextId;
+    private const int CheckFlagsOverride = unchecked((int)0x80000000);
+    private const int IdMask = 0x7FFFFFFF;
     // Assigned once at construction instead of lazily through an Interlocked compare-exchange on
     // first read: the relation-key hash reads both sides' Id on every key it builds, so the lazy
     // form paid a volatile read plus a branch per read, and every symbol is created exactly once.
-    private readonly long id;
+    // The top bit records whether CheckFlags has a non-default override in the weak side table.
+    private int idAndFlags;
+    private sealed class CheckFlagsBox(CheckFlags value)
+    {
+        internal CheckFlags Value = value;
+    }
+    private static readonly ConditionalWeakTable<Symbol, CheckFlagsBox> CheckFlagOverrides = new();
 
-    public long Id => id;
-    public override int GetHashCode() => (int)(uint)id;
+    public long Id => (uint)(idAndFlags & IdMask);
+    public override int GetHashCode() => idAndFlags & IdMask;
 
     public SymbolFlags Flags { get; internal set; }
-    public CheckFlags CheckFlags { get; internal set; }
+    public CheckFlags CheckFlags
+    {
+        get => (idAndFlags & CheckFlagsOverride) != 0
+            && CheckFlagOverrides.TryGetValue(this, out var box) ? box.Value : CheckFlags.None;
+        internal set
+        {
+            if (value == CheckFlags.None)
+            {
+                if ((idAndFlags & CheckFlagsOverride) != 0)
+                {
+                    idAndFlags &= IdMask;
+                    CheckFlagOverrides.Remove(this);
+                }
+                return;
+            }
+            idAndFlags |= CheckFlagsOverride;
+            if (CheckFlagOverrides.TryGetValue(this, out var box))
+                box.Value = value;
+            else
+                CheckFlagOverrides.Add(this, new CheckFlagsBox(value));
+        }
+    }
     public Utf8String Name { get; }
     public Symbol? Parent { get; internal set; }
     public Symbol? ExportSymbol { get; internal set; }
@@ -31,11 +61,21 @@ public class Symbol
     }
     public SymbolDeclarations Declarations => new(declarations);
 
+    // Most symbols never expose member or export tables; keep both refs off the common symbol
+    // object and allocate the pair only when a table is first requested.
+    private sealed class SymbolTables
+    {
+        internal SymbolTable? Members;
+        internal SymbolTable? Exports;
+    }
+
+    private SymbolTables? tables;
+
     internal SymbolTable MemberTable
     {
         get
         {
-            if (members is null)
+            if (tables?.Members is not { } memberTable)
             {
                 int capacity = DeclarationList is [var declaration, ..] ? declaration switch
                 {
@@ -45,9 +85,9 @@ public class Symbol
                     JsxAttributesNode n => n.Properties?.Count ?? 0,
                     _ => 0
                 } : 0;
-                members = new(capacity);
+                (tables ??= new SymbolTables()).Members = memberTable = new(capacity);
             }
-            return members;
+            return memberTable;
         }
     }
 
@@ -55,28 +95,28 @@ public class Symbol
     {
         get
         {
-            if (exports is null)
+            if (tables?.Exports is not { } exportTable)
             {
-                exports = new(DeclarationList is [var declaration, ..] ? declaration switch
+                var table = new SymbolTable(DeclarationList is [var declaration, ..] ? declaration switch
                 {
                     EnumDeclarationNode { Members: { } list } => list.Count,
                     SourceFileNode file => file.Statements?.Count ?? 0,
                     _ => 0
                 } : 0);
+                (tables ??= new SymbolTables()).Exports = exportTable = table;
             }
-            return exports;
+            return exportTable;
         }
     }
 
-    private SymbolTable? members, exports;
-    public IReadOnlyDictionary<Utf8String, Symbol> Members => (IReadOnlyDictionary<Utf8String, Symbol>?)members ?? Empty;
-    public IReadOnlyDictionary<Utf8String, Symbol> Exports => (IReadOnlyDictionary<Utf8String, Symbol>?)exports ?? Empty;
+    public IReadOnlyDictionary<Utf8String, Symbol> Members => (IReadOnlyDictionary<Utf8String, Symbol>?)tables?.Members ?? Empty;
+    public IReadOnlyDictionary<Utf8String, Symbol> Exports => (IReadOnlyDictionary<Utf8String, Symbol>?)tables?.Exports ?? Empty;
     private static readonly IReadOnlyDictionary<Utf8String, Symbol> Empty = ReadOnlyDictionary<Utf8String, Symbol>.Empty;
     public SymbolFlags CombinedFlags => Flags | (ExportSymbol?.Flags ?? 0);
 
     internal Symbol(SymbolFlags flags, Utf8String name)
     {
-        id = Interlocked.Increment(ref nextId);
+        idAndFlags = Interlocked.Increment(ref nextId) & IdMask;
         Flags = flags;
         Name = name;
     }
@@ -228,7 +268,6 @@ public sealed class BoundSourceFile
         {
             if (node.BindingId != 0)
                 node.ClearBindingState();
-            node.BindingFlags = node.Flags;
             node.BindingId = id;
         }
         return new(node);

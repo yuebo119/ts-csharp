@@ -289,7 +289,7 @@ internal sealed class TypeProperties(TypeContext context, CheckerLinks links, Ch
         {
             if (!mergedInstantiations)
                 return single;
-            var source = (single.Flags & S.Transient) != 0 ? links.Values.Get(single) : null;
+            var source = (single.Flags & S.Transient) != 0 ? links.Values.Get(single) : (ValueSymbolLinks?)null;
             var clone = Clone(single, source?.ResolvedType);
             if (single.ValueDeclaration is { } declaration)
                 clone.Parent = symbols.Binding(declaration)?.Get(declaration)?.Symbol?.Parent;

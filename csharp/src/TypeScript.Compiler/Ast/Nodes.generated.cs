@@ -49,12 +49,6 @@ public sealed partial class PrivateIdentifierNode : SyntaxNode
     {
     }
     public Utf8String Text { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
-    internal override void ClearBindingState()
-    {
-        base.ClearBindingState();
-        BindingFlow = null;
-    }
     public override int ChildCount => 0;
     public override SyntaxNode GetChild(int index)
     {
@@ -158,12 +152,6 @@ public sealed partial class EmptyStatementNode : SyntaxNode
 {
     public EmptyStatementNode() : base(SyntaxKind.EmptyStatement)
     {
-    }
-    internal override FlowNode? BindingFlow { get; set; }
-    internal override void ClearBindingState()
-    {
-        base.ClearBindingState();
-        BindingFlow = null;
     }
     public override int ChildCount => 0;
     public override SyntaxNode GetChild(int index)
@@ -848,12 +836,10 @@ public sealed partial class BlockNode : SyntaxNode
     }
     public NodeList? Statements { get; set; }
     public bool MultiLine { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override SymbolTable? BindingLocals { get; set; }
     internal override void ClearBindingState()
     {
         base.ClearBindingState();
-        BindingFlow = null;
         BindingLocals = null;
     }
     internal override void SetChildParents()
@@ -935,13 +921,11 @@ public sealed partial class VariableDeclarationNode : SyntaxNode, ITypedNode, II
     public SyntaxNode? Initializer { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
     internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override void ClearBindingState()
     {
         base.ClearBindingState();
         BindingSymbol = null;
         BindingLocalSymbol = null;
-        BindingFlow = null;
     }
     SyntaxNode? INamedNode.Name => Name;
     internal override SyntaxNode? DeclarationName => Name;
@@ -1053,14 +1037,10 @@ public sealed partial class ParameterDeclarationNode : SyntaxNode, ITypedNode, I
     public SyntaxNode? Type { get; set; }
     public SyntaxNode? Initializer { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
-    internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override void ClearBindingState()
     {
         base.ClearBindingState();
         BindingSymbol = null;
-        BindingLocalSymbol = null;
-        BindingFlow = null;
     }
     SyntaxNode? INamedNode.Name => Name;
     internal override SyntaxNode? DeclarationName => Name;
@@ -1172,14 +1152,10 @@ public sealed partial class MissingDeclarationNode : SyntaxNode, IModifiedNode
     }
     public NodeList? Modifiers { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
-    internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override void ClearBindingState()
     {
         base.ClearBindingState();
         BindingSymbol = null;
-        BindingLocalSymbol = null;
-        BindingFlow = null;
     }
     internal override NodeList? ModifierList => Modifiers;
     internal override bool IsDeclarationNode => true;
@@ -1223,7 +1199,6 @@ public sealed partial class FunctionDeclarationNode : SyntaxNode, ITypedNode, IF
     public SyntaxNode? Body { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
     internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override SymbolTable? BindingLocals { get; set; }
     internal override FlowNode? BindingEndFlow { get; set; }
     internal override FlowNode? BindingReturnFlow { get; set; }
@@ -1232,7 +1207,6 @@ public sealed partial class FunctionDeclarationNode : SyntaxNode, ITypedNode, IF
         base.ClearBindingState();
         BindingSymbol = null;
         BindingLocalSymbol = null;
-        BindingFlow = null;
         BindingLocals = null;
         BindingEndFlow = null;
         BindingReturnFlow = null;
@@ -1317,14 +1291,12 @@ public sealed partial class ClassDeclarationNode : SyntaxNode, IModifiedNode, IN
     public NodeList? Members { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
     internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override SymbolTable? BindingLocals { get; set; }
     internal override void ClearBindingState()
     {
         base.ClearBindingState();
         BindingSymbol = null;
         BindingLocalSymbol = null;
-        BindingFlow = null;
         BindingLocals = null;
     }
     SyntaxNode? INamedNode.Name => Name;
@@ -1398,15 +1370,11 @@ public sealed partial class ClassExpressionNode : SyntaxNode, IModifiedNode, INa
     public NodeList? HeritageClauses { get; set; }
     public NodeList? Members { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
-    internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override SymbolTable? BindingLocals { get; set; }
     internal override void ClearBindingState()
     {
         base.ClearBindingState();
         BindingSymbol = null;
-        BindingLocalSymbol = null;
-        BindingFlow = null;
         BindingLocals = null;
     }
     SyntaxNode? INamedNode.Name => Name;
@@ -1513,14 +1481,12 @@ public sealed partial class InterfaceDeclarationNode : SyntaxNode, IModifiedNode
     public NodeList? Members { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
     internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override SymbolTable? BindingLocals { get; set; }
     internal override void ClearBindingState()
     {
         base.ClearBindingState();
         BindingSymbol = null;
         BindingLocalSymbol = null;
-        BindingFlow = null;
         BindingLocals = null;
     }
     SyntaxNode? INamedNode.Name => Name;
@@ -1595,14 +1561,12 @@ public sealed partial class TypeAliasDeclarationNode : SyntaxNode, ITypedNode, I
     public SyntaxNode? Type { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
     internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override SymbolTable? BindingLocals { get; set; }
     internal override void ClearBindingState()
     {
         base.ClearBindingState();
         BindingSymbol = null;
         BindingLocalSymbol = null;
-        BindingFlow = null;
         BindingLocals = null;
     }
     SyntaxNode? INamedNode.Name => Name;
@@ -1659,14 +1623,10 @@ public sealed partial class EnumMemberNode : SyntaxNode, IInitializedNode, IName
     public SyntaxNode? Name { get; set; }
     public SyntaxNode? Initializer { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
-    internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override void ClearBindingState()
     {
         base.ClearBindingState();
         BindingSymbol = null;
-        BindingLocalSymbol = null;
-        BindingFlow = null;
     }
     SyntaxNode? INamedNode.Name => Name;
     internal override SyntaxNode? DeclarationName => Name;
@@ -1705,14 +1665,12 @@ public sealed partial class EnumDeclarationNode : SyntaxNode, IModifiedNode, INa
     public NodeList? Members { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
     internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override SymbolTable? BindingLocals { get; set; }
     internal override void ClearBindingState()
     {
         base.ClearBindingState();
         BindingSymbol = null;
         BindingLocalSymbol = null;
-        BindingFlow = null;
         BindingLocals = null;
     }
     SyntaxNode? INamedNode.Name => Name;
@@ -1763,12 +1721,6 @@ public sealed partial class ModuleBlockNode : SyntaxNode
     {
     }
     public NodeList? Statements { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
-    internal override void ClearBindingState()
-    {
-        base.ClearBindingState();
-        BindingFlow = null;
-    }
     internal override void SetChildParents()
     {
         if (Statements is { } listStatements)
@@ -1798,12 +1750,6 @@ public sealed partial class NotEmittedStatementNode : SyntaxNode
 {
     public NotEmittedStatementNode() : base(SyntaxKind.NotEmittedStatement)
     {
-    }
-    internal override FlowNode? BindingFlow { get; set; }
-    internal override void ClearBindingState()
-    {
-        base.ClearBindingState();
-        BindingFlow = null;
     }
     public override int ChildCount => 0;
     public override SyntaxNode GetChild(int index)
@@ -1841,14 +1787,10 @@ public sealed partial class ImportDeclarationNode : SyntaxNode, IModifiedNode
     public SyntaxNode? ModuleSpecifier { get; set; }
     public ImportAttributesNode? Attributes { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
-    internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override void ClearBindingState()
     {
         base.ClearBindingState();
         BindingSymbol = null;
-        BindingLocalSymbol = null;
-        BindingFlow = null;
     }
     internal override NodeList? ModifierList => Modifiers;
     internal override bool IsDeclarationNode => true;
@@ -1923,13 +1865,11 @@ public sealed partial class NamespaceImportNode : SyntaxNode, INamedNode
     public IdentifierNode? Name { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
     internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override void ClearBindingState()
     {
         base.ClearBindingState();
         BindingSymbol = null;
         BindingLocalSymbol = null;
-        BindingFlow = null;
     }
     SyntaxNode? INamedNode.Name => Name;
     internal override SyntaxNode? DeclarationName => Name;
@@ -1995,14 +1935,10 @@ public sealed partial class ExportAssignmentNode : SyntaxNode, ITypedNode, IModi
     public SyntaxNode? Type { get; set; }
     public SyntaxNode? Expression { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
-    internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override void ClearBindingState()
     {
         base.ClearBindingState();
         BindingSymbol = null;
-        BindingLocalSymbol = null;
-        BindingFlow = null;
     }
     internal override NodeList? ModifierList => Modifiers;
     internal override bool IsDeclarationNode => true;
@@ -2047,14 +1983,10 @@ public sealed partial class NamespaceExportDeclarationNode : SyntaxNode, IModifi
     public NodeList? Modifiers { get; set; }
     public IdentifierNode? Name { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
-    internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override void ClearBindingState()
     {
         base.ClearBindingState();
         BindingSymbol = null;
-        BindingLocalSymbol = null;
-        BindingFlow = null;
     }
     SyntaxNode? INamedNode.Name => Name;
     internal override SyntaxNode? DeclarationName => Name;
@@ -2096,14 +2028,10 @@ public sealed partial class NamespaceExportNode : SyntaxNode, INamedNode
     }
     public SyntaxNode? Name { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
-    internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override void ClearBindingState()
     {
         base.ClearBindingState();
         BindingSymbol = null;
-        BindingLocalSymbol = null;
-        BindingFlow = null;
     }
     SyntaxNode? INamedNode.Name => Name;
     internal override SyntaxNode? DeclarationName => Name;
@@ -2169,13 +2097,11 @@ public sealed partial class ExportSpecifierNode : SyntaxNode, INamedNode
     public SyntaxNode? Name { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
     internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override void ClearBindingState()
     {
         base.ClearBindingState();
         BindingSymbol = null;
         BindingLocalSymbol = null;
-        BindingFlow = null;
     }
     SyntaxNode? INamedNode.Name => Name;
     internal override SyntaxNode? DeclarationName => Name;
@@ -2213,15 +2139,11 @@ public sealed partial class CallSignatureDeclarationNode : SyntaxNode, ITypedNod
     public NodeList? Parameters { get; set; }
     public SyntaxNode? Type { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
-    internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override SymbolTable? BindingLocals { get; set; }
     internal override void ClearBindingState()
     {
         base.ClearBindingState();
         BindingSymbol = null;
-        BindingLocalSymbol = null;
-        BindingFlow = null;
         BindingLocals = null;
     }
     internal override bool HasFunctionSignature => true;
@@ -2273,15 +2195,11 @@ public sealed partial class ConstructSignatureDeclarationNode : SyntaxNode, ITyp
     public NodeList? Parameters { get; set; }
     public SyntaxNode? Type { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
-    internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override SymbolTable? BindingLocals { get; set; }
     internal override void ClearBindingState()
     {
         base.ClearBindingState();
         BindingSymbol = null;
-        BindingLocalSymbol = null;
-        BindingFlow = null;
         BindingLocals = null;
     }
     internal override bool HasFunctionSignature => true;
@@ -2336,8 +2254,6 @@ public sealed partial class ConstructorDeclarationNode : SyntaxNode, ITypedNode,
     public SyntaxNode? FullSignature { get; set; }
     public SyntaxNode? Body { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
-    internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override SymbolTable? BindingLocals { get; set; }
     internal override FlowNode? BindingEndFlow { get; set; }
     internal override FlowNode? BindingReturnFlow { get; set; }
@@ -2345,8 +2261,6 @@ public sealed partial class ConstructorDeclarationNode : SyntaxNode, ITypedNode,
     {
         base.ClearBindingState();
         BindingSymbol = null;
-        BindingLocalSymbol = null;
-        BindingFlow = null;
         BindingLocals = null;
         BindingEndFlow = null;
         BindingReturnFlow = null;
@@ -2422,7 +2336,6 @@ public sealed partial class GetAccessorDeclarationNode : SyntaxNode, ITypedNode,
     public SyntaxNode? FullSignature { get; set; }
     public SyntaxNode? Body { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
-    internal override Symbol? BindingLocalSymbol { get; set; }
     internal override FlowNode? BindingFlow { get; set; }
     internal override SymbolTable? BindingLocals { get; set; }
     internal override FlowNode? BindingEndFlow { get; set; }
@@ -2431,7 +2344,6 @@ public sealed partial class GetAccessorDeclarationNode : SyntaxNode, ITypedNode,
     {
         base.ClearBindingState();
         BindingSymbol = null;
-        BindingLocalSymbol = null;
         BindingFlow = null;
         BindingLocals = null;
         BindingEndFlow = null;
@@ -2514,7 +2426,6 @@ public sealed partial class SetAccessorDeclarationNode : SyntaxNode, ITypedNode,
     public SyntaxNode? FullSignature { get; set; }
     public SyntaxNode? Body { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
-    internal override Symbol? BindingLocalSymbol { get; set; }
     internal override FlowNode? BindingFlow { get; set; }
     internal override SymbolTable? BindingLocals { get; set; }
     internal override FlowNode? BindingEndFlow { get; set; }
@@ -2523,7 +2434,6 @@ public sealed partial class SetAccessorDeclarationNode : SyntaxNode, ITypedNode,
     {
         base.ClearBindingState();
         BindingSymbol = null;
-        BindingLocalSymbol = null;
         BindingFlow = null;
         BindingLocals = null;
         BindingEndFlow = null;
@@ -2602,15 +2512,11 @@ public sealed partial class IndexSignatureDeclarationNode : SyntaxNode, ITypedNo
     public NodeList? Parameters { get; set; }
     public SyntaxNode? Type { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
-    internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override SymbolTable? BindingLocals { get; set; }
     internal override void ClearBindingState()
     {
         base.ClearBindingState();
         BindingSymbol = null;
-        BindingLocalSymbol = null;
-        BindingFlow = null;
         BindingLocals = null;
     }
     internal override NodeList? ModifierList => Modifiers;
@@ -2665,15 +2571,11 @@ public sealed partial class MethodSignatureDeclarationNode : SyntaxNode, ITypedN
     public NodeList? Parameters { get; set; }
     public SyntaxNode? Type { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
-    internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override SymbolTable? BindingLocals { get; set; }
     internal override void ClearBindingState()
     {
         base.ClearBindingState();
         BindingSymbol = null;
-        BindingLocalSymbol = null;
-        BindingFlow = null;
         BindingLocals = null;
     }
     SyntaxNode? INamedNode.Name => Name;
@@ -2751,7 +2653,6 @@ public sealed partial class MethodDeclarationNode : SyntaxNode, ITypedNode, IFul
     public SyntaxNode? FullSignature { get; set; }
     public SyntaxNode? Body { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
-    internal override Symbol? BindingLocalSymbol { get; set; }
     internal override FlowNode? BindingFlow { get; set; }
     internal override SymbolTable? BindingLocals { get; set; }
     internal override FlowNode? BindingEndFlow { get; set; }
@@ -2760,7 +2661,6 @@ public sealed partial class MethodDeclarationNode : SyntaxNode, ITypedNode, IFul
     {
         base.ClearBindingState();
         BindingSymbol = null;
-        BindingLocalSymbol = null;
         BindingFlow = null;
         BindingLocals = null;
         BindingEndFlow = null;
@@ -2843,20 +2743,59 @@ public sealed partial class PropertySignatureDeclarationNode : SyntaxNode, IType
     public PropertySignatureDeclarationNode() : base(SyntaxKind.PropertySignature)
     {
     }
-    public NodeList? Modifiers { get; set; }
     public SyntaxNode? Name { get; set; }
-    public SyntaxNode? PostfixToken { get; set; }
     public SyntaxNode? Type { get; set; }
-    public SyntaxNode? Initializer { get; set; }
+    private sealed class OptionalFields
+    {
+        internal NodeList? Modifiers;
+        internal SyntaxNode? PostfixToken;
+        internal SyntaxNode? Initializer;
+    }
+    private OptionalFields? optional;
+    public NodeList? Modifiers
+    {
+        get => optional?.Modifiers;
+        set
+        {
+            if (value is null)
+            {
+                if (optional is { } fields) fields.Modifiers = null;
+                return;
+            }
+            (optional ??= new OptionalFields()).Modifiers = value;
+        }
+    }
+    public SyntaxNode? PostfixToken
+    {
+        get => optional?.PostfixToken;
+        set
+        {
+            if (value is null)
+            {
+                if (optional is { } fields) fields.PostfixToken = null;
+                return;
+            }
+            (optional ??= new OptionalFields()).PostfixToken = value;
+        }
+    }
+    public SyntaxNode? Initializer
+    {
+        get => optional?.Initializer;
+        set
+        {
+            if (value is null)
+            {
+                if (optional is { } fields) fields.Initializer = null;
+                return;
+            }
+            (optional ??= new OptionalFields()).Initializer = value;
+        }
+    }
     internal override Symbol? BindingSymbol { get; set; }
-    internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override void ClearBindingState()
     {
         base.ClearBindingState();
         BindingSymbol = null;
-        BindingLocalSymbol = null;
-        BindingFlow = null;
     }
     SyntaxNode? INamedNode.Name => Name;
     internal override SyntaxNode? DeclarationName => Name;
@@ -2914,14 +2853,10 @@ public sealed partial class PropertyDeclarationNode : SyntaxNode, ITypedNode, II
     public SyntaxNode? Type { get; set; }
     public SyntaxNode? Initializer { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
-    internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override void ClearBindingState()
     {
         base.ClearBindingState();
         BindingSymbol = null;
-        BindingLocalSymbol = null;
-        BindingFlow = null;
     }
     SyntaxNode? INamedNode.Name => Name;
     internal override SyntaxNode? DeclarationName => Name;
@@ -2974,14 +2909,10 @@ public sealed partial class SemicolonClassElementNode : SyntaxNode
     {
     }
     internal override Symbol? BindingSymbol { get; set; }
-    internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override void ClearBindingState()
     {
         base.ClearBindingState();
         BindingSymbol = null;
-        BindingLocalSymbol = null;
-        BindingFlow = null;
     }
     internal override bool IsDeclarationNode => true;
     public override int ChildCount => 0;
@@ -3002,8 +2933,6 @@ public sealed partial class ClassStaticBlockDeclarationNode : SyntaxNode, IModif
     public NodeList? Modifiers { get; set; }
     public BlockNode? Body { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
-    internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override SymbolTable? BindingLocals { get; set; }
     internal override FlowNode? BindingEndFlow { get; set; }
     internal override FlowNode? BindingReturnFlow { get; set; }
@@ -3011,8 +2940,6 @@ public sealed partial class ClassStaticBlockDeclarationNode : SyntaxNode, IModif
     {
         base.ClearBindingState();
         BindingSymbol = null;
-        BindingLocalSymbol = null;
-        BindingFlow = null;
         BindingLocals = null;
         BindingEndFlow = null;
         BindingReturnFlow = null;
@@ -3053,12 +2980,6 @@ public sealed partial class OmittedExpressionNode : SyntaxNode
     public OmittedExpressionNode() : base(SyntaxKind.OmittedExpression)
     {
     }
-    internal override FlowNode? BindingFlow { get; set; }
-    internal override void ClearBindingState()
-    {
-        base.ClearBindingState();
-        BindingFlow = null;
-    }
     public override int ChildCount => 0;
     public override SyntaxNode GetChild(int index)
     {
@@ -3097,12 +3018,6 @@ public sealed partial class StringLiteralNode : SyntaxNode
     }
     public Utf8String Text { get; set; }
     public TokenFlags TokenFlags { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
-    internal override void ClearBindingState()
-    {
-        base.ClearBindingState();
-        BindingFlow = null;
-    }
     public override int ChildCount => 0;
     public override SyntaxNode GetChild(int index)
     {
@@ -3120,12 +3035,6 @@ public sealed partial class NumericLiteralNode : SyntaxNode
     }
     public Utf8String Text { get; set; }
     public TokenFlags TokenFlags { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
-    internal override void ClearBindingState()
-    {
-        base.ClearBindingState();
-        BindingFlow = null;
-    }
     public override int ChildCount => 0;
     public override SyntaxNode GetChild(int index)
     {
@@ -3143,12 +3052,6 @@ public sealed partial class BigIntLiteralNode : SyntaxNode
     }
     public Utf8String Text { get; set; }
     public TokenFlags TokenFlags { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
-    internal override void ClearBindingState()
-    {
-        base.ClearBindingState();
-        BindingFlow = null;
-    }
     public override int ChildCount => 0;
     public override SyntaxNode GetChild(int index)
     {
@@ -3166,12 +3069,6 @@ public sealed partial class RegularExpressionLiteralNode : SyntaxNode
     }
     public Utf8String Text { get; set; }
     public TokenFlags TokenFlags { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
-    internal override void ClearBindingState()
-    {
-        base.ClearBindingState();
-        BindingFlow = null;
-    }
     public override int ChildCount => 0;
     public override SyntaxNode GetChild(int index)
     {
@@ -3190,14 +3087,10 @@ public sealed partial class NoSubstitutionTemplateLiteralNode : SyntaxNode
     public Utf8String Text { get; set; }
     public TokenFlags TemplateFlags { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
-    internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override void ClearBindingState()
     {
         base.ClearBindingState();
         BindingSymbol = null;
-        BindingLocalSymbol = null;
-        BindingFlow = null;
     }
     internal override bool IsDeclarationNode => true;
     public override int ChildCount => 0;
@@ -3221,14 +3114,10 @@ public sealed partial class BinaryExpressionNode : SyntaxNode, ITypedNode, IModi
     public SyntaxNode? OperatorToken { get; set; }
     public SyntaxNode? Right { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
-    internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override void ClearBindingState()
     {
         base.ClearBindingState();
         BindingSymbol = null;
-        BindingLocalSymbol = null;
-        BindingFlow = null;
     }
     internal override NodeList? ModifierList => Modifiers;
     internal override bool IsDeclarationNode => true;
@@ -3280,12 +3169,6 @@ public sealed partial class PrefixUnaryExpressionNode : SyntaxNode
     }
     public SyntaxKind Operator { get; set; }
     public SyntaxNode? Operand { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
-    internal override void ClearBindingState()
-    {
-        base.ClearBindingState();
-        BindingFlow = null;
-    }
     internal override void SetChildParents()
     {
         if (Operand is { } childOperand) childOperand.Parent = this;
@@ -3313,12 +3196,6 @@ public sealed partial class PostfixUnaryExpressionNode : SyntaxNode
     }
     public SyntaxNode? Operand { get; set; }
     public SyntaxKind Operator { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
-    internal override void ClearBindingState()
-    {
-        base.ClearBindingState();
-        BindingFlow = null;
-    }
     internal override void SetChildParents()
     {
         if (Operand is { } childOperand) childOperand.Parent = this;
@@ -3346,12 +3223,6 @@ public sealed partial class YieldExpressionNode : SyntaxNode
     }
     public SyntaxNode? AsteriskToken { get; set; }
     public SyntaxNode? Expression { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
-    internal override void ClearBindingState()
-    {
-        base.ClearBindingState();
-        BindingFlow = null;
-    }
     internal override void SetChildParents()
     {
         if (AsteriskToken is { } childAsteriskToken) childAsteriskToken.Parent = this;
@@ -3389,7 +3260,6 @@ public sealed partial class ArrowFunctionNode : SyntaxNode, ITypedNode, IFullSig
     public SyntaxNode? EqualsGreaterThanToken { get; set; }
     public SyntaxNode? Body { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
-    internal override Symbol? BindingLocalSymbol { get; set; }
     internal override FlowNode? BindingFlow { get; set; }
     internal override SymbolTable? BindingLocals { get; set; }
     internal override FlowNode? BindingEndFlow { get; set; }
@@ -3398,7 +3268,6 @@ public sealed partial class ArrowFunctionNode : SyntaxNode, ITypedNode, IFullSig
     {
         base.ClearBindingState();
         BindingSymbol = null;
-        BindingLocalSymbol = null;
         BindingFlow = null;
         BindingLocals = null;
         BindingEndFlow = null;
@@ -3480,7 +3349,6 @@ public sealed partial class FunctionExpressionNode : SyntaxNode, ITypedNode, IFu
     public SyntaxNode? FullSignature { get; set; }
     public SyntaxNode? Body { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
-    internal override Symbol? BindingLocalSymbol { get; set; }
     internal override FlowNode? BindingFlow { get; set; }
     internal override SymbolTable? BindingLocals { get; set; }
     internal override FlowNode? BindingEndFlow { get; set; }
@@ -3489,7 +3357,6 @@ public sealed partial class FunctionExpressionNode : SyntaxNode, ITypedNode, IFu
     {
         base.ClearBindingState();
         BindingSymbol = null;
-        BindingLocalSymbol = null;
         BindingFlow = null;
         BindingLocals = null;
         BindingEndFlow = null;
@@ -3570,12 +3437,6 @@ public sealed partial class AsExpressionNode : SyntaxNode, ITypedNode
     }
     public SyntaxNode? Expression { get; set; }
     public SyntaxNode? Type { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
-    internal override void ClearBindingState()
-    {
-        base.ClearBindingState();
-        BindingFlow = null;
-    }
     internal override void SetChildParents()
     {
         if (Expression is { } childExpression) childExpression.Parent = this;
@@ -3607,12 +3468,6 @@ public sealed partial class SatisfiesExpressionNode : SyntaxNode, ITypedNode
     }
     public SyntaxNode? Expression { get; set; }
     public SyntaxNode? Type { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
-    internal override void ClearBindingState()
-    {
-        base.ClearBindingState();
-        BindingFlow = null;
-    }
     internal override void SetChildParents()
     {
         if (Expression is { } childExpression) childExpression.Parent = this;
@@ -3647,12 +3502,6 @@ public sealed partial class ConditionalExpressionNode : SyntaxNode
     public SyntaxNode? WhenTrue { get; set; }
     public SyntaxNode? ColonToken { get; set; }
     public SyntaxNode? WhenFalse { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
-    internal override void ClearBindingState()
-    {
-        base.ClearBindingState();
-        BindingFlow = null;
-    }
     internal override void SetChildParents()
     {
         if (Condition is { } childCondition) childCondition.Parent = this;
@@ -3785,14 +3634,10 @@ public sealed partial class CallExpressionNode : SyntaxNode
     public NodeList? TypeArguments { get; set; }
     public NodeList? Arguments { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
-    internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override void ClearBindingState()
     {
         base.ClearBindingState();
         BindingSymbol = null;
-        BindingLocalSymbol = null;
-        BindingFlow = null;
     }
     internal override bool IsDeclarationNode => true;
     internal override void SetChildParents()
@@ -3845,12 +3690,6 @@ public sealed partial class NewExpressionNode : SyntaxNode
     public SyntaxNode? Expression { get; set; }
     public NodeList? TypeArguments { get; set; }
     public NodeList? Arguments { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
-    internal override void ClearBindingState()
-    {
-        base.ClearBindingState();
-        BindingFlow = null;
-    }
     internal override void SetChildParents()
     {
         if (Expression is { } childExpression) childExpression.Parent = this;
@@ -3962,12 +3801,6 @@ public sealed partial class SpreadElementNode : SyntaxNode
     {
     }
     public SyntaxNode? Expression { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
-    internal override void ClearBindingState()
-    {
-        base.ClearBindingState();
-        BindingFlow = null;
-    }
     internal override void SetChildParents()
     {
         if (Expression is { } childExpression) childExpression.Parent = this;
@@ -3995,12 +3828,6 @@ public sealed partial class TemplateExpressionNode : SyntaxNode
     }
     public TemplateHeadNode? Head { get; set; }
     public NodeList? TemplateSpans { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
-    internal override void ClearBindingState()
-    {
-        base.ClearBindingState();
-        BindingFlow = null;
-    }
     internal override void SetChildParents()
     {
         if (Head is { } childHead) childHead.Parent = this;
@@ -4070,12 +3897,6 @@ public sealed partial class TaggedTemplateExpressionNode : SyntaxNode
     public SyntaxNode? QuestionDotToken { get; set; }
     public NodeList? TypeArguments { get; set; }
     public SyntaxNode? Template { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
-    internal override void ClearBindingState()
-    {
-        base.ClearBindingState();
-        BindingFlow = null;
-    }
     internal override void SetChildParents()
     {
         if (Tag is { } childTag) childTag.Parent = this;
@@ -4119,12 +3940,6 @@ public sealed partial class ParenthesizedExpressionNode : SyntaxNode
     {
     }
     public SyntaxNode? Expression { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
-    internal override void ClearBindingState()
-    {
-        base.ClearBindingState();
-        BindingFlow = null;
-    }
     internal override void SetChildParents()
     {
         if (Expression is { } childExpression) childExpression.Parent = this;
@@ -4152,12 +3967,6 @@ public sealed partial class ArrayLiteralExpressionNode : SyntaxNode
     }
     public NodeList? Elements { get; set; }
     public bool MultiLine { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
-    internal override void ClearBindingState()
-    {
-        base.ClearBindingState();
-        BindingFlow = null;
-    }
     internal override void SetChildParents()
     {
         if (Elements is { } listElements)
@@ -4191,16 +4000,10 @@ public sealed partial class ObjectLiteralExpressionNode : SyntaxNode
     public NodeList? Properties { get; set; }
     public bool MultiLine { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
-    internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
-    internal override SymbolTable? BindingLocals { get; set; }
     internal override void ClearBindingState()
     {
         base.ClearBindingState();
         BindingSymbol = null;
-        BindingLocalSymbol = null;
-        BindingFlow = null;
-        BindingLocals = null;
     }
     internal override bool IsDeclarationNode => true;
     internal override void SetChildParents()
@@ -4235,14 +4038,10 @@ public sealed partial class SpreadAssignmentNode : SyntaxNode
     }
     public SyntaxNode? Expression { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
-    internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override void ClearBindingState()
     {
         base.ClearBindingState();
         BindingSymbol = null;
-        BindingLocalSymbol = null;
-        BindingFlow = null;
     }
     internal override bool IsDeclarationNode => true;
     internal override void SetChildParents()
@@ -4270,20 +4069,59 @@ public sealed partial class PropertyAssignmentNode : SyntaxNode, ITypedNode, IIn
     public PropertyAssignmentNode() : base(SyntaxKind.PropertyAssignment)
     {
     }
-    public NodeList? Modifiers { get; set; }
     public SyntaxNode? Name { get; set; }
-    public SyntaxNode? PostfixToken { get; set; }
-    public SyntaxNode? Type { get; set; }
     public SyntaxNode? Initializer { get; set; }
+    private sealed class OptionalFields
+    {
+        internal NodeList? Modifiers;
+        internal SyntaxNode? PostfixToken;
+        internal SyntaxNode? Type;
+    }
+    private OptionalFields? optional;
+    public NodeList? Modifiers
+    {
+        get => optional?.Modifiers;
+        set
+        {
+            if (value is null)
+            {
+                if (optional is { } fields) fields.Modifiers = null;
+                return;
+            }
+            (optional ??= new OptionalFields()).Modifiers = value;
+        }
+    }
+    public SyntaxNode? PostfixToken
+    {
+        get => optional?.PostfixToken;
+        set
+        {
+            if (value is null)
+            {
+                if (optional is { } fields) fields.PostfixToken = null;
+                return;
+            }
+            (optional ??= new OptionalFields()).PostfixToken = value;
+        }
+    }
+    public SyntaxNode? Type
+    {
+        get => optional?.Type;
+        set
+        {
+            if (value is null)
+            {
+                if (optional is { } fields) fields.Type = null;
+                return;
+            }
+            (optional ??= new OptionalFields()).Type = value;
+        }
+    }
     internal override Symbol? BindingSymbol { get; set; }
-    internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override void ClearBindingState()
     {
         base.ClearBindingState();
         BindingSymbol = null;
-        BindingLocalSymbol = null;
-        BindingFlow = null;
     }
     SyntaxNode? INamedNode.Name => Name;
     internal override SyntaxNode? DeclarationName => Name;
@@ -4342,14 +4180,10 @@ public sealed partial class ShorthandPropertyAssignmentNode : SyntaxNode, ITyped
     public SyntaxNode? EqualsToken { get; set; }
     public SyntaxNode? ObjectAssignmentInitializer { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
-    internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override void ClearBindingState()
     {
         base.ClearBindingState();
         BindingSymbol = null;
-        BindingLocalSymbol = null;
-        BindingFlow = null;
     }
     SyntaxNode? INamedNode.Name => Name;
     internal override SyntaxNode? DeclarationName => Name;
@@ -4406,12 +4240,6 @@ public sealed partial class DeleteExpressionNode : SyntaxNode
     {
     }
     public SyntaxNode? Expression { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
-    internal override void ClearBindingState()
-    {
-        base.ClearBindingState();
-        BindingFlow = null;
-    }
     internal override void SetChildParents()
     {
         if (Expression is { } childExpression) childExpression.Parent = this;
@@ -4438,12 +4266,6 @@ public sealed partial class TypeOfExpressionNode : SyntaxNode
     {
     }
     public SyntaxNode? Expression { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
-    internal override void ClearBindingState()
-    {
-        base.ClearBindingState();
-        BindingFlow = null;
-    }
     internal override void SetChildParents()
     {
         if (Expression is { } childExpression) childExpression.Parent = this;
@@ -4470,12 +4292,6 @@ public sealed partial class VoidExpressionNode : SyntaxNode
     {
     }
     public SyntaxNode? Expression { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
-    internal override void ClearBindingState()
-    {
-        base.ClearBindingState();
-        BindingFlow = null;
-    }
     internal override void SetChildParents()
     {
         if (Expression is { } childExpression) childExpression.Parent = this;
@@ -4502,12 +4318,6 @@ public sealed partial class AwaitExpressionNode : SyntaxNode
     {
     }
     public SyntaxNode? Expression { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
-    internal override void ClearBindingState()
-    {
-        base.ClearBindingState();
-        BindingFlow = null;
-    }
     internal override void SetChildParents()
     {
         if (Expression is { } childExpression) childExpression.Parent = this;
@@ -4535,12 +4345,6 @@ public sealed partial class TypeAssertionNode : SyntaxNode, ITypedNode
     }
     public SyntaxNode? Type { get; set; }
     public SyntaxNode? Expression { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
-    internal override void ClearBindingState()
-    {
-        base.ClearBindingState();
-        BindingFlow = null;
-    }
     internal override void SetChildParents()
     {
         if (Type is { } childType) childType.Parent = this;
@@ -4842,12 +4646,6 @@ public sealed partial class ExpressionWithTypeArgumentsNode : SyntaxNode
     }
     public SyntaxNode? Expression { get; set; }
     public NodeList? TypeArguments { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
-    internal override void ClearBindingState()
-    {
-        base.ClearBindingState();
-        BindingFlow = null;
-    }
     internal override void SetChildParents()
     {
         if (Expression is { } childExpression) childExpression.Parent = this;
@@ -5068,15 +4866,11 @@ public sealed partial class MappedTypeNode : SyntaxNode, ITypedNode
     public SyntaxNode? Type { get; set; }
     public NodeList? Members { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
-    internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override SymbolTable? BindingLocals { get; set; }
     internal override void ClearBindingState()
     {
         base.ClearBindingState();
         BindingSymbol = null;
-        BindingLocalSymbol = null;
-        BindingFlow = null;
         BindingLocals = null;
     }
     internal override bool IsDeclarationNode => true;
@@ -5132,16 +4926,10 @@ public sealed partial class TypeLiteralNode : SyntaxNode
     }
     public NodeList? Members { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
-    internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
-    internal override SymbolTable? BindingLocals { get; set; }
     internal override void ClearBindingState()
     {
         base.ClearBindingState();
         BindingSymbol = null;
-        BindingLocalSymbol = null;
-        BindingFlow = null;
-        BindingLocals = null;
     }
     internal override bool IsDeclarationNode => true;
     internal override void SetChildParents()
@@ -5210,14 +4998,10 @@ public sealed partial class NamedTupleMemberNode : SyntaxNode, ITypedNode, IName
     public SyntaxNode? QuestionToken { get; set; }
     public SyntaxNode? Type { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
-    internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override void ClearBindingState()
     {
         base.ClearBindingState();
         BindingSymbol = null;
-        BindingLocalSymbol = null;
-        BindingFlow = null;
     }
     SyntaxNode? INamedNode.Name => Name;
     internal override SyntaxNode? DeclarationName => Name;
@@ -5341,15 +5125,11 @@ public sealed partial class FunctionTypeNode : SyntaxNode, ITypedNode, IFunction
     public NodeList? Parameters { get; set; }
     public SyntaxNode? Type { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
-    internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override SymbolTable? BindingLocals { get; set; }
     internal override void ClearBindingState()
     {
         base.ClearBindingState();
         BindingSymbol = null;
-        BindingLocalSymbol = null;
-        BindingFlow = null;
         BindingLocals = null;
     }
     internal override bool HasFunctionSignature => true;
@@ -5402,15 +5182,11 @@ public sealed partial class ConstructorTypeNode : SyntaxNode, ITypedNode, IFunct
     public NodeList? Parameters { get; set; }
     public SyntaxNode? Type { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
-    internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override SymbolTable? BindingLocals { get; set; }
     internal override void ClearBindingState()
     {
         base.ClearBindingState();
         BindingSymbol = null;
-        BindingLocalSymbol = null;
-        BindingFlow = null;
         BindingLocals = null;
     }
     internal override NodeList? ModifierList => Modifiers;
@@ -5592,12 +5368,6 @@ public sealed partial class SyntheticExpressionNode : SyntaxNode
     public object? Type { get; set; }
     public bool IsSpread { get; set; }
     public SyntaxNode? TupleNameSource { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
-    internal override void ClearBindingState()
-    {
-        base.ClearBindingState();
-        BindingFlow = null;
-    }
     internal override void SetChildParents()
     {
         if (TupleNameSource is { } childTupleNameSource) childTupleNameSource.Parent = this;
@@ -5624,12 +5394,6 @@ public sealed partial class PartiallyEmittedExpressionNode : SyntaxNode
     {
     }
     public SyntaxNode? Expression { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
-    internal override void ClearBindingState()
-    {
-        base.ClearBindingState();
-        BindingFlow = null;
-    }
     internal override void SetChildParents()
     {
         if (Expression is { } childExpression) childExpression.Parent = this;
@@ -5658,12 +5422,6 @@ public sealed partial class JsxElementNode : SyntaxNode
     public JsxOpeningElementNode? OpeningElement { get; set; }
     public NodeList? Children { get; set; }
     public JsxClosingElementNode? ClosingElement { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
-    internal override void ClearBindingState()
-    {
-        base.ClearBindingState();
-        BindingFlow = null;
-    }
     internal override void SetChildParents()
     {
         if (OpeningElement is { } childOpeningElement) childOpeningElement.Parent = this;
@@ -5704,15 +5462,11 @@ public sealed partial class JsxAttributesNode : SyntaxNode
     }
     public NodeList? Properties { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
-    internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override SymbolTable? BindingLocals { get; set; }
     internal override void ClearBindingState()
     {
         base.ClearBindingState();
         BindingSymbol = null;
-        BindingLocalSymbol = null;
-        BindingFlow = null;
         BindingLocals = null;
     }
     internal override bool IsDeclarationNode => true;
@@ -5748,12 +5502,6 @@ public sealed partial class JsxNamespacedNameNode : SyntaxNode, INamedNode
     }
     public IdentifierNode? Namespace { get; set; }
     public IdentifierNode? Name { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
-    internal override void ClearBindingState()
-    {
-        base.ClearBindingState();
-        BindingFlow = null;
-    }
     SyntaxNode? INamedNode.Name => Name;
     internal override SyntaxNode? DeclarationName => Name;
     internal override void SetChildParents()
@@ -5788,12 +5536,6 @@ public sealed partial class JsxOpeningElementNode : SyntaxNode
     public SyntaxNode? TagName { get; set; }
     public NodeList? TypeArguments { get; set; }
     public JsxAttributesNode? Attributes { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
-    internal override void ClearBindingState()
-    {
-        base.ClearBindingState();
-        BindingFlow = null;
-    }
     internal override void SetChildParents()
     {
         if (TagName is { } childTagName) childTagName.Parent = this;
@@ -5835,12 +5577,6 @@ public sealed partial class JsxSelfClosingElementNode : SyntaxNode
     public SyntaxNode? TagName { get; set; }
     public NodeList? TypeArguments { get; set; }
     public JsxAttributesNode? Attributes { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
-    internal override void ClearBindingState()
-    {
-        base.ClearBindingState();
-        BindingFlow = null;
-    }
     internal override void SetChildParents()
     {
         if (TagName is { } childTagName) childTagName.Parent = this;
@@ -5882,12 +5618,6 @@ public sealed partial class JsxFragmentNode : SyntaxNode
     public JsxOpeningFragmentNode? OpeningFragment { get; set; }
     public NodeList? Children { get; set; }
     public JsxClosingFragmentNode? ClosingFragment { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
-    internal override void ClearBindingState()
-    {
-        base.ClearBindingState();
-        BindingFlow = null;
-    }
     internal override void SetChildParents()
     {
         if (OpeningFragment is { } childOpeningFragment) childOpeningFragment.Parent = this;
@@ -5926,12 +5656,6 @@ public sealed partial class JsxOpeningFragmentNode : SyntaxNode
     public JsxOpeningFragmentNode() : base(SyntaxKind.JsxOpeningFragment)
     {
     }
-    internal override FlowNode? BindingFlow { get; set; }
-    internal override void ClearBindingState()
-    {
-        base.ClearBindingState();
-        BindingFlow = null;
-    }
     public override int ChildCount => 0;
     public override SyntaxNode GetChild(int index)
     {
@@ -5946,12 +5670,6 @@ public sealed partial class JsxClosingFragmentNode : SyntaxNode
 {
     public JsxClosingFragmentNode() : base(SyntaxKind.JsxClosingFragment)
     {
-    }
-    internal override FlowNode? BindingFlow { get; set; }
-    internal override void ClearBindingState()
-    {
-        base.ClearBindingState();
-        BindingFlow = null;
     }
     public override int ChildCount => 0;
     public override SyntaxNode GetChild(int index)
@@ -5971,14 +5689,10 @@ public sealed partial class JsxAttributeNode : SyntaxNode, IInitializedNode, INa
     public SyntaxNode? Name { get; set; }
     public SyntaxNode? Initializer { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
-    internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override void ClearBindingState()
     {
         base.ClearBindingState();
         BindingSymbol = null;
-        BindingLocalSymbol = null;
-        BindingFlow = null;
     }
     SyntaxNode? INamedNode.Name => Name;
     internal override SyntaxNode? DeclarationName => Name;
@@ -6066,12 +5780,6 @@ public sealed partial class JsxExpressionNode : SyntaxNode
     }
     public SyntaxNode? DotDotDotToken { get; set; }
     public SyntaxNode? Expression { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
-    internal override void ClearBindingState()
-    {
-        base.ClearBindingState();
-        BindingFlow = null;
-    }
     internal override void SetChildParents()
     {
         if (DotDotDotToken is { } childDotDotDotToken) childDotDotDotToken.Parent = this;
@@ -6103,12 +5811,6 @@ public sealed partial class JsxTextNode : SyntaxNode
     }
     public Utf8String Text { get; set; }
     public bool ContainsOnlyTriviaWhiteSpaces { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
-    internal override void ClearBindingState()
-    {
-        base.ClearBindingState();
-        BindingFlow = null;
-    }
     public override int ChildCount => 0;
     public override SyntaxNode GetChild(int index)
     {
@@ -7185,15 +6887,11 @@ public sealed partial class JSDocSignatureNode : SyntaxNode, ITypedNode, IFuncti
     public NodeList? Parameters { get; set; }
     public SyntaxNode? Type { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
-    internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override SymbolTable? BindingLocals { get; set; }
     internal override void ClearBindingState()
     {
         base.ClearBindingState();
         BindingSymbol = null;
-        BindingLocalSymbol = null;
-        BindingFlow = null;
         BindingLocals = null;
     }
     internal override bool HasFunctionSignature => true;
@@ -7272,15 +6970,11 @@ public sealed partial class SourceFileNode : SyntaxNode
     public NodeList? Statements { get; set; }
     public SyntaxNode? EndOfFileToken { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
-    internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override SymbolTable? BindingLocals { get; set; }
     internal override void ClearBindingState()
     {
         base.ClearBindingState();
         BindingSymbol = null;
-        BindingLocalSymbol = null;
-        BindingFlow = null;
         BindingLocals = null;
     }
     internal override bool IsDeclarationNode => true;
@@ -7325,14 +7019,12 @@ public sealed partial class ModuleDeclarationNode : SyntaxNode, IModifiedNode, I
     public SyntaxNode? Body { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
     internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override SymbolTable? BindingLocals { get; set; }
     internal override void ClearBindingState()
     {
         base.ClearBindingState();
         BindingSymbol = null;
         BindingLocalSymbol = null;
-        BindingFlow = null;
         BindingLocals = null;
     }
     SyntaxNode? INamedNode.Name => Name;
@@ -7387,13 +7079,11 @@ public sealed partial class ImportEqualsDeclarationNode : SyntaxNode, IModifiedN
     public SyntaxNode? ModuleReference { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
     internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override void ClearBindingState()
     {
         base.ClearBindingState();
         BindingSymbol = null;
         BindingLocalSymbol = null;
-        BindingFlow = null;
     }
     SyntaxNode? INamedNode.Name => Name;
     internal override SyntaxNode? DeclarationName => Name;
@@ -7443,14 +7133,10 @@ public sealed partial class ExportDeclarationNode : SyntaxNode, IModifiedNode
     public SyntaxNode? ModuleSpecifier { get; set; }
     public ImportAttributesNode? Attributes { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
-    internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override void ClearBindingState()
     {
         base.ClearBindingState();
         BindingSymbol = null;
-        BindingLocalSymbol = null;
-        BindingFlow = null;
     }
     internal override NodeList? ModifierList => Modifiers;
     internal override bool IsDeclarationNode => true;
@@ -7548,13 +7234,11 @@ public sealed partial class ImportClauseNode : SyntaxNode, INamedNode
     public SyntaxNode? NamedBindings { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
     internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override void ClearBindingState()
     {
         base.ClearBindingState();
         BindingSymbol = null;
         BindingLocalSymbol = null;
-        BindingFlow = null;
     }
     SyntaxNode? INamedNode.Name => Name;
     internal override SyntaxNode? DeclarationName => Name;
@@ -7593,13 +7277,11 @@ public sealed partial class ImportSpecifierNode : SyntaxNode, INamedNode
     public IdentifierNode? Name { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
     internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override void ClearBindingState()
     {
         base.ClearBindingState();
         BindingSymbol = null;
         BindingLocalSymbol = null;
-        BindingFlow = null;
     }
     SyntaxNode? INamedNode.Name => Name;
     internal override SyntaxNode? DeclarationName => Name;
@@ -7746,14 +7428,10 @@ public sealed partial class TypeParameterDeclarationNode : SyntaxNode, IModified
     public SyntaxNode? Expression { get; set; }
     public SyntaxNode? DefaultType { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
-    internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override void ClearBindingState()
     {
         base.ClearBindingState();
         BindingSymbol = null;
-        BindingLocalSymbol = null;
-        BindingFlow = null;
     }
     SyntaxNode? INamedNode.Name => Name;
     internal override SyntaxNode? DeclarationName => Name;
@@ -7807,12 +7485,6 @@ public sealed partial class SyntheticReferenceExpressionNode : SyntaxNode
     }
     public SyntaxNode? Expression { get; set; }
     public SyntaxNode? ThisArg { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
-    internal override void ClearBindingState()
-    {
-        base.ClearBindingState();
-        BindingFlow = null;
-    }
     internal override void SetChildParents()
     {
         if (Expression is { } childExpression) childExpression.Parent = this;
@@ -7845,14 +7517,10 @@ public sealed partial class JSDocTypeLiteralNode : SyntaxNode
     public SyntaxNode[] JSDocPropertyTags { get; set; } = [];
     public bool IsArrayType { get; set; }
     internal override Symbol? BindingSymbol { get; set; }
-    internal override Symbol? BindingLocalSymbol { get; set; }
-    internal override FlowNode? BindingFlow { get; set; }
     internal override void ClearBindingState()
     {
         base.ClearBindingState();
         BindingSymbol = null;
-        BindingLocalSymbol = null;
-        BindingFlow = null;
     }
     internal override bool IsDeclarationNode => true;
     internal override void SetChildParents()

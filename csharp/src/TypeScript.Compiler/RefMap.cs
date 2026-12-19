@@ -100,7 +100,7 @@ internal sealed class RefMap<TKey, TValue> where TKey : class where TValue : cla
             }
             index = (index + 1) & mask;
         }
-        if ((count + 1) * 3 > table.Length * 2)
+        if ((count + 1) * 5 > table.Length * 4)
         {
             Grow();
             table = entries!;
