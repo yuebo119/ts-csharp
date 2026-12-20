@@ -101,7 +101,9 @@ internal static class CheckerCorpusTests
             stage = "create-checker"u8;
             if (program.SourceFiles.Count != 0)
             {
-                var pool = await program.CreateCheckerPoolAsync(input.GetProperty("singleThreaded"u8).GetBoolean());
+                var checkOrder = input.TryGetProperty("checkOrder"u8, out var orderValue) ? JsonStrings.GetString(orderValue) : default;
+                bool singleThreaded = input.GetProperty("singleThreaded"u8).GetBoolean();
+                var pool = await program.CreateCheckerPoolAsync(singleThreaded, reverseOrder: checkOrder.Span.SequenceEqual("reverse"u8));
                 stage = "check-program"u8;
                 var checkedDiagnostics = await pool.GetDiagnosticsAsync();
                 stage = "diagnostics"u8;

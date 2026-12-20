@@ -26,11 +26,13 @@ internal sealed class CheckerPool
     private readonly SemaphoreSlim[] gates;
     private readonly Dictionary<SourceFileNode, int> associations;
     private readonly List<int>[] filesByChecker;
+    private readonly bool reverseOrder;
 
-    private CheckerPool(CompilerProgram program, Checker[] checkers, int[] assignments)
+    private CheckerPool(CompilerProgram program, Checker[] checkers, int[] assignments, bool reverseOrder)
     {
         this.program = program;
         this.checkers = checkers;
+        this.reverseOrder = reverseOrder;
         gates = checkers.Select(_ => new SemaphoreSlim(1, 1)).ToArray();
         associations = new(program.SourceFiles.Count);
         filesByChecker = checkers.Select(_ => new List<int>()).ToArray();
@@ -39,12 +41,15 @@ internal sealed class CheckerPool
             associations.Add(program.SourceFiles[i].Syntax, assignments[i]);
             filesByChecker[assignments[i]].Add(i);
         }
+        if (reverseOrder)
+            foreach (var group in filesByChecker)
+                group.Reverse();
     }
 
     internal int Count => checkers.Length;
 
     internal static async ValueTask<CheckerPool> CreateAsync(CompilerProgram program, bool singleThreaded,
-        CancellationToken cancellation = default)
+        CancellationToken cancellation = default, bool reverseOrder = false)
     {
         cancellation.ThrowIfCancellationRequested();
         using var capture = CompilationCapture.Measure("phase:checkConstruct"u8, traced: false);
@@ -58,7 +63,7 @@ internal sealed class CheckerPool
             await Task.WhenAll(Enumerable.Range(0, count).Select(index => Task.Run(async () =>
                 checkers[index] = await program.CreateCheckerAsync(cancellation), cancellation)));
         cancellation.ThrowIfCancellationRequested();
-        return new(program, checkers, assignments);
+        return new(program, checkers, assignments, reverseOrder);
     }
 
     internal int OwnerOf(SourceFileNode file) => associations.TryGetValue(file, out int owner)

@@ -196,7 +196,11 @@ for (const mode of modes) {
             lines.on("line", line => {
                 try {
                     accept(JSON.parse(line));
-                    if (processed < ready.length) child.stdin.write(JSON.stringify({ ...ready[processed], includeDiagnosticDetails }) + "\n");
+                    if (processed < ready.length) {
+                        const source = ready[processed];
+                        const checkOrder = source.name.match(/ checkorder=(\w+)$/)?.[1] ?? "";
+                        child.stdin.write(JSON.stringify({ ...source, checkOrder, includeDiagnosticDetails }) + "\n");
+                    }
                     else {
                         closing = true;
                         child.stdin.end();
