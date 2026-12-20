@@ -31,6 +31,43 @@ public sealed partial record UserPreferences
     public Utf8String ImportModuleSpecifierPreference { get; init; }
     public Utf8String ImportModuleSpecifierEnding { get; init; }
 
+    internal static UserPreferences Read(JsonElement value)
+    {
+        if (value.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null or not JsonValueKind.Object) return new();
+        var result = new UserPreferences { FormatCodeSettings = FormatCodeSettings.Read(value, new FormatCodeSettings()) };
+        bool? Bool(string name) => Get(value, name).ValueKind switch { JsonValueKind.True => true, JsonValueKind.False => false, _ => null };
+        if (Bool("includeAutomaticOptionalChainCompletions") is { } optionalChain) result = result with { IncludeAutomaticOptionalChainCompletions = optionalChain };
+        if (Bool("includeCompletionsForImportStatements") is { } importStatements) result = result with { IncludeCompletionsForImportStatements = importStatements };
+        if (Bool("includeCompletionsForModuleExports") is { } moduleExports) result = result with { IncludeCompletionsForModuleExports = moduleExports };
+        if (Bool("includeCompletionsWithClassMemberSnippets") is { } classSnippets) result = result with { IncludeCompletionsWithClassMemberSnippets = classSnippets };
+        if (Bool("includeCompletionsWithObjectLiteralMethodSnippets") is { } objectSnippets) result = result with { IncludeCompletionsWithObjectLiteralMethodSnippets = objectSnippets };
+        if (Get(value, "jsxAttributeCompletionStyle").ValueKind == JsonValueKind.String)
+            result = result with { JsxAttributeCompletionStyle = JsxStyle(Get(value, "jsxAttributeCompletionStyle")) };
+        if (Bool("allowRenameOfImportPath") is { } allowRename) result = result with { AllowRenameOfImportPath = allowRename };
+        if (Bool("autoClosingTags") is { } autoClosing) result = result with { EnableAutoClosingTags = autoClosing };
+        if (Bool("completeJSDocs") is { } completeJsDoc) result = result with { EnableJSDocCompletions = completeJsDoc };
+        if (Bool("excludeLibrarySymbolsInNavTo") is { } exclude) result = result with { ExcludeLibrarySymbolsInNavTo = exclude };
+        if (Bool("formatEnabled") is { } formatting) result = result with { EnableFormatting = formatting };
+        if (Bool("generateReturnInDocTemplate") is { } generateReturn) result = result with { GenerateReturnInDocTemplate = generateReturn };
+        if (Bool("preferGoToSourceDefinition") is { } sourceDefinition) result = result with { PreferGoToSourceDefinition = sourceDefinition };
+        if (Bool("reportStyleChecksAsWarnings") is { } style) result = result with { ReportStyleChecksAsWarnings = style };
+        if (Bool("validateEnabled") is { } validate) result = result with { EnableValidation = validate };
+        if (Bool("useAliasesForRename") is { } aliases) result = result with { UseAliasesForRename = aliases };
+        if (Get(value, "customConfigFileName").ValueKind == JsonValueKind.String) result = result with { CustomConfigFileName = Configuration.JsonStrings.GetString(Get(value, "customConfigFileName")) };
+        if (Get(value, "locale").ValueKind == JsonValueKind.String) result = result with { Locale = Configuration.JsonStrings.GetString(Get(value, "locale")) };
+        if (Get(value, "maximumHoverLength").ValueKind == JsonValueKind.Number && Get(value, "maximumHoverLength").TryGetInt32(out int maximum))
+            result = result with { MaximumHoverLength = maximum };
+        if (Get(value, "quotePreference").ValueKind == JsonValueKind.String) result = result with { QuotePreference = Configuration.JsonStrings.GetString(Get(value, "quotePreference")) };
+        if (Get(value, "workspaceSymbolsScope").ValueKind == JsonValueKind.String) result = result with { WorkspaceSymbolsScope = Configuration.JsonStrings.GetString(Get(value, "workspaceSymbolsScope")) };
+        result = result.ReadImportPreferences(value, false);
+        result = result with
+        {
+            InlayHints = ReadInlayHints(value, result.InlayHints, false),
+            CodeLens = ReadCodeLens(value, result.CodeLens, false),
+        };
+        return result;
+    }
+
     internal static UserPreferences ReadConfiguration(JsonElement configuration)
     {
         JsonElement Section(string name, int index) => configuration.ValueKind == JsonValueKind.Array

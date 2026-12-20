@@ -5,6 +5,7 @@ using TypeScript.Compiler.Mapping;
 using TypeScript.Compiler.Programs;
 using TypeScript.Compiler.Projects.TypeAcquisition;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 
 namespace TypeScript.Compiler.Projects;
 
@@ -33,6 +34,7 @@ public sealed record ProjectHostOptions
     public PositionEncoding PositionEncoding { get; init; } = PositionEncoding.Utf8;
     public bool RunExternalCode { get; init; }
     public Utf8String NodeExecutablePath { get; init; }
+    public Utf8String[]? InitialWorkspaceRoots { get; init; }
     public int Concurrency { get; init; } = 4;
     public int MaxCheckers { get; init; } = 4;
     public TimeSpan CheckerIdleTimeout { get; init; } = TimeSpan.FromSeconds(30);
@@ -42,7 +44,10 @@ public sealed record ProjectHostOptions
 public sealed record CreateProgramRequest(Utf8String[] RootFiles, CompilerOptions CompilerOptions)
 {
     public ProjectReference[] References { get; init; } = [];
+    public bool HasProjectReferences { get; init; }
     public Diagnostics.Diagnostic[] ConfigDiagnostics { get; init; } = [];
+    internal Programs.ProgramResolverFactory? ResolverFactory { get; init; }
+    internal ulong ResolverId { get; init; }
 }
 
 public sealed record ReconfigureProgramRequest(Utf8String Id, CreateProgramRequest Program);
@@ -73,6 +78,7 @@ public sealed record SnapshotRequest
     public Utf8String? CustomConfigFileName { get; init; }
     public ContentMapper[]? InferredContentMappers { get; init; }
     public IReadOnlyList<TypingsStateChange> TypingsChanges { get; init; } = [];
+    public Utf8String PrepareAutoImports { get; init; }
 }
 
 /// <summary>One project's state in a snapshot. Dirty projects retain their last ensured program.</summary>
@@ -94,7 +100,14 @@ public sealed class ProjectSnapshot
     internal bool ConfigLoaded { get; }
     internal IReadOnlyList<Utf8String> PotentialProjectReferences { get; init; } = [];
     internal object Identity { get; init; } = new();
+    private sealed class ApiHandleBox { internal ulong Value; }
+    private static readonly ConditionalWeakTable<object, ApiHandleBox> apiHandles = new();
+    private static long nextApiHandle;
+    internal ulong ApiHandle => apiHandles.GetValue(Identity, _ => new ApiHandleBox
+    { Value = (ulong)Interlocked.Increment(ref nextApiHandle) }).Value;
     internal object ApiIdentity { get; init; } = new();
+    internal Programs.ProgramResolverFactory? ResolverFactory { get; init; }
+    internal ulong ResolverId { get; init; }
     internal TypingsStateChange? Typings { get; init; }
     public IReadOnlyList<Utf8String> TypingsFiles => Typings?.Result.Files ?? [];
     public IReadOnlyList<Utf8String> TypingsFilesToWatch => Typings?.Result.FilesToWatch ?? [];
@@ -109,19 +122,27 @@ public sealed class ProjectSnapshot
 
     internal ProjectSnapshot Dirty(ParsedConfig? config = null, Utf8String changedFile = default) =>
         new(Id, Kind, config ?? Configuration, Resource, ProgramLastUpdate, configLoaded: config is not null || ConfigLoaded)
-        { Identity = Identity, Typings = Typings, PotentialProjectReferences = PotentialProjectReferences, PendingChangedFile = changedFile };
+        { Identity = Identity, Typings = Typings, PotentialProjectReferences = PotentialProjectReferences, PendingChangedFile = changedFile,
+            ResolverFactory = ResolverFactory, ResolverId = ResolverId };
+    internal ProjectSnapshot WithResolverFactory(ProgramResolverFactory? factory, ulong resolverId = 0) => new(Id, Kind, Configuration, Resource, ProgramLastUpdate, IsDirty, ConfigLoaded)
+    {
+        Identity = Identity, ApiIdentity = ApiIdentity, Typings = Typings, PotentialProjectReferences = PotentialProjectReferences,
+        ProgramUpdateKind = ProgramUpdateKind, ProgramDiagnosticsChanged = ProgramDiagnosticsChanged, AutoImports = AutoImports,
+        PendingChangedFile = PendingChangedFile, ResolverFactory = factory, ResolverId = resolverId
+    };
     internal ProjectSnapshot WithAutoImports(AutoImportCache cache) => new(Id, Kind, Configuration, Resource, ProgramLastUpdate, IsDirty, ConfigLoaded)
     {
         Identity = Identity, ApiIdentity = ApiIdentity, Typings = Typings, PotentialProjectReferences = PotentialProjectReferences,
-        ProgramUpdateKind = ProgramUpdateKind, ProgramDiagnosticsChanged = ProgramDiagnosticsChanged, AutoImports = cache, PendingChangedFile = PendingChangedFile
+        ProgramUpdateKind = ProgramUpdateKind, ProgramDiagnosticsChanged = ProgramDiagnosticsChanged, AutoImports = cache, PendingChangedFile = PendingChangedFile,
+        ResolverFactory = ResolverFactory, ResolverId = ResolverId
     };
     internal ProjectSnapshot WithTypings(TypingsStateChange typings) =>
         new(Id, Kind, Configuration, Resource, ProgramLastUpdate, configLoaded: ConfigLoaded)
-        { Identity = Identity, Typings = typings, PotentialProjectReferences = PotentialProjectReferences };
+        { Identity = Identity, Typings = typings, PotentialProjectReferences = PotentialProjectReferences, ResolverFactory = ResolverFactory, ResolverId = ResolverId };
     internal ProjectSnapshot WithPotentialReference(Utf8String id) => new(Id, Kind, Configuration, Resource, ProgramLastUpdate, IsDirty, ConfigLoaded)
     {
         Identity = Identity, Typings = Typings, ProgramUpdateKind = ProgramUpdateKind, ProgramDiagnosticsChanged = ProgramDiagnosticsChanged,
-        PendingChangedFile = PendingChangedFile,
+        PendingChangedFile = PendingChangedFile, ResolverFactory = ResolverFactory, ResolverId = ResolverId,
         PotentialProjectReferences = PotentialProjectReferences.Contains(id) ? PotentialProjectReferences : [.. PotentialProjectReferences, id],
     };
     public TypeAcquisitionOptions GetTypeAcquisition() => GetTypeAcquisition(Kind, Configuration);

@@ -53,7 +53,7 @@ public sealed class ProjectReferences
         outputAliases = new(comparer);
         declarationDirectories = new(comparer);
         var errors = new List<Diagnostic>();
-        var parser = new ConfigParser(fs, currentDirectory);
+        var parser = new ConfigParser(fs, currentDirectory, root.ContentMapperPackageAllowed);
         var stack = new Stack<ParsedConfig>();
         stack.Push(root);
         var visited = new HashSet<Utf8String>(comparer);

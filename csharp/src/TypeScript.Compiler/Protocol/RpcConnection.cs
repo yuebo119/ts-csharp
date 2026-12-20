@@ -22,7 +22,11 @@ public sealed class RpcConnection : IAsyncDisposable
     private readonly RpcConnectionOptions options;
     private readonly RpcWire wire;
     private readonly object sync = new();
-    private readonly SemaphoreSlim writes = new(1), calls = new(1);
+    private readonly object turnSync = new();
+    private readonly Queue<TaskCompletionSource> turnWaiters = new();
+    private readonly SemaphoreSlim writes = new(1);
+    private int binaryCalls;
+    private bool binaryReading;
     private readonly CancellationTokenSource lifetime = new();
     private readonly CancellationTokenSource handlerLifetime;
     private readonly Dictionary<RpcId, TaskCompletionSource<ReadOnlyMemory<byte>>> pending = [];
@@ -145,7 +149,7 @@ public sealed class RpcConnection : IAsyncDisposable
             lock (sync) handlers.Remove(completed);
         }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
-    private async ValueTask DispatchAsync(RpcMessage message, CancellationToken cancellation)
+    private async ValueTask DispatchAsync(RpcMessage message, CancellationToken cancellation, int binaryTurnDepth = 0)
     {
         var previous = requestCancellation.Value; requestCancellation.Value = cancellation;
         try
@@ -181,7 +185,12 @@ public sealed class RpcConnection : IAsyncDisposable
                 }
                 if (record) timing.Record(message.Method, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
             }
-            await WriteAsync(message.Id, default, response, error, lifetime.Token, handlerFault).ConfigureAwait(false);
+            if (options.UseMessagePack)
+            {
+                using var turn = await AcquireBinaryWriteTurnAsync(binaryTurnDepth, cancellation).ConfigureAwait(false);
+                await WriteAsync(message.Id, default, response, error, lifetime.Token, handlerFault).ConfigureAwait(false);
+            }
+            else await WriteAsync(message.Id, default, response, error, lifetime.Token, handlerFault).ConfigureAwait(false);
         }
         finally { requestCancellation.Value = previous; }
     }
@@ -212,23 +221,32 @@ public sealed class RpcConnection : IAsyncDisposable
         cancellation = linked.Token;
         if (options.UseMessagePack)
         {
-            await calls.WaitAsync(cancellation).ConfigureAwait(false);
+            int depth = await EnterBinaryCallAsync(cancellation).ConfigureAwait(false);
             bool sent = false;
             try
             {
                 CheckOpen();
                 await WriteAsync(new(method), method, new(parameters), null, cancellation).ConfigureAwait(false);
                 sent = true;
-                var message = await ReadAsync(cancellation).ConfigureAwait(false);
-                if (message is null) throw new EndOfStreamException("ipc: connection closed");
-                if (!message.IsResponse || message.Id != new RpcId(method))
-                    throw new InvalidDataException($"ipc: unexpected message while waiting for \"{method}\" response");
-                sent = false;
-                if (message.Error is { } error) throw RemoteError(error);
-                return message.Data;
+                while (true)
+                {
+                    var message = await ReadAsync(cancellation).ConfigureAwait(false);
+                    if (message is null) throw new EndOfStreamException("ipc: connection closed");
+                    if (message.IsResponse)
+                    {
+                        if (message.Id != new RpcId(method)) continue;
+                        sent = false;
+                        if (message.Error is { } error) throw RemoteError(error);
+                        return message.Data;
+                    }
+                    // A synchronous client callback may issue a nested API request while
+                    // this call waits for its response; serve it inline at the same depth.
+                    lock (turnSync) { binaryReading = false; SignalBinaryTurnLocked(); }
+                    await DispatchAsync(message, cancellation, depth).ConfigureAwait(false);
+                }
             }
             catch (Exception error) { if (sent) Fail(error); throw; }
-            finally { calls.Release(); }
+            finally { ExitBinaryCall(); }
         }
         var id = new RpcId((Utf8String)"api"u8 + Interlocked.Increment(ref sequence));
         var completion = new TaskCompletionSource<ReadOnlyMemory<byte>>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -273,6 +291,71 @@ public sealed class RpcConnection : IAsyncDisposable
             throw;
         }
         finally { writes.Release(); }
+    }
+    private async ValueTask<int> EnterBinaryCallAsync(CancellationToken cancellation)
+    {
+        while (true)
+        {
+            Task? wait = null;
+            lock (turnSync)
+            {
+                if (!binaryReading)
+                {
+                    binaryCalls++;
+                    binaryReading = true;
+                    return binaryCalls;
+                }
+                wait = EnqueueBinaryTurnWaiterLocked();
+            }
+            await wait.WaitAsync(cancellation).ConfigureAwait(false);
+        }
+    }
+    private void ExitBinaryCall()
+    {
+        lock (turnSync)
+        {
+            binaryCalls--;
+            binaryReading = false;
+            SignalBinaryTurnLocked();
+        }
+    }
+    private async ValueTask<BinaryTurn> AcquireBinaryWriteTurnAsync(int depth, CancellationToken cancellation)
+    {
+        while (true)
+        {
+            Task? wait = null;
+            lock (turnSync)
+            {
+                if (binaryCalls == depth)
+                {
+                    binaryReading = true;
+                    return new(this, depth);
+                }
+                wait = EnqueueBinaryTurnWaiterLocked();
+            }
+            await wait.WaitAsync(cancellation).ConfigureAwait(false);
+        }
+    }
+    private Task EnqueueBinaryTurnWaiterLocked()
+    {
+        var waiter = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        turnWaiters.Enqueue(waiter);
+        return waiter.Task;
+    }
+    private void SignalBinaryTurnLocked()
+    {
+        while (turnWaiters.TryDequeue(out var waiter)) waiter.TrySetResult();
+    }
+    private sealed class BinaryTurn(RpcConnection connection, int depth) : IDisposable
+    {
+        public void Dispose()
+        {
+            lock (connection.turnSync)
+            {
+                connection.binaryReading = depth > 0;
+                connection.SignalBinaryTurnLocked();
+            }
+        }
     }
     private void CheckOpen() { lock (sync) if (terminal || disposed) throw new IOException("ipc: connection closed", failure); }
     private Outgoing EnterOutgoing()
@@ -329,7 +412,7 @@ public sealed class RpcConnection : IAsyncDisposable
                 }
                 if (run is not null) { try { await run.ConfigureAwait(false); } catch (Exception) { /* RunAsync owns the terminal error. */ } }
                 await outgoingDrained.Task.ConfigureAwait(false);
-                handlerLifetime.Dispose(); lifetime.Dispose(); writes.Dispose(); calls.Dispose();
+                handlerLifetime.Dispose(); lifetime.Dispose(); writes.Dispose();
                 if (disposeFailure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(disposeFailure).Throw();
             }));
         }

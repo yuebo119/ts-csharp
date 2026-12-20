@@ -240,6 +240,18 @@ public sealed class ContentMapperHost : IAsyncDisposable
         stream.Write(rawOptions);
         stream.WriteByte(0);
         stream.Write(DeclaredOptions(entry.Mapper, entry.Options));
+        byte[] outputExtensions = IdentityOutputExtensions(entry.Mapper);
+        if (outputExtensions.Length != 0)
+        {
+            stream.WriteByte(0);
+            stream.Write(outputExtensions);
+        }
+        byte[] include = IdentityInclude(entry.Mapper);
+        if (include.Length != 0)
+        {
+            stream.WriteByte(0);
+            stream.Write(include);
+        }
         byte[] hash = XxHash128.Hash(stream.GetBuffer().AsSpan(0, (int)stream.Length));
         if (entry.Mapper.DynamicConfig)
         {
@@ -256,6 +268,41 @@ public sealed class ContentMapperHost : IAsyncDisposable
         Span<byte> hexadecimal = stackalloc byte[hash.Length * 2];
         Convert.TryToHexStringLower(hash, hexadecimal, out _);
         return Utf8String.Concat(identity, ":"u8, hexadecimal);
+    }
+
+    private static byte[] IdentityOutputExtensions(ContentMapper mapper)
+    {
+        if (mapper.OutputExtensions is not { Count: > 0 } values)
+            return [];
+        using var stream = new MemoryStream();
+        stream.WriteByte((byte)'{');
+        bool first = true;
+        foreach (var pair in values.OrderBy(pair => pair.Key, Utf8StringComparer.Ordinal))
+        {
+            if (!first) stream.WriteByte((byte)',');
+            first = false;
+            byte[] key = ProtocolString(pair.Key), value = ProtocolString(pair.Value);
+            stream.Write(key);
+            stream.WriteByte((byte)':');
+            stream.Write(value);
+        }
+        stream.WriteByte((byte)'}');
+        return stream.ToArray();
+    }
+
+    private static byte[] IdentityInclude(ContentMapper mapper)
+    {
+        if (mapper.Include is not { } include)
+            return [];
+        using var stream = new MemoryStream();
+        stream.WriteByte((byte)'[');
+        for (int i = 0; i < include.Length; i++)
+        {
+            if (i != 0) stream.WriteByte((byte)',');
+            stream.Write(ProtocolString(include[i]));
+        }
+        stream.WriteByte((byte)']');
+        return stream.ToArray();
     }
 
     private void Record(ContentMapper mapper, Utf8String operation, long started)

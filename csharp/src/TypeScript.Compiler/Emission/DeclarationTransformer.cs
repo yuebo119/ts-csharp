@@ -114,7 +114,37 @@ internal sealed partial class DeclarationTransformer : SyntaxRewriter
         if (StripInternal(node)) return ValueTask.FromResult<SyntaxNode?>(null);
         if (node.Parent is SourceFileNode) hasModuleIndicator = true;
         hasScopeMarker = true;
+        if (node.ModuleSpecifier is { } specifier)
+        {
+            var updatedSpecifier = RewriteModuleSpecifier(specifier);
+            if (!ReferenceEquals(updatedSpecifier, specifier))
+            {
+                var updated = Context.Clone(node);
+                updated.ModuleSpecifier = updatedSpecifier;
+                return ValueTask.FromResult<SyntaxNode?>(updated);
+            }
+        }
         return ValueTask.FromResult<SyntaxNode?>(node);
+    }
+
+    private SyntaxNode? RewriteModuleSpecifier(SyntaxNode? input)
+    {
+        if (input is not StringLiteralNode literal || options.RewriteRelativeImportExtensions != true
+            || Context.Program is not { } program)
+            return input;
+        bool caseSensitive = program.UseCaseSensitiveFileNames;
+        var rewrites = ContentMapperRewrites.ForImport(program.ContentMapperExtensionRewrites, source.FileName,
+            literal.Text, program.ContentMapperExtensionForFileName, caseSensitive);
+        if (!ContentMapperRewrites.ShouldRewriteExtension(literal.Text, rewrites, caseSensitive))
+            return input;
+        if (!ContentMapperRewrites.TryFind(rewrites, literal.Text, caseSensitive, out var rewrite)
+            || ContentMapperRewrites.IsIdentity(rewrite, caseSensitive))
+            return input;
+        var result = F.NewStringLiteral(
+            Utf8String.Concat(literal.Text[..(literal.Text.Length - rewrite.Source.Length)], rewrite.Target), literal.TokenFlags);
+        Context.SetOriginal(result, literal);
+        Context.AssignCommentAndSourceMapRanges(result, literal);
+        return result;
     }
 
     private async ValueTask<SyntaxNode?> DeferAsync(SyntaxNode node)

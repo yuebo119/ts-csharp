@@ -4,6 +4,7 @@ using TypeScript.Compiler.Configuration;
 using TypeScript.Compiler.Diagnostics;
 using TypeScript.Compiler.Hosts;
 using TypeScript.Compiler.LanguageServices;
+using TypeScript.Compiler.Mapping;
 using TypeScript.Compiler.Projects;
 using TypeScript.Compiler.Programs;
 
@@ -45,11 +46,15 @@ public sealed partial class ApiSession
             throw new ApiException("ensurePrograms must be true or an array of project IDs", true);
         var openProjects = Documents(value, "openProjects"u8);
         var openFiles = Documents(value, "openFiles"u8);
+        var prepare = ApiJson.Get(value, "prepareAutoImports"u8);
+        var preferences = ApiJson.Get(value, "userPreferences"u8);
         return new()
         {
+            UserPreferences = preferences.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null ? null : UserPreferences.Read(preferences),
             OpenProjects = openProjects.Distinct(host.Comparer).ToArray(), CloseProjects = Documents(value, "closeProjects"u8).Distinct(host.Comparer).ToArray(),
             OpenFiles = openFiles.Distinct(host.Comparer).ToArray(), CloseFiles = Documents(value, "closeFiles"u8).Distinct(host.Comparer).ToArray(),
             EnsureFiles = openFiles,
+            PrepareAutoImports = prepare.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null ? default : Document(prepare),
             CreatePrograms = ApiJson.Array(value, "createPrograms"u8).Select((item, index) =>
                 item.ValueKind == JsonValueKind.Null ? throw new ApiException($"createPrograms[{index}] must not be null") : ReadProgram(item)).ToArray(),
             ReconfigurePrograms = ApiJson.Array(value, "reconfigurePrograms"u8).Select((item, index) => item.ValueKind == JsonValueKind.Null
@@ -62,12 +67,17 @@ public sealed partial class ApiSession
     {
         if (value.ValueKind != JsonValueKind.Object) throw new ApiException("program must not be null");
         var options = ApiJson.Get(value, "options"u8);
-        return new(Documents(value, "rootFiles"u8), ApiJson.CompilerOptions(ApiJson.Get(value, "compilerOptions"u8)))
+        ulong resolverId = ApiJson.UInt64(options, "moduleResolver"u8);
+        var resolverFactory = resolverId == 0 ? null : CreateProgramResolverFactory(resolverId);
+        var references = ApiJson.Get(options, "projectReferences"u8);
+        return new(Documents(value, "rootFiles"u8), ApiJson.RawCompilerOptions(ApiJson.Get(value, "compilerOptions"u8), CurrentDirectory))
         {
-            References = ApiJson.Array(options, "projectReferences"u8).Select(reference => new ProjectReference(
+            References = ApiJson.Array(references).Select(reference => new ProjectReference(
                 ApiJson.String(reference, "path"u8), ApiJson.Boolean(reference, "prepend"u8), ApiJson.Boolean(reference, "circular"u8))
                 { OriginalPath = ApiJson.String(reference, "originalPath"u8) }).ToArray(),
-            ConfigDiagnostics = ApiJson.Array(options, "configFileParsingDiagnostics"u8).Select(ReadDiagnostic).ToArray()
+            HasProjectReferences = references.ValueKind == JsonValueKind.Array,
+            ConfigDiagnostics = ApiJson.Array(options, "configFileParsingDiagnostics"u8).Select(ReadDiagnostic).ToArray(),
+            ResolverFactory = resolverFactory, ResolverId = resolverId
         };
     }
     private static Diagnostic ReadDiagnostic(JsonElement value)
@@ -106,7 +116,8 @@ public sealed partial class ApiSession
     {
         var kind = ApiJson.String(value, "kind"u8);
         var result = new RequestFileSystemOptions(kind == "full"u8 ? RequestFileSystemKind.Full : kind == "layer"u8
-            ? RequestFileSystemKind.Layer : throw new ApiException($"unknown request filesystem kind \"{kind}\""));
+            ? RequestFileSystemKind.Layer : kind == "snapshot"u8 ? RequestFileSystemKind.Snapshot
+            : throw new ApiException($"unknown request filesystem kind \"{kind}\""));
         var files = new Dictionary<Utf8String, Utf8String>(); var directories = new Dictionary<Utf8String, DirectoryEntries>();
         var symlinks = new Dictionary<Utf8String, RequestSymlink>();
         if (ApiJson.Get(value, "files"u8) is { ValueKind: JsonValueKind.Object } contents)
@@ -117,7 +128,37 @@ public sealed partial class ApiSession
         if (ApiJson.Get(value, "symlinks"u8) is { ValueKind: JsonValueKind.Object } links)
             foreach (var link in links.EnumerateObject()) symlinks.Add(JsonStrings.GetName(link),
                 new(ApiJson.String(link.Value, "target"u8), ApiJson.Boolean(link.Value, "host"u8)));
-        return result with { Files = files, Directories = directories, Symlinks = symlinks, RemovedPaths = ApiJson.Strings(value, "removedPaths"u8) };
+        var nestedValue = ApiJson.Get(value, "fileSystem"u8);
+        var nested = nestedValue.ValueKind == JsonValueKind.Object ? ReadFileSystem(nestedValue) : null;
+        return result with
+        {
+            Snapshot = ApiJson.UInt64(value, "snapshot"u8), FileSystem = nested,
+            Files = files, Directories = directories, Symlinks = symlinks, RemovedPaths = ApiJson.Strings(value, "removedPaths"u8)
+        };
+    }
+    private async ValueTask<IFileSystem> CreateRequestFileSystemAsync(RequestFileSystemOptions parameters,
+        IFileSystem baseFileSystem, IFileSystem baseContents, FileChangeSummary changes, CancellationToken cancellation)
+    {
+        if (parameters.Kind == RequestFileSystemKind.Snapshot)
+        {
+            if (parameters.Files.Count != 0 || parameters.Directories.Count != 0
+                || parameters.Symlinks.Count != 0 || parameters.RemovedPaths.Count != 0)
+                throw new ApiException("snapshot filesystem entries must be supplied in fileSystem");
+            if (parameters.FileSystem is { } nested
+                && nested.Kind is not (RequestFileSystemKind.Layer or RequestFileSystemKind.Full))
+                throw new ApiException("only a layer or full filesystem can be applied on top of a snapshot filesystem");
+            cancellation.ThrowIfCancellationRequested();
+            var snapshotId = parameters.Snapshot;
+            await using var pin = Pin(snapshotId);
+            var source = pin.Data.FileSystem;
+            baseFileSystem = RequestFileSystem.Rebase(source, baseFileSystem, baseContents, changes);
+            if (parameters.FileSystem is null) return baseFileSystem;
+            parameters = parameters.FileSystem;
+        }
+        if (parameters.Snapshot != 0 || parameters.FileSystem is not null)
+            throw new ApiException("snapshot and fileSystem are only valid for a snapshot filesystem");
+        try { return RequestFileSystem.Create(parameters, baseFileSystem, CurrentDirectory, changes); }
+        catch (ArgumentException error) { throw new ApiException(error.Message, inner: error); }
     }
     private async ValueTask<RpcResponse> CreateSnapshotAsync(JsonElement parameters, ApiSnapshotData? parent, CancellationToken cancellation)
     {
@@ -128,25 +169,66 @@ public sealed partial class ApiSession
         if (ApiJson.Get(parameters, "fileSystem"u8) is { ValueKind: JsonValueKind.Object } fileRequest)
         {
             var fsOptions = ReadFileSystem(fileRequest);
-            try { source = RequestFileSystem.Create(fsOptions, source ?? fileSystem, CurrentDirectory, changes); }
-            catch (ArgumentException error) { throw new ApiException(error.Message, inner: error); }
-            replace = fsOptions.Kind == RequestFileSystemKind.Full;
+            var baseFileSystem = source ?? fileSystem;
+            var baseContents = parent is null ? fileSystem : parent.Snapshot.FileSystem;
+            source = await CreateRequestFileSystemAsync(fsOptions, baseFileSystem, baseContents, changes, cancellation).ConfigureAwait(false);
+            replace = fsOptions.ReplacesFileSystem;
         }
         request = request with { FileSystemChanges = changes, FileSystem = source, ReplaceFileSystem = replace };
         ProjectWorkspaceSnapshot snapshot;
         try { snapshot = await host.CreateAsync(request, parent?.Snapshot, cancellation).ConfigureAwait(false); }
         catch (ArgumentException error) { throw new ApiException($"failed to {(parent is null ? "create" : "update")} snapshot: {error.Message}", inner: error); }
-        RpcResponse response;
-        try { response = SnapshotResponse(snapshot, parent?.Snapshot, parameters); }
-        catch { await snapshot.DisposeAsync().ConfigureAwait(false); throw; }
-        await RegisterAsync(new(snapshot, snapshot, opens, source)).ConfigureAwait(false);
-        return response;
+        ApiSnapshotData? data = null;
+        try
+        {
+            await PrepareAutoImportsAsync(snapshot, request.PrepareAutoImports, cancellation).ConfigureAwait(false);
+            data = new(snapshot, snapshot, opens, source, this);
+            data.InheritPreparedAutoImports(parent);
+            if (!request.PrepareAutoImports.IsEmpty)
+            {
+                var preparedProject = snapshot.GetDefaultProject(request.PrepareAutoImports)
+                    ?? throw new ApiException($"could not prepare auto-imports for {request.PrepareAutoImports}");
+                data.MarkAutoImportsPrepared(preparedProject, request.PrepareAutoImports, snapshot.UserPreferences);
+            }
+            var response = SnapshotResponse(snapshot, parent?.Snapshot, parameters);
+            await RegisterAsync(data).ConfigureAwait(false);
+            return response;
+        }
+        catch
+        {
+            await snapshot.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+    }
+    private async ValueTask PrepareAutoImportsAsync(ProjectWorkspaceSnapshot snapshot, Utf8String file, CancellationToken cancellation)
+    {
+        if (file.IsEmpty) return;
+        var project = snapshot.GetDefaultProject(file);
+        if (project?.Program is null) throw new ApiException($"could not prepare auto-imports for {file}");
+        var entry = project.Program.SourceFiles.FirstOrDefault(candidate => host.Comparer.Equals(candidate.Syntax.FileName, file))
+            ?? throw new ApiException($"could not prepare auto-imports for {file}");
+        using var request = new ProjectRequest(cancellation);
+        using var lease = await project.Resource!.Checkers.AcquireAsync(ProjectCheckerLifetime.Query, request, entry.Syntax).ConfigureAwait(false);
+        var projection = new DocumentProjection(entry.Syntax, entry.Mapping, PositionEncoding.Utf8);
+        var view = new AutoImportView(project.Program, lease.Checker, projection, snapshot.UserPreferences, cancellation, cache: project.AutoImports);
+        _ = await view.SearchAsync(default).ConfigureAwait(false);
     }
     private RpcResponse SnapshotResponse(ProjectWorkspaceSnapshot snapshot, ProjectWorkspaceSnapshot? previous, JsonElement request) => RpcResponse.Json(writer =>
     {
         writer.WriteStartObject(); writer.WriteNumber("snapshot"u8, snapshot.Id); writer.WritePropertyName("projects"u8); writer.WriteStartArray();
-        foreach (var project in snapshot.Projects)
-            if (project.ConfigLoaded && project.ApiIdentity != previous?.GetProject(project.Id)?.ApiIdentity) WriteProject(writer, project);
+        if (previous is null)
+        {
+            foreach (var project in snapshot.Projects)
+                if (project.ConfigLoaded) WriteProject(writer, project);
+        }
+        else
+        {
+            foreach (var project in snapshot.Projects)
+                if (project.ConfigLoaded && previous.GetProject(project.Id) is null) WriteProject(writer, project);
+            foreach (var project in previous.Projects)
+                if (snapshot.GetProject(project.Id) is { } current && current.ConfigLoaded && current.ApiIdentity != project.ApiIdentity)
+                    WriteProject(writer, current);
+        }
         writer.WriteEndArray();
         if (previous is not null) WriteSnapshotChanges(writer, previous, snapshot);
         writer.WritePropertyName("operation"u8); writer.WriteStartObject();
@@ -200,19 +282,24 @@ public sealed partial class ApiSession
     private void WriteProject(Utf8JsonWriter writer, ProjectSnapshot project)
     {
         writer.WriteStartObject(); ApiJson.String(writer, "id"u8, project.Id);
-        ApiJson.String(writer, "configFileName"u8, project.Kind == ProjectKind.Configured ? project.Configuration.FileName : default);
-        ApiJson.String(writer, "currentDirectory"u8, project.Kind == ProjectKind.Configured ? CompilerPath.DirectoryName(project.Configuration.FileName) : CurrentDirectory);
+        writer.WriteNumber("handle"u8, project.ApiHandle);
+        if (project.Kind == ProjectKind.Configured && !project.Configuration.FileName.IsEmpty)
+            ApiJson.String(writer, "configFileName"u8, NormalizePath(project.Configuration.FileName));
+        ApiJson.String(writer, "currentDirectory"u8, NormalizePath(project.Kind == ProjectKind.Configured
+            ? CompilerPath.DirectoryName(project.Configuration.FileName) : CurrentDirectory));
         writer.WriteBoolean("dirty"u8, project.IsDirty); writer.WritePropertyName("parsedCommandLine"u8); WriteConfiguration(writer, project.Configuration);
-        ApiJson.Strings(writer, "rootFiles"u8, project.Configuration.FileNames);
-        writer.WritePropertyName("compilerOptions"u8); WriteOptions(writer, project.Configuration.ApiOptions ?? project.Configuration.Options, project.Configuration.FileName); writer.WriteEndObject();
+        writer.WriteEndObject();
     }
-    private static void WriteOptions(Utf8JsonWriter writer, CompilerOptions options, Utf8String configFileName = default, bool includeNull = false)
+    private static void WriteOptions(Utf8JsonWriter writer, CompilerOptions options, Utf8String configFileName = default,
+        bool includeNull = false, bool fieldOrder = false)
     {
         writer.WriteStartObject();
-        foreach (var (name, value) in options.Values)
+        var written = new HashSet<Utf8String>();
+        void Write(Utf8String name, JsonElement value)
         {
-            if (!includeNull && value.ValueKind == JsonValueKind.Null) continue;
-            if (name == "configFilePath"u8 && !configFileName.IsEmpty) continue;
+            if (!written.Add(name)) return;
+            if (!includeNull && value.ValueKind == JsonValueKind.Null) return;
+            if (name == "configFilePath"u8 && !configFileName.IsEmpty) return;
             JsonStrings.WriteName(writer, name);
             if (name == "lib"u8 && value.ValueKind == JsonValueKind.Array)
             {
@@ -229,14 +316,21 @@ public sealed partial class ApiSession
                 writer.WriteRawValue(OptionDefinitions.EnumValueJson(identity).Span);
             else ApiJson.Write(writer, value);
         }
+        if (fieldOrder)
+            foreach (var field in OptionDefinitions.CompilerFieldOrder)
+            {
+                var name = Utf8String.FromString(field);
+                if (options.Values.TryGetValue(name, out var value)) Write(name, value);
+            }
+        foreach (var (name, value) in options.Values) Write(name, value);
         if (!configFileName.IsEmpty) ApiJson.String(writer, "configFilePath"u8, configFileName);
         writer.WriteEndObject();
     }
     private static void WriteConfiguration(Utf8JsonWriter writer, ParsedConfig config, bool commandLine = false, bool jsonContent = false)
     {
         writer.WriteStartObject(); ApiJson.Strings(writer, "fileNames"u8, config.FileNames);
-        writer.WritePropertyName("options"u8); WriteOptions(writer, config.ApiOptions ?? config.Options, config.FileName);
-        if (config.References.Length != 0)
+        writer.WritePropertyName("options"u8); WriteOptions(writer, config.ApiOptions ?? config.Options, config.FileName, fieldOrder: true);
+        if (config.HasReferences || config.References.Length != 0)
         {
             writer.WritePropertyName("projectReferences"u8); writer.WriteStartArray();
             foreach (var reference in config.References)
@@ -273,11 +367,13 @@ public sealed partial class ApiSession
         {
             start = Math.Clamp(start, 0, source.Length); end = Math.Clamp(end, start, source.Length);
             ApiJson.String(writer, "fileName"u8, fileName!.Value);
-        }
-        writer.WriteNumber("pos"u8, start); writer.WriteNumber("end"u8, end);
-        if (source is not null)
-        {
-            var first = source.GetLineAndCharacter(start); var last = source.GetLineAndCharacter(end);
+            var positionMap = source.PositionMap;
+            int wireStart = positionMap.Utf8ToUtf16(start), wireEnd = positionMap.Utf8ToUtf16(end);
+            writer.WriteNumber("pos"u8, wireStart); writer.WriteNumber("end"u8, wireEnd);
+            var firstLine = source.GetLineAndCharacter(start); var lastLine = source.GetLineAndCharacter(end);
+            int firstLineStart = source.LineStarts[firstLine.Line], lastLineStart = source.LineStarts[lastLine.Line];
+            var first = (firstLine.Line, positionMap.Utf8ToUtf16(start) - positionMap.Utf8ToUtf16(firstLineStart));
+            var last = (lastLine.Line, positionMap.Utf8ToUtf16(end) - positionMap.Utf8ToUtf16(lastLineStart));
             writer.WritePropertyName("startPosition"u8); Position(first); writer.WritePropertyName("endPosition"u8); Position(last);
             writer.WritePropertyName("sourceLines"u8); writer.WriteStartArray();
             var lines = last.Line - first.Line >= 4 ? new[] { first.Line, first.Line + 1, last.Line - 1, last.Line }
@@ -288,6 +384,10 @@ public sealed partial class ApiSession
                 writer.WriteStartObject(); writer.WriteNumber("line"u8, line); ApiJson.String(writer, "text"u8, source.Text[lineStart..lineEnd]); writer.WriteEndObject();
             }
             writer.WriteEndArray();
+        }
+        else
+        {
+            writer.WriteNumber("pos"u8, start); writer.WriteNumber("end"u8, end);
         }
         writer.WriteNumber("code"u8, (int)diagnostic.Code); writer.WriteNumber("category"u8, (int)diagnostic.Message.Category);
         if (diagnostic.Source is { IsEmpty: false } prefix) ApiJson.String(writer, "source"u8, prefix);

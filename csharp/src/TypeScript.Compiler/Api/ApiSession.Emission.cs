@@ -23,7 +23,7 @@ public sealed partial class ApiSession
             bool fromFile = method == "transpileModuleFromFile"u8 || method == "transpileDeclarationFromFile"u8;
             var fileName = fromFile ? host.FileName(ApiJson.String(parameters, "fileName"u8)) : ApiJson.String(settings, "fileName"u8);
             var input = fromFile ? ReadText(fileName) ?? throw new ApiException($"could not read file \"{fileName}\"") : ApiJson.String(parameters, "input"u8);
-            var compilerOptions = ApiJson.CompilerOptions(ApiJson.Get(settings, "compilerOptions"u8));
+            var compilerOptions = ApiJson.RawCompilerOptions(ApiJson.Get(settings, "compilerOptions"u8), CurrentDirectory);
             var options = new TranspileOptions { CompilerOptions = compilerOptions, FileName = fileName,
                 ReportDiagnostics = ApiJson.Boolean(settings, "reportDiagnostics"u8) };
             var output = method == "transpileDeclaration"u8 || method == "transpileDeclarationFromFile"u8
@@ -49,7 +49,8 @@ public sealed partial class ApiSession
         if (!selected && method != "emit"u8 && method != "emitToString"u8) return null;
         await using var pin = Pin(ApiJson.UInt64(parameters, "snapshot"u8));
         var data = pin.Data;
-        var program = data.Program(ApiJson.String(parameters, "project"u8));
+        ulong projectHandle = ApiJson.UInt64(parameters, "project"u8);
+        var program = data.Program(projectHandle);
         IReadOnlyList<SourceFileNode>? sources = null;
         var only = selected ? method == "getJavaScriptEmit"u8 ? EmitOnly.JavaScript : EmitOnly.Declarations
             : (EmitOnly)ApiJson.UInt32(parameters, "emitOnly"u8);
@@ -67,7 +68,7 @@ public sealed partial class ApiSession
         bool capture = full || method != "emit"u8;
         var files = new List<(Utf8String Name, Utf8String Text, Utf8String Source)>();
         using var checkerRequest = new ProjectRequest(cancellation);
-        using var checkerLease = await data.Project(ApiJson.String(parameters, "project"u8)).Resource!.Checkers
+        using var checkerLease = await data.Project(projectHandle).Resource!.Checkers
             .AcquireAsync(ProjectCheckerLifetime.Diagnostics, checkerRequest);
         var result = await program.EmitWithCheckerAsync(new()
         {

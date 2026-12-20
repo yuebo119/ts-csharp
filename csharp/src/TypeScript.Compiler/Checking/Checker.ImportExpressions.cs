@@ -1,6 +1,7 @@
 using TypeScript.Compiler.Text;
 using TypeScript.Compiler.Ast;
 using TypeScript.Compiler.Binding;
+using TypeScript.Compiler.Configuration;
 using TypeScript.Compiler.Diagnostics;
 using TypeScript.Compiler.Syntax;
 
@@ -37,6 +38,10 @@ internal sealed partial class Checker
         if (node.Arguments is { Count: > 0 } arguments)
         {
             var specifier = arguments[0];
+            var compilerOptions = program.Symbols.Program.Configuration.Options;
+            if (compilerOptions.RewriteRelativeImportExtensions == true && compilerOptions.DisableDynamicImportExtensionRewriting != true
+                && specifier is not (StringLiteralNode or NoSubstitutionTemplateLiteralNode))
+                CheckDynamicImportExtensionRewriting(node);
             var specifierType = await CachedExpressionAsync(specifier, 0, cancellation);
             Type? options = arguments.Count > 1 ? await CachedExpressionAsync(arguments[1], 0, cancellation) : null;
             for (int i = 2; i < arguments.Count; i++)
@@ -96,6 +101,16 @@ internal sealed partial class Checker
                 DiagnosticCode.ADynamicImportCallInES5RequiresThePromiseConstructorMakeSureYouHaveADeclarationForThePromiseConstructorOrIncludeES2015InYourLibOption);
         }
         return promise;
+    }
+
+    private void CheckDynamicImportExtensionRewriting(SyntaxNode node)
+    {
+        foreach (var rewrite in program.Symbols.Program.ContentMapperExtensionRewrites)
+            if (!rewrite.Runtime && rewrite.Source != rewrite.Target)
+            {
+                Error(node, DiagnosticCode.NonLiteralImportPathsCannotBeRewrittenWhenAContentMapperUsesBothIncludeAndAnOutputExtensionsMappingSetDisableDynamicImportExtensionRewritingToDisableRewritingOfNonLiteralImportPaths);
+                return;
+            }
     }
 
     private void ImportCallGrammar(CallExpressionNode node)

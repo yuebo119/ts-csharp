@@ -88,6 +88,11 @@ public sealed partial class LanguageServiceDocument
                 cancellation.ThrowIfCancellationRequested();
                 var source = SemanticSyntax.Source(declaration);
                 if (source is null) continue;
+                if (declaration is SourceFileNode && program.GetFile(source.FileName)?.Mapping is not null)
+                {
+                    results.Add(new(DocumentUris.FromFileName(source.FileName), default, default, origin));
+                    continue;
+                }
                 var name = SyntaxLanguageService.Name(declaration) ?? declaration;
                 int start = name is EmptyStatementNode ? name.Pos : await SyntaxNavigation.GetStartAsync(name, source, cancellation: cancellation);
                 int end = name is EmptyStatementNode ? name.Pos : name.End;

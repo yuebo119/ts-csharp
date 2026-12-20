@@ -17,7 +17,7 @@ public sealed record SourceMap(Utf8String File, Utf8String SourceRoot, IReadOnly
             writer.WriteStartObject();
             writer.WriteNumber("version"u8, 3);
             String("file"u8, File);
-            String("sourceRoot"u8, SourceRoot);
+            if (!SourceRoot.IsEmpty) String("sourceRoot"u8, SourceRoot);
             writer.WriteStartArray("sources"u8);
             foreach (var source in Sources)
                 StringValue(source);

@@ -25,10 +25,15 @@ public readonly record struct AmdDependency(Utf8String Path, Utf8String? Name);
 
 public sealed partial class SourceFileNode
 {
+    private static long nextNodeId;
+    private ulong nodeId = (ulong)Interlocked.Increment(ref nextNodeId);
+    public ulong NodeId => nodeId;
     public Utf8String FileName { get; internal set; } = Utf8String.Empty;
     public SourceText Source { get; internal set; } = new(Utf8String.Empty);
     internal int NodeCount { get; set; }
     public ScriptKind ScriptKind { get; internal set; }
+    public bool JsxExternalModule { get; internal set; }
+    public bool ForceExternalModule { get; internal set; }
     public bool IsDeclarationFile { get; internal set; }
     public IReadOnlyList<Diagnostic> ParseDiagnostics { get; internal set; } = [];
     public IReadOnlyList<CommentDirective> CommentDirectives { get; internal set; } = [];
@@ -44,6 +49,7 @@ public sealed partial class SourceFileNode
     public Utf8String? ModuleName { get; internal set; }
     public bool HasNoDefaultLib { get; internal set; }
     public SyntaxNode? ExternalModuleIndicator { get; internal set; }
+    public SyntaxNode? CommonJsModuleIndicator { get; internal set; }
     public IReadOnlyList<SyntaxNode> Imports { get; internal set; } = [];
     public IReadOnlyList<SyntaxNode> ModuleAugmentations { get; internal set; } = [];
     public IReadOnlyList<Utf8String> AmbientModuleNames { get; internal set; } = [];
@@ -86,6 +92,7 @@ public sealed partial class SourceFileNode
     internal override SyntaxNode ShallowClone()
     {
         var clone = (SourceFileNode)base.ShallowClone();
+        clone.nodeId = (ulong)Interlocked.Increment(ref nextNodeId);
         clone.documentation = null;
         clone.tokens = null;
         clone.ReparsedClones = [];
@@ -122,6 +129,9 @@ public sealed partial class SourceFileNode
                 (documentation ??= new(ReferenceEqualityComparer.Instance))[clonedOwner] = comments;
             }
         ExternalModuleIndicator = original.ExternalModuleIndicator is { } indicator ? copies[indicator] : null;
+        CommonJsModuleIndicator = original.CommonJsModuleIndicator is { } commonJs ? copies[commonJs] : null;
+        JsxExternalModule = original.JsxExternalModule;
+        ForceExternalModule = original.ForceExternalModule;
         Imports = original.Imports.Select(MapReference).ToArray();
         ModuleAugmentations = original.ModuleAugmentations.Select(node => copies[node]).ToArray();
 

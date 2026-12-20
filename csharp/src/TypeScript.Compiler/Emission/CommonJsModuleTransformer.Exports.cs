@@ -73,7 +73,7 @@ internal sealed partial class CommonJsModuleTransformer
     private SyntaxNode Require(SyntaxNode node)
     {
         var name = ModuleUtilities.ExternalModuleName(F, node);
-        return Call(F.NewIdentifier("require"u8), name is null ? [] : [ModuleUtilities.RewriteSpecifier(Context, name, options)!]);
+        return Call(F.NewIdentifier("require"u8), name is null ? [] : [ModuleUtilities.RewriteSpecifier(Context, name, options, source)!]);
     }
     private SyntaxNode ImportStar(SyntaxNode value) => Context.HelperCall(EmitHelpers.ImportStar, "__importStar"u8, [value]);
     private SyntaxNode ImportDefault(SyntaxNode value) => Context.HelperCall(EmitHelpers.ImportDefault, "__importDefault"u8, [value]);

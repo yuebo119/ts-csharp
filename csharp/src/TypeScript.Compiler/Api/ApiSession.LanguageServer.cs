@@ -31,9 +31,26 @@ public sealed partial class ApiSession
             createdPrograms.ExceptWith(request.RemovePrograms);
             createdPrograms.UnionWith(lease.Snapshot.CreatedPrograms.Select(project => project.Id));
             RpcResponse response;
-            try { response = SnapshotResponse(lease.Snapshot, previous?.Data.Snapshot, changes); }
-            catch { await lease.DisposeAsync().ConfigureAwait(false); throw; }
-            await RegisterAsync(new(lease.Snapshot, lease, opens, null)).ConfigureAwait(false);
+            ApiSnapshotData? data = null;
+            try
+            {
+                await PrepareAutoImportsAsync(lease.Snapshot, request.PrepareAutoImports, cancellation).ConfigureAwait(false);
+                data = new(lease.Snapshot, lease, opens, null, this);
+                data.InheritPreparedAutoImports(previous?.Data);
+                if (!request.PrepareAutoImports.IsEmpty)
+                {
+                    var preparedProject = lease.Snapshot.GetDefaultProject(request.PrepareAutoImports)
+                        ?? throw new ApiException($"could not prepare auto-imports for {request.PrepareAutoImports}");
+                    data.MarkAutoImportsPrepared(preparedProject, request.PrepareAutoImports, lease.Snapshot.UserPreferences);
+                }
+                response = SnapshotResponse(lease.Snapshot, previous?.Data.Snapshot, changes);
+            }
+            catch
+            {
+                await lease.DisposeAsync().ConfigureAwait(false);
+                throw;
+            }
+            await RegisterAsync(data).ConfigureAwait(false);
             return response;
         }
         finally { languageServerUpdate.Release(); }

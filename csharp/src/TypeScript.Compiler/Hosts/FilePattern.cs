@@ -8,14 +8,16 @@ internal sealed class FilePattern
     private readonly Utf8String[] parts;
     private readonly bool[] wildcards;
     private readonly bool exclude;
+    private readonly bool matchAllNames;
     private readonly StringComparison comparison;
     public bool Valid { get; }
     public Utf8String SearchRoot { get; }
 
-    public FilePattern(Utf8String pattern, bool caseSensitive, bool exclude = false)
+    public FilePattern(Utf8String pattern, bool caseSensitive, bool exclude = false, bool matchAllNames = false)
     {
         pattern = CompilerPath.RemoveTrailingSeparator(CompilerPath.Normalize(pattern));
         this.exclude = exclude;
+        this.matchAllNames = matchAllNames;
         comparison = caseSensitive ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
         int wildcard = pattern.AsSpan().IndexOfAny((byte)'*', (byte)'?');
         Utf8String last = CompilerPath.BaseName(pattern);
@@ -73,14 +75,14 @@ internal sealed class FilePattern
                     continue;
                 if (parts[i] == Utf8Literals.DoubleAsterisk)
                 {
-                    if (exclude || !(part.Length > 0 && part[0] == (byte)'.') && !Package(part))
+                    if (exclude || matchAllNames || !(part.Length > 0 && part[0] == (byte)'.') && !Package(part))
                         next[i] = true;
                 }
                 else if (wildcards[i])
                 {
-                    if (!exclude && (Package(part) || parts[i][0] is (byte)'*' or (byte)'?' && !part.IsEmpty && part[0] == (byte)'.'))
+                    if (!exclude && !matchAllNames && (Package(part) || parts[i][0] is (byte)'*' or (byte)'?' && !part.IsEmpty && part[0] == (byte)'.'))
                         continue;
-                    if (!exclude && !directory && part.EndsWith(".min.js"u8, comparison) && !parts[i].AsSpan().Contains(".min."u8, comparison))
+                    if (!exclude && !matchAllNames && !directory && part.EndsWith(".min.js"u8, comparison) && !parts[i].AsSpan().Contains(".min."u8, comparison))
                         continue;
                     if (MatchComponent(parts[i], part))
                         next[i + 1] = true;

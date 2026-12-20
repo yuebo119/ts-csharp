@@ -20,7 +20,7 @@ public sealed partial class ApiSession
         if (!diagnosticMethods.Contains(method)) return null;
         await using var pin = Pin(ApiJson.UInt64(parameters, "snapshot"u8));
         var data = pin.Data;
-        var projectId = ApiJson.String(parameters, "project"u8);
+        ulong projectId = ApiJson.UInt64(parameters, "project"u8);
         var program = data.Program(projectId);
         var pool = data.Project(projectId).Resource!.Checkers;
         IReadOnlyList<Diagnostic> diagnostics;

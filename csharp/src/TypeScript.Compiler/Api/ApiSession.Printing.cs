@@ -1,40 +1,95 @@
 using System.Buffers;
 using System.Buffers.Text;
+using System.Globalization;
 using System.Text.Json;
 using TypeScript.Compiler.Emission;
 using TypeScript.Compiler.Ast;
 using TypeScript.Compiler.LanguageServices;
 using TypeScript.Compiler.Protocol;
+using TypeScript.Compiler.Syntax;
 
 namespace TypeScript.Compiler.Api;
 
 public sealed partial class ApiSession
 {
-    private static RpcResponse PrintNode(JsonElement parameters, CancellationToken cancellation)
+    private async ValueTask<RpcResponse> PrintNodeAsync(JsonElement parameters, CancellationToken cancellation)
     {
-        var node = DecodeFactoryNode(parameters, cancellation);
-        var printer = new SyntaxPrinter(new()
+        List<ApiSourceFileLease> leases = [];
+        try
         {
-            PreserveSourceNewlines = ApiJson.Boolean(parameters, "preserveSourceNewlines"u8),
-            NeverAsciiEscape = ApiJson.Boolean(parameters, "neverAsciiEscape"u8),
-            TerminateUnterminatedLiterals = ApiJson.Boolean(parameters, "terminateUnterminatedLiterals"u8),
-        });
-        return RpcResponse.String(printer.Print(node, cancellation: cancellation));
+            var originals = await ResolvePrintOriginalsAsync(parameters, leases, cancellation).ConfigureAwait(false);
+            var emitContext = new EmitContext();
+            var node = DecodeFactoryNode(parameters, cancellation, originals, emitContext);
+            var printer = new SyntaxPrinter(new()
+            {
+                PreserveSourceNewlines = ApiJson.Boolean(parameters, "preserveSourceNewlines"u8),
+                NeverAsciiEscape = ApiJson.Boolean(parameters, "neverAsciiEscape"u8),
+                TerminateUnterminatedLiterals = ApiJson.Boolean(parameters, "terminateUnterminatedLiterals"u8),
+                ParentlessSourceComments = true,
+            }, emitContext);
+            return RpcResponse.String(printer.Print(node, cancellation: cancellation));
+        }
+        finally
+        {
+            foreach (var lease in leases) await lease.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    private async ValueTask<Dictionary<int, SyntaxNode>> ResolvePrintOriginalsAsync(JsonElement parameters,
+        List<ApiSourceFileLease> leases, CancellationToken cancellation)
+    {
+        Dictionary<int, SyntaxNode> originals = [];
+        var nodesValue = ApiJson.Get(parameters, "originalNodes"u8);
+        if (nodesValue.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null) return originals;
+        if (nodesValue.ValueKind != JsonValueKind.Object) throw new ApiException("originalNodes must be an object", true);
+        var filesValue = ApiJson.Get(parameters, "originalFiles"u8);
+        ApiSourceFileDescriptor[] files = filesValue.ValueKind == JsonValueKind.Array
+            ? ApiJson.Array(filesValue).Select(ReadSourceFileDescriptor).ToArray() : [];
+        List<(int Index, uint File, uint NodeIndex)> entries = [];
+        foreach (var property in nodesValue.EnumerateObject())
+        {
+            if (property.Value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined) continue;
+            if (!int.TryParse(property.Name, NumberStyles.Integer, CultureInfo.InvariantCulture, out int index))
+                throw new ApiException($"invalid original node index \"{property.Name}\"", true);
+            uint file = ApiJson.UInt32(property.Value, "file"u8), nodeIndex = ApiJson.UInt32(property.Value, "index"u8);
+            if (file >= files.Length)
+                throw new ApiException($"original node {index} references file {file} outside of originalFiles");
+            entries.Add((index, file, nodeIndex));
+        }
+        var acquired = new ApiSourceFileLease?[files.Length];
+        var attempted = new bool[files.Length];
+        foreach (var entry in entries)
+        {
+            if (!attempted[entry.File])
+            {
+                attempted[entry.File] = true;
+                try { acquired[entry.File] = await AcquireCachedSourceFileAsync(files[entry.File]).ConfigureAwait(false); }
+                catch (ApiException) { acquired[entry.File] = null; }
+                if (acquired[entry.File] is { } lease) leases.Add(lease);
+            }
+            if (acquired[entry.File] is not { } sourceLease) continue;
+            var table = await AstEncoder.GetNodeIndexTableAsync(sourceLease.Source, cancellation).ConfigureAwait(false);
+            if (entry.NodeIndex != 0 && entry.NodeIndex < table.Nodes.Count && table.GetNode(entry.NodeIndex) is { } parsed)
+                originals[entry.Index] = parsed;
+        }
+        return originals;
     }
 
     private async ValueTask<RpcResponse> FormatNodeForInsertionAsync(JsonElement parameters, CancellationToken cancellation)
     {
         await using var pin = Pin(ApiJson.UInt64(parameters, "snapshot"u8));
-        var program = pin.Data.Program(ApiJson.String(parameters, "project"u8));
+        var program = pin.Data.Program(ApiJson.UInt64(parameters, "project"u8));
         var document = ApiJson.Get(parameters, "file"u8);
         var file = program.GetFile(Document(document, program))?.Syntax
             ?? throw new ApiException($"source file not found: {(document.ValueKind == JsonValueKind.Object ? ApiJson.String(document, "uri"u8) : ApiJson.String(document))}");
         var node = DecodeFactoryNode(parameters, cancellation);
-        return RpcResponse.String(await SourceFormatter.FormatNodeForInsertionAsync(node, file, ApiJson.Int32(parameters, "position"u8),
+        int position = file.Source.PositionMap.Utf16ToUtf8(ApiJson.Int32(parameters, "position"u8));
+        return RpcResponse.String(await SourceFormatter.FormatNodeForInsertionAsync(node, file, position,
             pin.Data.Snapshot.UserPreferences.FormatCodeSettings, cancellation).ConfigureAwait(false));
     }
 
-    private static SyntaxNode DecodeFactoryNode(JsonElement parameters, CancellationToken cancellation)
+    private static SyntaxNode DecodeFactoryNode(JsonElement parameters, CancellationToken cancellation,
+        IReadOnlyDictionary<int, SyntaxNode>? originals = null, EmitContext? emitContext = null)
     {
         var bytes = DecodeBase64(ApiJson.String(parameters, "data"u8));
         if (bytes.Length < AstPacket.HeaderSize) throw new ApiException($"failed to decode AST: data too short for header: {bytes.Length} bytes");
@@ -45,7 +100,59 @@ public sealed partial class ApiSession
         // The API prints factory nodes. The wire decoder's parent links are useful to
         // consumers, but the reference API's factory does not attach them for printing.
         foreach (var node in ast.Index.Nodes) if (node is not null) node.Parent = null;
+        if (emitContext is not null)
+        {
+            for (int index = 1; index < ast.Index.Nodes.Count; index++)
+            {
+                if (ast.Index.GetNode((uint)index) is not { } decoded) continue;
+                if (originals is not null && originals.TryGetValue(index, out var original)
+                    && original.Kind == decoded.Kind && decoded is not SourceFileNode && !ReferenceEquals(decoded, original))
+                    emitContext.SetOriginal(decoded, original);
+            }
+            ApplyEmitNodes(parameters, ast, emitContext);
+        }
         return ast.Root;
+    }
+
+    private static void ApplyEmitNodes(JsonElement parameters, DecodedAst ast, EmitContext emitContext)
+    {
+        var nodesValue = ApiJson.Get(parameters, "emitNodes"u8);
+        if (nodesValue.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null) return;
+        if (nodesValue.ValueKind != JsonValueKind.Object) throw new ApiException("emitNodes must be an object", true);
+        int total = 0, used = 0;
+        foreach (var property in nodesValue.EnumerateObject())
+        {
+            total++;
+            if (property.Value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined) continue;
+            if (!int.TryParse(property.Name, NumberStyles.Integer, CultureInfo.InvariantCulture, out int index) || index < 1)
+                continue;
+            var node = index < ast.Index.Nodes.Count ? ast.Index.GetNode((uint)index) : null;
+            if (node is null) continue;
+            used++;
+            var value = property.Value;
+            emitContext.SetFlags(node, (EmitFlags)ApiJson.UInt32(value, "emitFlags"u8));
+            var leading = ReadSyntheticComments(value, "leadingComments"u8, index);
+            if (leading.Count != 0) emitContext.SetLeadingComments(node, leading);
+            var trailing = ReadSyntheticComments(value, "trailingComments"u8, index);
+            if (trailing.Count != 0) emitContext.SetTrailingComments(node, trailing);
+        }
+        if (used != total) throw new ApiException("emitNodes had indices outside of the actual parsed nodes");
+    }
+
+    private static List<SyntheticComment> ReadSyntheticComments(JsonElement value, ReadOnlySpan<byte> name, int nodeIndex)
+    {
+        List<SyntheticComment> comments = [];
+        foreach (var item in ApiJson.Array(value, name))
+        {
+            if (item.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined) continue;
+            int kind = ApiJson.Int32(item, "kind"u8);
+            var commentKind = (SyntaxKind)kind;
+            if (commentKind is not (SyntaxKind.SingleLineCommentTrivia or SyntaxKind.MultiLineCommentTrivia))
+                throw new ApiException($"invalid synthetic comment kind {kind} for node {nodeIndex}");
+            comments.Add(new(commentKind, ApiJson.String(item, "text"u8),
+                ApiJson.Boolean(item, "hasTrailingNewLine"u8), ApiJson.Boolean(item, "hasLeadingNewLine"u8)));
+        }
+        return comments;
     }
 
     private static byte[] DecodeBase64(Utf8String value)

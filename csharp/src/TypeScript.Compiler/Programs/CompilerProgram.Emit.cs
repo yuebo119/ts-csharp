@@ -85,7 +85,7 @@ public sealed partial class CompilerProgram
         {
             cancellation.ThrowIfCancellationRequested();
             if (!SourceFileMayBeEmitted(file) || file.ScriptKind == ScriptKind.JSON) continue;
-            var transform = new DeclarationTransformer(new(), checker, Configuration.Options, cancellation);
+            var transform = new DeclarationTransformer(NewEmitContext(), checker, Configuration.Options, cancellation);
             await transform.VisitAsync(file);
             diagnostics.AddRange(transform.Diagnostics);
         }
@@ -112,12 +112,14 @@ public sealed partial class CompilerProgram
             foreach (var source in targets)
             {
                 if (!SourceFileMayBeEmitted(source) || source.ScriptKind == ScriptKind.JSON) continue;
-                var transform = new DeclarationTransformer(new(), checker, Configuration.Options, cancellation);
+                var transform = new DeclarationTransformer(NewEmitContext(), checker, Configuration.Options, cancellation);
                 await transform.VisitAsync(source);
                 result.AddRange(DiagnosticCollection.SortAndDeduplicate(transform.Diagnostics));
             }
         return result.ToArray();
     }
+
+    internal EmitContext NewEmitContext() => new() { Program = this };
 
     private sealed partial class FileEmitter(CompilerProgram program, Checker checker, SourceFileNode source,
         EmitOptions emitOptions, CancellationToken cancellation)
@@ -180,7 +182,7 @@ public sealed partial class CompilerProgram
                     if (javascriptBlocked) skipped = true;
                     else
                     {
-                        var context = new EmitContext();
+                        var context = program.NewEmitContext();
                         SourceFileNode tree;
                         using (CompilationCapture.Measure("transform"u8))
                             tree = await ScriptTransformer.TransformAsync(source, context, program, checker, cancellation, scriptFeatures);
@@ -326,7 +328,7 @@ public sealed partial class CompilerProgram
 
         private async Task<DeclarationPass> DeclarationPassAsync(EmitOutputPaths paths)
         {
-            var context = new EmitContext();
+            var context = program.NewEmitContext();
             var transform = new DeclarationTransformer(context, checker, options, cancellation, paths.Declaration);
             SourceFileNode tree;
             using (CompilationCapture.Measure("transform"u8))

@@ -248,6 +248,8 @@ public sealed partial class Parser
         file.FileName = options.FileName;
         file.Source = source;
         file.ScriptKind = options.ScriptKind;
+        file.JsxExternalModule = options.JsxExternalModule;
+        file.ForceExternalModule = options.ForceExternalModule;
         file.IsDeclarationFile = CompilerPath.IsDeclarationFile(options.FileName);
         ProcessSourceMetadata(file);
         file.NodeCount = factory.NodeCount;

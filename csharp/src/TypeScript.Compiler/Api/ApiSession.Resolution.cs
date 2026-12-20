@@ -1,5 +1,6 @@
 using System.Text.Json;
 using TypeScript.Compiler.Ast;
+using TypeScript.Compiler.Binding;
 using TypeScript.Compiler.Protocol;
 using TypeScript.Compiler.Resolution;
 using TypeScript.Compiler.Syntax;
@@ -21,7 +22,7 @@ public sealed partial class ApiSession
         if (!resolutionMethods.Contains(method)) return null;
         await using var pin = Pin(ApiJson.UInt64(parameters, "snapshot"u8));
         var data = pin.Data;
-        var program = data.Program(ApiJson.String(parameters, "project"u8));
+        var program = data.Program(ApiJson.UInt64(parameters, "project"u8));
         var config = program.Configuration;
         if (method == "getConfigFileNames"u8) return RpcResponse.Json(writer => ApiJson.Strings(writer,
             config.SourceFile is null ? [] : new[] { config.SourceFile.FileName }.Concat(config.ExtendedConfigFiles.Order(Utf8StringComparer.Ordinal))));
@@ -36,7 +37,7 @@ public sealed partial class ApiSession
                     && data.Snapshot.FileSystem.GetDocument(name) is { } document)
                     source = await Parser.ParseSourceFileAsync(new(name, ScriptKind.JSON), document.Source, cancellation);
             }
-            return await EncodeAsync(source, new() { Path = path, ParseOptions = new(source?.FileName ?? default, ScriptKind.JSON) }, cancellation);
+            return await EncodeAsync(source, new() { Path = path, ParseOptions = new(source?.FileName ?? default, ScriptKind.JSON), ZeroContentHash = true }, cancellation);
         }
         if (method == "getSourceFileMetadata"u8)
         {
@@ -64,6 +65,7 @@ public sealed partial class ApiSession
         {
             var node = await data.ResolveNodeAsync(program, ApiJson.String(parameters, "moduleSpecifier"u8), cancellation);
             if (node is not (StringLiteralNode or NoSubstitutionTemplateLiteralNode)) throw new ApiException("moduleSpecifier must be a StringLiteralLike node");
+            if (SemanticSyntax.SourcePhaseImport(node.Parent)) return RpcResponse.Null;
             var ancestor = node;
             while (ancestor.Parent is not null) ancestor = ancestor.Parent;
             sourceFile = ApiJson.Get(parameters, "sourceFile"u8).ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined)
@@ -104,25 +106,6 @@ public sealed partial class ApiSession
     private static Utf8String LiteralText(SyntaxNode node) => node switch
     { StringLiteralNode literal => literal.Text, NoSubstitutionTemplateLiteralNode literal => literal.Text, _ => default };
 
-    private static void WriteResolution(Utf8JsonWriter writer, ResolvedModule resolution, bool typeReference)
-    {
-        writer.WriteStartObject(); ApiJson.String(writer, "resolvedFileName"u8, resolution.FileName);
-        if (!resolution.OriginalPath.IsEmpty) ApiJson.String(writer, "originalPath"u8, resolution.OriginalPath);
-        if (typeReference) writer.WriteBoolean("primary"u8, resolution.Primary);
-        else
-        {
-            ApiJson.String(writer, "extension"u8, resolution.Extension);
-            writer.WriteBoolean("resolvedUsingTsExtension"u8, resolution.UsingTsExtension);
-            writer.WriteBoolean("resolvedUsingExtraExtensions"u8, resolution.UsingExtraExtension);
-            if (!resolution.AlternateResult.IsEmpty) ApiJson.String(writer, "alternateResult"u8, resolution.AlternateResult);
-        }
-        writer.WriteBoolean("isExternalLibraryImport"u8, resolution.External);
-        if (resolution.PackageId is { Name.IsEmpty: false } package)
-        {
-            writer.WritePropertyName("packageId"u8); writer.WriteStartObject(); ApiJson.String(writer, "name"u8, package.Name);
-            ApiJson.String(writer, "subModuleName"u8, package.SubModuleName); ApiJson.String(writer, "version"u8, package.Version);
-            ApiJson.String(writer, "peerDependencies"u8, package.PeerDependencies); writer.WriteEndObject();
-        }
-        writer.WriteEndObject();
-    }
+    private static void WriteResolution(Utf8JsonWriter writer, ResolvedModule resolution, bool typeReference) =>
+        ApiSession.WriteResolvedModule(writer, resolution, typeReference);
 }

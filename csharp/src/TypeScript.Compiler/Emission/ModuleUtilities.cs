@@ -10,7 +10,7 @@ namespace TypeScript.Compiler.Emission;
 
 internal static class ModuleUtilities
 {
-    internal static SyntaxNode? RewriteSpecifier(EmitContext context, SyntaxNode? node, CompilerOptions options)
+    internal static SyntaxNode? RewriteSpecifier(EmitContext context, SyntaxNode? node, CompilerOptions options, SourceFileNode? sourceFile = null)
     {
         if (options.RewriteRelativeImportExtensions != true
             || node is not (StringLiteralNode or NoSubstitutionTemplateLiteralNode)) return node;
@@ -18,28 +18,65 @@ internal static class ModuleUtilities
         TokenFlags tokenFlags;
         if (node is StringLiteralNode literal) { text = literal.Text; tokenFlags = literal.TokenFlags; }
         else { var template = (NoSubstitutionTemplateLiteralNode)node; text = template.Text; tokenFlags = template.TemplateFlags; }
-        if (!(text.StartsWith("./"u8) || text.StartsWith("../"u8))
-            || text.EndsWith(".d.ts"u8) || text.EndsWith(".d.mts"u8) || text.EndsWith(".d.cts"u8)) return node;
-        int length;
-        Utf8String extension;
-        if (text.EndsWith(".tsx"u8)) { length = 4; extension = options.Jsx == JsxEmit.Preserve ? ".jsx"u8 : ".js"u8; }
-        else if (text.EndsWith(".mts"u8)) { length = 4; extension = ".mjs"u8; }
-        else if (text.EndsWith(".cts"u8)) { length = 4; extension = ".cjs"u8; }
-        else if (text.EndsWith(".ts"u8)) { length = 3; extension = ".js"u8; }
-        else return node;
+        var program = context.Program;
+        bool caseSensitive = program?.UseCaseSensitiveFileNames ?? true;
+        var allRewrites = program?.ContentMapperExtensionRewrites ?? [];
+        Func<Utf8String, Utf8String>? extensionLookup = program is null ? null : program.ContentMapperExtensionForFileName;
+        var rewrites = sourceFile is null ? allRewrites
+            : ContentMapperRewrites.ForImport(allRewrites, sourceFile.FileName, text,
+                extensionLookup, caseSensitive);
+        if (!ContentMapperRewrites.ShouldRewriteExtension(text, rewrites, caseSensitive))
+            return node;
+        Utf8String updated;
+        if (ContentMapperRewrites.TryFind(rewrites, text, caseSensitive, out var rewrite)
+            && !ContentMapperRewrites.IsIdentity(rewrite, caseSensitive))
+            updated = Utf8String.Concat(text[..(text.Length - rewrite.Source.Length)], rewrite.Target);
+        else
+        {
+            int length;
+            Utf8String extension;
+            if (text.EndsWith(".tsx"u8)) { length = 4; extension = options.Jsx == JsxEmit.Preserve ? ".jsx"u8 : ".js"u8; }
+            else if (text.EndsWith(".mts"u8)) { length = 4; extension = ".mjs"u8; }
+            else if (text.EndsWith(".cts"u8)) { length = 4; extension = ".cjs"u8; }
+            else if (text.EndsWith(".ts"u8)) { length = 3; extension = ".js"u8; }
+            else return node;
+            updated = text[..^length] + extension;
+        }
+        if (updated == text)
+            return node;
         SyntaxNode result = node is NoSubstitutionTemplateLiteralNode
-            ? context.Factory.NewNoSubstitutionTemplateLiteral(text[..^length] + extension, tokenFlags)
-            : context.Factory.NewStringLiteral(text[..^length] + extension, tokenFlags);
+            ? context.Factory.NewNoSubstitutionTemplateLiteral(updated, tokenFlags)
+            : context.Factory.NewStringLiteral(updated, tokenFlags);
         context.SetOriginal(result, node);
         context.SetCommentRange(result, new(node.Pos, node.End));
         context.SetSourceMapRange(result, new(node.Pos, node.End));
         return result;
     }
 
-    internal static SyntaxNode RewriteDynamicSpecifier(EmitContext context, SyntaxNode argument, CompilerOptions options)
-        => argument is StringLiteralNode or NoSubstitutionTemplateLiteralNode ? RewriteSpecifier(context, argument, options)!
-            : context.HelperCall(EmitHelpers.RewriteRelativeImportExtensions, "__rewriteRelativeImportExtension"u8,
+    internal static SyntaxNode RewriteDynamicSpecifier(EmitContext context, SyntaxNode argument, CompilerOptions options,
+        SourceFileNode? sourceFile = null)
+    {
+        if (argument is StringLiteralNode or NoSubstitutionTemplateLiteralNode)
+            return RewriteSpecifier(context, argument, options, sourceFile)!;
+        var rewrites = context.Program?.ContentMapperExtensionRewrites ?? [];
+        if (!ContentMapperRewrites.HasRuntimeRewrites(rewrites))
+            return context.HelperCall(EmitHelpers.RewriteRelativeImportExtensions, "__rewriteRelativeImportExtension"u8,
                 options.Jsx == JsxEmit.Preserve ? [argument, context.Factory.NewKeywordExpression(K.TrueKeyword)] : [argument]);
+        var f = context.Factory;
+        List<SyntaxNode> arguments =
+        [
+            argument,
+            f.NewKeywordExpression(options.Jsx == JsxEmit.Preserve ? K.TrueKeyword : K.FalseKeyword)
+        ];
+        var properties = rewrites.Where(rewrite => rewrite.Runtime && rewrite.Source != rewrite.Target)
+            .Select(rewrite => (SyntaxNode)f.NewPropertyAssignment(null,
+                f.NewStringLiteral(rewrite.Source, TokenFlags.None), null, null,
+                f.NewStringLiteral(rewrite.Target, TokenFlags.None))).ToArray();
+        arguments.Add(f.NewObjectLiteralExpression(new(properties), false));
+        if (!(context.Program?.UseCaseSensitiveFileNames ?? true))
+            arguments.Add(f.NewKeywordExpression(K.TrueKeyword));
+        return context.HelperCall(EmitHelpers.RewriteRelativeImportExtensions, "__rewriteRelativeImportExtension"u8, arguments.ToArray());
+    }
 
     internal static SyntaxNode? ExternalModuleName(NodeFactory factory, SyntaxNode node)
     {

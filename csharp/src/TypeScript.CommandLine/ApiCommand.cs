@@ -15,13 +15,13 @@ internal static class ApiCommand
                 string[]? parts = ServerFlags.Split(argument);
                 if (parts is null) break;
                 string name = parts[0];
-                bool boolean = name is "async" or "timing" or "runExternalCode";
+                bool boolean = name is "async" or "timing" or "runExternalCode" or "useCaseSensitiveFileNames";
                 if (name is "h" or "help")
                 {
-                    await Console.Error.WriteLineAsync("Usage: --api [-cwd directory] [-pipe path] [-callbacks names] [-async] [-timing] [-runExternalCode]");
+                    await Console.Error.WriteLineAsync("Usage: --api [-cwd directory] [-pipe path] [-callbacks names] [-useCaseSensitiveFileNames] [-async] [-timing] [-runExternalCode]");
                     return 2;
                 }
-                if (name is not ("cwd" or "pipe" or "callbacks" or "async" or "timing" or "runExternalCode"))
+                if (name is not ("cwd" or "pipe" or "callbacks" or "async" or "timing" or "runExternalCode" or "useCaseSensitiveFileNames"))
                     throw new ArgumentException($"flag provided but not defined: -{name}");
                 string value = parts.Length == 2 ? parts[1] : boolean ? "true" : ++i < args.Length ? args[i]
                     : throw new ArgumentException($"flag needs an argument: -{name}");
@@ -34,6 +34,7 @@ internal static class ApiCommand
                     "callbacks" => options with { Callbacks = value.Length == 0 ? [] : value.Split(',').Select(Utf8String.FromString).ToArray() },
                     "async" => options with { Async = enabled },
                     "timing" => options with { CollectTiming = enabled },
+                    "useCaseSensitiveFileNames" => options with { UseCaseSensitiveFileNames = enabled },
                     _ => options with { RunExternalCode = enabled },
                 };
             }

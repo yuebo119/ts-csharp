@@ -59,8 +59,10 @@ public static class IncrementalOptions
         using (var writer = new Utf8JsonWriter(stream))
         {
             writer.WriteStartObject();
-            foreach (var option in OptionDefinitions.All.Where(option => option.Group == OptionGroup.Compiler && (option.Effects & OptionEffects.BuildInfo) != 0))
+            foreach (var name in OptionDefinitions.CompilerFieldOrder)
             {
+                var option = OptionDefinitions.Find(Utf8String.FromString(name));
+                if (option is null || (option.Effects & OptionEffects.BuildInfo) == 0) continue;
                 if (Value(options, option) is not { } value) continue;
                 count++;
                 JsonStrings.WriteName(writer, option.Name);

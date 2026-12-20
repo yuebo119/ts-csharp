@@ -1,8 +1,10 @@
 using System.Buffers.Text;
+using System.Globalization;
 using TypeScript.Compiler.Ast;
 using TypeScript.Compiler.Binding;
 using TypeScript.Compiler.Checking;
 using TypeScript.Compiler.Hosts;
+using TypeScript.Compiler.LanguageServices;
 using TypeScript.Compiler.Programs;
 using TypeScript.Compiler.Projects;
 using TypeScript.Compiler.Protocol;
@@ -22,16 +24,18 @@ internal sealed class ApiOpenState(Utf8StringComparer comparer)
 
 /// <summary>Registry scopes follow snapshots for symbols and projects for checker-local identities.</summary>
 internal sealed partial class ApiSnapshotData(ProjectWorkspaceSnapshot snapshot, IAsyncDisposable ownership,
-    ApiOpenState opens, IFileSystem? fileSystem)
+    ApiOpenState opens, IFileSystem? fileSystem, ApiSession owner)
 {
     private readonly object sync = new();
-    private readonly Dictionary<ulong, (Symbol Symbol, Utf8String Project)> symbols = [];
-    private readonly Dictionary<Utf8String, ProjectRegistry> projects = [];
+    private readonly Dictionary<ulong, (Symbol Symbol, ulong Project)> symbols = [];
+    private readonly Dictionary<ulong, ProjectRegistry> projects = [];
     private readonly Dictionary<SourceFileNode, AstNodeIndexTable> nodeTables = [];
+    private readonly HashSet<(Utf8String Project, Utf8String File, string Preferences)> preparedAutoImports = [];
     internal ProjectWorkspaceSnapshot Snapshot { get; } = snapshot;
     internal IAsyncDisposable Ownership { get; } = ownership;
     internal ApiOpenState Opens { get; } = opens;
     internal IFileSystem? FileSystem { get; } = fileSystem;
+    internal ApiSession Owner { get; } = owner;
     internal int References = 1;
 
     private sealed class ProjectRegistry
@@ -39,11 +43,47 @@ internal sealed partial class ApiSnapshotData(ProjectWorkspaceSnapshot snapshot,
         internal readonly Dictionary<uint, Type> Types = [];
         internal readonly Dictionary<ulong, Signature> Signatures = [];
     }
-    internal ProjectSnapshot Project(Utf8String id) => Snapshot.GetProject(id) ?? throw new ApiException($"project {id} not found");
-    internal CompilerProgram Program(Utf8String id) => Project(id).Program ?? throw new ApiException("project has no program");
-    internal (ulong Id, Utf8String Project) Register(Symbol symbol, Utf8String project)
+
+    private static string AutoImportPreferenceKey(UserPreferences preferences) => string.Join('\0',
+        preferences.AutoImportEntrypointDirectorySearch?.ToString() ?? "", string.Join('\0', preferences.AutoImportFileExcludePatterns),
+        string.Join('\0', preferences.AutoImportSpecifierExcludeRegexes));
+    internal void MarkAutoImportsPrepared(ProjectSnapshot project, Utf8String file, UserPreferences preferences)
     {
-        if (project.IsEmpty) throw new ArgumentException("A symbol requires a canonical project", nameof(project));
+        lock (sync) preparedAutoImports.Add((project.Id, Snapshot.Host.Path(file), AutoImportPreferenceKey(preferences)));
+    }
+    internal bool IsAutoImportsPrepared(ProjectSnapshot project, Utf8String file, UserPreferences preferences)
+    {
+        lock (sync) return preparedAutoImports.Contains((project.Id, Snapshot.Host.Path(file), AutoImportPreferenceKey(preferences)));
+    }
+    internal void InheritPreparedAutoImports(ApiSnapshotData? previous)
+    {
+        if (previous is null) return;
+        (Utf8String Project, Utf8String File, string Preferences)[] entries;
+        lock (previous.sync) entries = previous.preparedAutoImports.ToArray();
+        string key = AutoImportPreferenceKey(Snapshot.UserPreferences);
+        lock (sync)
+            foreach (var entry in entries)
+            {
+                if (entry.Preferences != key) continue;
+                var before = previous.Snapshot.GetProject(entry.Project);
+                var after = Snapshot.GetProject(entry.Project);
+                if (before?.Program is null || after?.Program is null || !ReferenceEquals(before.Program, after.Program)) continue;
+                if (!after.Program.SourceFiles.Any(file => Snapshot.Host.Comparer.Equals(Snapshot.Host.Path(file.Syntax.FileName), entry.File))) continue;
+                preparedAutoImports.Add(entry);
+            }
+    }
+
+    internal ProjectSnapshot Project(ulong handle)
+    {
+        foreach (var project in Snapshot.Projects)
+            if (project.ApiHandle == handle)
+                return project;
+        throw new ApiException($"project {handle} not found");
+    }
+    internal CompilerProgram Program(ulong handle) => Project(handle).Program ?? throw new ApiException("project has no program");
+    internal (ulong Id, ulong Project) Register(Symbol symbol, ulong project)
+    {
+        if (project == 0) throw new ArgumentException("A symbol requires a canonical project", nameof(project));
         lock (sync)
         {
             ulong id = (ulong)symbol.Id;
@@ -52,13 +92,13 @@ internal sealed partial class ApiSnapshotData(ProjectWorkspaceSnapshot snapshot,
             return (id, existing.Project);
         }
     }
-    private ProjectRegistry Registry(Utf8String id)
+    private ProjectRegistry Registry(ulong id)
     {
-        if (id.IsEmpty) throw new ApiException("empty project ID");
+        if (id == 0) throw new ApiException("empty project ID");
         if (!projects.TryGetValue(id, out var registry)) projects.Add(id, registry = new());
         return registry;
     }
-    internal uint Register(Type type, Utf8String project)
+    internal uint Register(Type type, ulong project)
     {
         lock (sync)
         {
@@ -68,7 +108,7 @@ internal sealed partial class ApiSnapshotData(ProjectWorkspaceSnapshot snapshot,
             types[type.Id] = type; return type.Id;
         }
     }
-    internal uint Register(Signature signature, Utf8String project)
+    internal uint Register(Signature signature, ulong project)
     {
         lock (sync)
         {
@@ -78,15 +118,15 @@ internal sealed partial class ApiSnapshotData(ProjectWorkspaceSnapshot snapshot,
             signatures[signature.Id] = signature; return signature.Id;
         }
     }
-    internal (Symbol Symbol, Utf8String Project) Symbol(ulong id)
+    internal (Symbol Symbol, ulong Project) Symbol(ulong id)
     {
         if (id == 0) throw new ApiException("empty symbol handle");
         lock (sync) return symbols.TryGetValue(id, out var symbol) ? symbol : throw new ApiException($"symbol handle {id} not found in snapshot registry");
     }
-    internal Type Type(Utf8String project, uint id)
+    internal Type Type(ulong project, uint id)
     {
         if (id == 0) throw new ApiException("empty type handle");
-        if (project.IsEmpty) throw new ApiException($"empty project ID for type handle {id}");
+        if (project == 0) throw new ApiException($"empty project ID for type handle {id}");
         lock (sync)
         {
             if (!projects.TryGetValue(project, out var registry))
@@ -95,10 +135,10 @@ internal sealed partial class ApiSnapshotData(ProjectWorkspaceSnapshot snapshot,
                 : throw new ApiException($"type handle {id} not found in project registry");
         }
     }
-    internal Signature Signature(Utf8String project, ulong id)
+    internal Signature Signature(ulong project, ulong id)
     {
         if (id == 0) throw new ApiException("empty signature handle");
-        if (project.IsEmpty) throw new ApiException($"empty project ID for signature handle {id}");
+        if (project == 0) throw new ApiException($"empty project ID for signature handle {id}");
         lock (sync)
         {
             if (!projects.TryGetValue(project, out var registry))
@@ -114,25 +154,47 @@ internal sealed partial class ApiSnapshotData(ProjectWorkspaceSnapshot snapshot,
         lock (sync) nodeTables[source] = table;
         return table;
     }
+    internal static SourceFileNode? SourceFileOf(SyntaxNode node)
+    {
+        SyntaxNode? current = node;
+        while (current.Parent is { } parent) current = parent;
+        return current as SourceFileNode;
+    }
+    internal static SourceFileNode? SymbolOwnerFile(Symbol symbol)
+    {
+        if ((symbol.Flags & SymbolFlags.Transient) != 0) return null;
+        var current = symbol;
+        if (current.Declarations.Count == 0)
+        {
+            if ((current.Flags & SymbolFlags.Prototype) == 0 || current.Parent is null) return null;
+            current = current.Parent;
+            if ((current.Flags & SymbolFlags.Transient) != 0 || current.Declarations.Count == 0) return null;
+        }
+        if (current.Declarations[0] is not { } declaration) return null;
+        return SourceFileOf(declaration);
+    }
     internal async ValueTask<Utf8String> NodeHandleAsync(SyntaxNode node, CancellationToken cancellation)
     {
-        SyntaxNode source = node;
-        while (source.Parent is not null) source = source.Parent;
-        if (source is not SourceFileNode file) throw new ApiException("node has no source file");
+        var file = SourceFileOf(node) ?? throw new ApiException("node has no source file");
         uint index = (await NodeTableAsync(file, cancellation).ConfigureAwait(false)).GetIndex(node);
         if (index == 0) throw new ApiException("node is not in the source file index");
-        return Utf8String.Format(index) + "."u8 + Utf8String.Format((uint)node.Kind) + "."u8 + Snapshot.Host.Path(file.FileName);
+        return Utf8String.Format(index) + "."u8 + Utf8String.Format((uint)node.Kind) + ".#"u8
+            + Utf8String.Format(file.NodeId) + "."u8 + Snapshot.Host.Path(file.FileName);
     }
     internal async ValueTask<SyntaxNode> ResolveNodeAsync(CompilerProgram program, Utf8String handle, CancellationToken cancellation)
     {
         int first = handle.IndexOf((byte)'.');
-        int second = first < 0 ? -1 : handle[(first + 1)..].IndexOf((byte)'.');
-        if (first < 0 || second < 0 || !Utf8Parser.TryParse(handle.Span[..first], out uint index, out int consumed) || consumed != first)
+        if (first < 0) throw new ApiException($"invalid node handle \"{handle}\"");
+        if (!Utf8Parser.TryParse(handle.Span[..first], out uint index, out int consumed) || consumed != first)
             throw new ApiException($"invalid node handle \"{handle}\"");
-        var path = handle[(first + second + 2)..];
-        var file = program.GetFileByPath(path)?.Syntax;
-        // Kind is informational in the API handle; only the index and canonical path select a node.
-        var node = file is null ? null : (await NodeTableAsync(file, cancellation).ConfigureAwait(false)).GetNode(index);
+        var fileText = handle[(first + 1)..];
+        if (fileText.Length < 2 || fileText[0] != '#'
+            || !Utf8Parser.TryParse(fileText[1..], out ulong nodeId, out int fileConsumed) || fileConsumed != fileText.Length - 1 || nodeId == 0)
+            throw new ApiException($"invalid node handle \"{handle}\"");
+        var file = program.GetFileByNodeId(nodeId)?.Syntax;
+        if (file is null)
+            throw new ApiException($"node handle \"{handle}\" could not be resolved (file may not be loaded or handle may be stale)");
+        var node = (await NodeTableAsync(file, cancellation).ConfigureAwait(false)).GetNode(index);
         return node ?? throw new ApiException($"node handle \"{handle}\" could not be resolved (file may not be loaded or handle may be stale)");
     }
 }

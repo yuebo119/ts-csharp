@@ -76,8 +76,81 @@ public sealed partial class Parser
         file.LibReferenceDirectives = libs.AsReadOnly();
         file.AmdDependencies = dependencies.AsReadOnly();
         file.ExternalModuleIndicator = FindExternalModuleIndicator(file, options.ForceExternalModule, options.JsxExternalModule);
+        if (file.ScriptKind is ScriptKind.JS or ScriptKind.JSX
+            && (file.ExternalModuleIndicator is null || ReferenceEquals(file.ExternalModuleIndicator, file)))
+        {
+            foreach (SyntaxNode node in file.DescendantsAndSelf())
+                if (IsCommonJSModuleIndicator(node))
+                {
+                    file.CommonJsModuleIndicator = node;
+                    break;
+                }
+        }
         CollectModuleReferences(file);
     }
+
+    private static bool IsCommonJSModuleIndicator(SyntaxNode node) => node switch
+    {
+        BinaryExpressionNode { OperatorToken.Kind: K.EqualsToken } binary => IsCommonJSAssignment(binary),
+        CallExpressionNode call => IsRequireCall(call) || IsDefinePropertyExportsCall(call),
+        _ => false
+    };
+
+    private static bool IsCommonJSAssignment(BinaryExpressionNode binary)
+    {
+        if (binary.Left is not (PropertyAccessExpressionNode or ElementAccessExpressionNode))
+            return false;
+        if (IsModuleExports(binary.Left))
+            return binary.Right is not IdentifierNode { Text.Span: var text } || !text.SequenceEqual("exports"u8);
+        return (IsExportsIdentifier(AccessBase(binary.Left)) || IsModuleExports(AccessBase(binary.Left)))
+            && AccessName(binary.Left) is not null;
+    }
+
+    private static bool IsRequireCall(CallExpressionNode call) =>
+        call.Expression is IdentifierNode { Text.Span: var text } && text.SequenceEqual("require"u8)
+        && call.Arguments?.Count == 1;
+
+    private static bool IsDefinePropertyExportsCall(CallExpressionNode call) =>
+        call.Expression is PropertyAccessExpressionNode
+        {
+            Expression: IdentifierNode { Text.Span: var target },
+            Name: IdentifierNode { Text.Span: var name }
+        }
+        && target.SequenceEqual("Object"u8) && name.SequenceEqual("defineProperty"u8)
+        && call.Arguments is { Count: 3 } arguments
+        && arguments[1] is StringLiteralNode or NoSubstitutionTemplateLiteralNode or NumericLiteralNode
+        && (IsExportsIdentifier(arguments[0]) || IsModuleExports(arguments[0]));
+
+    private static SyntaxNode? AccessBase(SyntaxNode? node) => node switch
+    {
+        PropertyAccessExpressionNode property => property.Expression,
+        ElementAccessExpressionNode element => element.Expression,
+        _ => null
+    };
+
+    private static SyntaxNode? AccessName(SyntaxNode? node) => node switch
+    {
+        PropertyAccessExpressionNode { Name: IdentifierNode name } => name,
+        ElementAccessExpressionNode element => SkipParentheses(element.ArgumentExpression) is
+            StringLiteralNode or NoSubstitutionTemplateLiteralNode or NumericLiteralNode ? SkipParentheses(element.ArgumentExpression) : null,
+        _ => null
+    };
+
+    private static SyntaxNode SkipParentheses(SyntaxNode? node)
+    {
+        while (node is ParenthesizedExpressionNode parenthesized)
+            node = parenthesized.Expression;
+        return node!;
+    }
+
+    private static bool IsExportsIdentifier(SyntaxNode? node) =>
+        node is IdentifierNode { Text.Span: var text } && text.SequenceEqual("exports"u8);
+
+    private static bool IsModuleExports(SyntaxNode? node) =>
+        AccessBase(node) is IdentifierNode { Text.Span: var text } && text.SequenceEqual("module"u8)
+        && AccessName(node) is { } name && name is IdentifierNode { Text.Span: var exportText } && exportText.SequenceEqual("exports"u8)
+            || AccessBase(node) is IdentifierNode { Text.Span: var text2 } && text2.SequenceEqual("module"u8)
+                && AccessName(node) is StringLiteralNode { Text.Span: var literalText } && literalText.SequenceEqual("exports"u8);
 
     private void CollectModuleReferences(SourceFileNode file)
     {

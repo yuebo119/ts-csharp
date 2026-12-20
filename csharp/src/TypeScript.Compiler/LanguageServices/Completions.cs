@@ -55,9 +55,10 @@ public sealed partial class LanguageServiceDocument
     }
 
     internal ValueTask<CompletionList?> GetCompletionsAtPositionAsync(ProjectSnapshot project, int position,
-        UserPreferences preferences, Utf8String? triggerCharacter, bool includeSymbols, CancellationToken cancellation)
+        UserPreferences preferences, Utf8String? triggerCharacter, bool includeSymbols, CancellationToken cancellation,
+        bool? autoImportsAvailable = null)
         => CompletionsAtPositionAsync(project, projections[0], position, new(), preferences, triggerCharacter, includeSymbols,
-            project.Kind != ProjectKind.Synthetic, cancellation);
+            autoImportsAvailable ?? project.Kind != ProjectKind.Synthetic, cancellation);
 
     private async ValueTask<CompletionList?> CompletionsAtPositionAsync(ProjectSnapshot? project, DocumentProjection projection, int position,
         CompletionCapabilities capabilities, UserPreferences preferences, Utf8String? triggerCharacter, bool includeSymbols, bool autoImportsAvailable, CancellationToken cancellation)

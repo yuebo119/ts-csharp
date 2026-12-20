@@ -46,7 +46,21 @@ public static class CompilerPath
                 return 3;
         }
         if (first == '^' && path.Length > 1 && path[1] == '/')
+        {
+            ReadOnlySpan<byte> prefix = "^/~ts-uri~/"u8;
+            if (path.StartsWith(prefix))
+            {
+                int schemeEnd = path[prefix.Length..].IndexOf((byte)'/');
+                if (schemeEnd >= 0)
+                {
+                    int authorityStart = prefix.Length + schemeEnd + 1;
+                    int authorityEnd = path[authorityStart..].IndexOf((byte)'/');
+                    if (authorityEnd >= 0) return authorityStart + authorityEnd + 1;
+                    return ~path.Length;
+                }
+            }
             return 2;
+        }
         int scheme = path.IndexOf("://"u8, StringComparison.Ordinal);
         if (scheme < 0)
             return 0;

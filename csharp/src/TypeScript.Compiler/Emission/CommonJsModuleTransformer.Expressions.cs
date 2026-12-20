@@ -93,9 +93,8 @@ internal sealed partial class CommonJsModuleTransformer
             var moduleName = ModuleUtilities.ExternalModuleName(F, node);
             var first = await VisitAsync(node.Arguments is { Count: > 0 } ? node.Arguments[0] : null);
             SyntaxNode? argument = moduleName is StringLiteralNode module && (first is not StringLiteralNode literal || module.Text != literal.Text) ? moduleName
-                : first is not null && rewrite ? first is StringLiteralNode ? ModuleUtilities.RewriteSpecifier(Context, first, options)
-                    : Context.HelperCall(EmitHelpers.RewriteRelativeImportExtensions, "__rewriteRelativeImportExtension"u8,
-                        options.Jsx == JsxEmit.Preserve ? [first, F.NewKeywordExpression(K.TrueKeyword)] : [first]) : first;
+                : first is not null && rewrite ? first is StringLiteralNode ? ModuleUtilities.RewriteSpecifier(Context, first, options, source)
+                    : ModuleUtilities.RewriteDynamicSpecifier(Context, first, options, source) : first;
             bool sync = argument is not null && (argument is IdentifierNode || !TransformSyntax.SimpleCopiable(argument));
             var resolve = Call(Property(F.NewIdentifier("Promise"u8), "resolve"u8), sync ? [F.NewTemplateExpression(
                 F.NewTemplateHead(default, default, TokenFlags.None), new([F.NewTemplateSpan(argument, F.NewTemplateTail(default, default, TokenFlags.None))]))] : []);
@@ -112,7 +111,7 @@ internal sealed partial class CommonJsModuleTransformer
             for (int i = 0; i < node.Arguments!.Count; i++)
             {
                 var argument = (await VisitAsync(node.Arguments[i]))!;
-                arguments.Add(i == 0 ? ModuleUtilities.RewriteDynamicSpecifier(Context, argument, options) : argument);
+                arguments.Add(i == 0 ? ModuleUtilities.RewriteDynamicSpecifier(Context, argument, options, source) : argument);
             }
             result.Arguments = new(arguments.ToArray(), node.Arguments.Pos, node.Arguments.End);
             return result;

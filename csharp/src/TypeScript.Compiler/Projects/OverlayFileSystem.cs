@@ -105,7 +105,7 @@ public sealed class OverlayFileSystem : IFileSystem
     {
         internal FileChange? Open, Close;
         internal List<FileChange> Changes = [];
-        internal bool WatchChanged, Saved, Created, Deleted;
+        internal bool WatchChanged, WatchObserved, Saved, SaveObserved, Created, Deleted;
     }
 
     public (OverlayFileSystem FileSystem, FileChangeSummary Summary) Apply(
@@ -124,6 +124,8 @@ public sealed class OverlayFileSystem : IFileSystem
             Utf8String path = Path(change.FileName);
             if (!grouped.TryGetValue(path, out var events)) grouped.Add(path, events = new());
             else if (events.Open is not null) throw new InvalidOperationException("An open must be the last event for its document");
+            if (change.Kind is FileChangeKind.WatchCreate or FileChangeKind.WatchChange or FileChangeKind.WatchDelete)
+                events.WatchObserved = true;
             if (change.Kind is FileChangeKind.WatchCreate or FileChangeKind.WatchChange or FileChangeKind.WatchDelete
                 && !path.Contains("/node_modules/"u8)) summary.IncludesWatchChangeOutsideNodeModules = true;
             switch (change.Kind)
@@ -139,7 +141,7 @@ public sealed class OverlayFileSystem : IFileSystem
                     if (events.Close is not null) throw new InvalidOperationException("Cannot change a closed document");
                     events.Changes.Add(change); events.Saved = events.WatchChanged = false;
                     break;
-                case FileChangeKind.Save: events.Saved = true; break;
+                case FileChangeKind.Save: events.Saved = true; events.SaveObserved = true; break;
                 case FileChangeKind.WatchCreate:
                     if (events.Deleted) { events.Deleted = false; events.WatchChanged = true; }
                     else events.Created = true;
@@ -157,6 +159,8 @@ public sealed class OverlayFileSystem : IFileSystem
         foreach (var (path, events) in grouped)
         {
             next.TryGetValue(path, out var document);
+            if (events.SaveObserved || events.WatchChanged || (next.ContainsKey(path) || events.Open is not null) && events.WatchObserved)
+                summary.DiskChanged.Add(path);
             if (events.Open is { } opened)
             {
                 if (!summary.Opened.IsEmpty || !summary.Reopened.IsEmpty)

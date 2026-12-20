@@ -25,7 +25,7 @@ public sealed partial class CompilerProgram
     {
         var file = GetFile(source.FileName) ?? throw new ArgumentException("Source belongs to another program", nameof(source));
         var options = ProjectReferences.Find(source.FileName)?.Project.Options ?? Configuration.Options;
-        return Builder.ImpliedMode(source.FileName, options, file.ImpliedFormat, file.PackageType) switch
+        return Builder.ImpliedMode(ModuleFormatFileName(source), options, file.ImpliedFormat, file.PackageType) switch
         {
             ReferenceResolutionMode.Require => ModuleOptionKind.CommonJS,
             ReferenceResolutionMode.Import => ModuleOptionKind.ESNext,
@@ -36,7 +36,7 @@ public sealed partial class CompilerProgram
     internal ReferenceResolutionMode ImpliedFormatForEmit(SourceFileNode source)
     {
         var file = GetFile(source.FileName) ?? throw new ArgumentException("Source belongs to another program", nameof(source));
-        return Builder.ImpliedMode(source.FileName, ProjectReferences.Find(source.FileName)?.Project.Options ?? Configuration.Options,
+        return Builder.ImpliedMode(ModuleFormatFileName(source), ProjectReferences.Find(source.FileName)?.Project.Options ?? Configuration.Options,
             file.ImpliedFormat, file.PackageType);
     }
 
@@ -44,9 +44,10 @@ public sealed partial class CompilerProgram
     {
         var file = GetFile(source.FileName) ?? throw new ArgumentException("Source belongs to another program", nameof(source));
         var options = ProjectReferences.Find(source.FileName)?.Project.Options ?? Configuration.Options;
+        Utf8String formatFileName = ModuleFormatFileName(source);
         return specifier is null
-            ? Builder.DefaultMode(source.FileName, options, file.ImpliedFormat, file.PackageType)
-            : Builder.UsageMode(specifier, source.FileName, options, file.ImpliedFormat, file.PackageType);
+            ? Builder.DefaultMode(formatFileName, options, file.ImpliedFormat, file.PackageType)
+            : Builder.UsageMode(specifier, formatFileName, options, file.ImpliedFormat, file.PackageType);
     }
 
     private sealed partial class Builder
@@ -63,7 +64,7 @@ public sealed partial class CompilerProgram
             if (extension == Utf8Literals.Json)
                 return project.Options.ResolveJsonModule ?? Resolver(project).ResolutionKind == Utf8Literals.Bundler
                 || project.Options.Module is ModuleOptionKind.Node20 or ModuleOptionKind.NodeNext;
-            return config.ContentMappers.Any(m => m.Extensions.Any(e => path.EndsWith(e, StringComparison.Ordinal)));
+            return MapperMatcherFor(project).HasRegisteredExtension(path);
         }
 
         private Utf8String RootPath(Utf8String path)

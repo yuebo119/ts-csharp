@@ -23,6 +23,10 @@ public sealed record PrinterOptions
     public bool NeverAsciiEscape { get; init; }
     public bool PreserveSourceNewlines { get; init; }
     public bool TerminateUnterminatedLiterals { get; init; }
+    // API printNode decodes factory nodes without parent links. The reference printer's
+    // parentless source-file path therefore queries the first statement's leading comments
+    // twice; keep that observable output instead of folding header comments on ResumePosition.
+    internal bool ParentlessSourceComments { get; init; }
     public Func<Utf8String, bool>? HasGlobalName { get; init; }
     public Func<SourceFileNode, int, SourceMapPosition?>? MapSourcePosition { get; init; }
 }
@@ -737,8 +741,8 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
         state.InExtends = !parenthesized && enclosing is not null && InExtendsForChild(enclosing.Node, node);
         // Without source comments or synthetic comments the per-node comment side-table probes
         // below can only return empty lists; fold both into the state flag.
-        state.Comments = !functionBody && !commentsDisabled && sourceFile is not null && node is not SourceFileNode
-            && (sourceHasComments || context.CommentCount != 0);
+        state.Comments = !functionBody && !commentsDisabled && node is not SourceFileNode
+            && (sourceFile is not null && sourceHasComments || context.CommentCount != 0);
         state.Maps = !functionBody && !mapsDisabled && sourceFile is not null && sourceMap is not null && node is not SourceFileNode;
         state.OldCommentsDisabled = commentsDisabled;
         state.OldMapsDisabled = mapsDisabled;
@@ -1583,7 +1587,7 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
     private void EmitSourceFile(SourceFileNode file)
     {
         writer.WriteLine();
-        if ((file.Flags & NodeFlags.Synthesized) == 0 && file.ScriptKind != ScriptKind.JSON && file.Source.Text.Span.StartsWith("#!"u8))
+        if (file.Pos >= 0 && file.End >= 0 && file.ScriptKind != ScriptKind.JSON && file.Source.Text.Span.StartsWith("#!"u8))
         {
             int end = file.Source.Text.Span.IndexOfAny((byte)'\r', (byte)'\n');
             writer.Write(file.Source.Text.Span[..(end < 0 ? file.Source.Length : end)]);

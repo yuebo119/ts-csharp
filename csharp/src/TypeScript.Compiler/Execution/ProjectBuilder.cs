@@ -136,6 +136,51 @@ public sealed partial class ProjectBuilder : IAsyncDisposable
         finally { gate.Release(); }
     }
 
+    internal bool HasGraph => hasBuilt && buildOrder.Count != 0;
+
+    internal async ValueTask<BuildResult?> TryCleanCachedAsync(IReadOnlyList<Utf8String> projectPaths, BuildOptions options,
+        CancellationToken cancellation = default)
+    {
+        await gate.WaitAsync(cancellation).ConfigureAwait(false);
+        try
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            if (!HasGraph) return null;
+            var selected = new HashSet<ProjectTask>();
+            if (projectPaths.Count == 0)
+                foreach (var task in buildOrder) selected.Add(task);
+            else
+            {
+                foreach (var raw in projectPaths)
+                {
+                    Utf8String path = CompilerPath.Resolve(currentDirectory, raw);
+                    if (!path.EndsWith(".json"u8, StringComparison.OrdinalIgnoreCase))
+                        path = CompilerPath.Combine(path, "tsconfig.json"u8);
+                    if (!projects.TryGetValue(path, out var root)) return null;
+                    void Add(ProjectTask task)
+                    {
+                        if (!selected.Add(task)) return;
+                        foreach (var upstream in task.Upstream) Add(upstream);
+                    }
+                    Add(root);
+                }
+            }
+            var cleanOptions = options with { Clean = true };
+            var results = new List<ProjectBuildResult>();
+            foreach (var task in buildOrder)
+            {
+                if (!selected.Contains(task)) continue;
+                cancellation.ThrowIfCancellationRequested();
+                var result = await BuildProjectAsync(task, cleanOptions, cancellation).ConfigureAwait(false);
+                task.Result = result;
+                results.Add(result);
+            }
+            return new(results.Select(result => result.ExitStatus).DefaultIfEmpty().Max(), results,
+                results.SelectMany(result => result.Diagnostics).ToArray(), results.SelectMany(result => result.Messages).ToArray());
+        }
+        finally { gate.Release(); }
+    }
+
     private async ValueTask<(List<ProjectTask> Order, List<Diagnostic> Errors)> CreateGraphAsync(IReadOnlyList<Utf8String> paths, CancellationToken cancellation)
     {
         var previous = WatchMode ? new Dictionary<Utf8String, ProjectTask>(projects, comparer) : new(comparer);

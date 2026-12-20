@@ -2,14 +2,18 @@ using TypeScript.Compiler.Hosts;
 
 namespace TypeScript.Compiler.Projects;
 
-public enum RequestFileSystemKind { Full, Layer }
+public enum RequestFileSystemKind { Full, Layer, Snapshot }
 public sealed record RequestSymlink(Utf8String Target, bool Host = false);
 public sealed record RequestFileSystemOptions(RequestFileSystemKind Kind)
 {
+    public ulong Snapshot { get; init; }
+    public RequestFileSystemOptions? FileSystem { get; init; }
     public IReadOnlyDictionary<Utf8String, Utf8String> Files { get; init; } = new Dictionary<Utf8String, Utf8String>();
     public IReadOnlyDictionary<Utf8String, DirectoryEntries> Directories { get; init; } = new Dictionary<Utf8String, DirectoryEntries>();
     public IReadOnlyDictionary<Utf8String, RequestSymlink> Symlinks { get; init; } = new Dictionary<Utf8String, RequestSymlink>();
     public IReadOnlyList<Utf8String> RemovedPaths { get; init; } = [];
+    public bool ReplacesFileSystem => Kind == RequestFileSystemKind.Full
+        || Kind == RequestFileSystemKind.Snapshot && FileSystem?.Kind == RequestFileSystemKind.Full;
 }
 
 /// <summary>An immutable, compacted API filesystem. Explicit directory listings are complete, ordered results.</summary>
@@ -24,6 +28,7 @@ public sealed partial class RequestFileSystem : IFileSystem, ICompilerSourceProv
     {
         internal Entry? Entry;
         internal Fallback Fallback;
+        internal Utf8String FallbackPath;
         internal Dictionary<Utf8String, PathNode> Children = [];
         internal bool HasSymlinks;
         internal bool ReplacesSubtree => Entry is FileData or LinkData;
@@ -77,12 +82,44 @@ public sealed partial class RequestFileSystem : IFileSystem, ICompilerSourceProv
             node.Entry ??= new LinkData(absolute, Absolute(link.Target, CompilerPath.DirectoryName(absolute)), link.Host);
         }
         foreach (var directory in listedDirectories) result.RegisterDirectory(directory);
-        foreach (var path in options.RemovedPaths) result.Ensure(result.Path(result.Absolute(path))).Fallback = Fallback.Missing;
+        foreach (var path in options.RemovedPaths)
+        {
+            var absolute = result.Absolute(path);
+            var node = result.Ensure(result.Path(absolute));
+            node.Fallback = Fallback.Missing;
+            node.FallbackPath = absolute;
+        }
         var composed = result.Compose(null, result.paths, Fallback.Allowed);
         if (baseFileSystem is RequestFileSystem previous)
             result = new(previous.Kind, previous.BaseFileSystem, currentDirectory, result.Compose(previous.paths, composed, Fallback.Allowed));
         else result = new(result.Kind, baseFileSystem, currentDirectory, composed);
         if (options.Kind == RequestFileSystemKind.Layer && changes is not null) result.AddChanges(options, originalBase, changes);
+        return result;
+    }
+
+    /// <summary>Reapplies a retained snapshot's request entries over a target snapshot base.</summary>
+    public static IFileSystem Rebase(IFileSystem? fileSystem, IFileSystem baseFileSystem, IFileSystem baseContents, FileChangeSummary changes)
+    {
+        if (fileSystem is not RequestFileSystem source) return baseFileSystem;
+        var paths = source.paths;
+        var kind = source.Kind;
+        var originalBase = baseFileSystem;
+        var targetBase = baseFileSystem;
+        if (baseFileSystem is RequestFileSystem target)
+        {
+            targetBase = target.BaseFileSystem;
+            if (source.Kind == RequestFileSystemKind.Layer)
+            {
+                paths = source.Compose(target.paths, source.paths, Fallback.Allowed);
+                kind = target.Kind;
+            }
+        }
+        var result = new RequestFileSystem(kind, targetBase, source.currentDirectory, paths);
+        if (!ReferenceEquals(source, originalBase))
+        {
+            source.AddRebaseChanges(changes, originalBase, baseContents, result);
+            if (source.Kind == RequestFileSystemKind.Full) changes.InvalidateAll = true;
+        }
         return result;
     }
 
@@ -93,7 +130,11 @@ public sealed partial class RequestFileSystem : IFileSystem, ICompilerSourceProv
         var absolute = CompilerPath.Resolve(cwd, path);
         return absolute.Length > CompilerPath.RootLength(absolute) ? absolute.TrimEnd((byte)'/') : absolute;
     }
-    private Utf8String Path(Utf8String path) => CaseSensitive ? Absolute(path) : Absolute(path).ToLowerInvariant();
+    private Utf8String Path(Utf8String path)
+    {
+        var absolute = Absolute(path);
+        return CaseSensitive || CompilerPath.IsDynamic(absolute) ? absolute : absolute.ToLowerInvariant();
+    }
     private static List<Utf8String> Ancestors(Utf8String path)
     {
         var result = new List<Utf8String>();
@@ -143,8 +184,12 @@ public sealed partial class RequestFileSystem : IFileSystem, ICompilerSourceProv
         if (overlay.Fallback != Fallback.Inherit) { fallback = overlay.Fallback; original = null; }
         if (overlay.ReplacesSubtree) original = null;
         var result = new PathNode { Entry = original?.Entry, Fallback = original?.Fallback ?? Fallback.Inherit,
-            Children = original is null ? [] : new(original.Children) };
-        if (overlay.Fallback != Fallback.Inherit || overlay.ReplacesSubtree) result.Fallback = fallback;
+            FallbackPath = original?.FallbackPath ?? default, Children = original is null ? [] : new(original.Children) };
+        if (overlay.Fallback != Fallback.Inherit || overlay.ReplacesSubtree)
+        {
+            result.Fallback = fallback;
+            result.FallbackPath = overlay.FallbackPath;
+        }
         var previousDirectory = result.Entry as DirectoryData;
         var overlayDirectory = overlay.Entry as DirectoryData;
         if (overlay.Entry is not null)
@@ -394,9 +439,133 @@ public sealed partial class RequestFileSystem : IFileSystem, ICompilerSourceProv
     }
     public void ExpandChanges(FileChangeSummary changes)
     {
-        foreach (var set in new[] { changes.Changed, changes.Created, changes.Deleted })
+        foreach (var set in new[] { changes.Changed, changes.Created, changes.Deleted, changes.DiskChanged })
             foreach (var path in set.ToArray()) set.UnionWith(GetAliases(path).Select(Path));
     }
+    private enum RebaseChange { Deleted, Created, Changed }
+    private void AddRebaseChanges(FileChangeSummary changes, IFileSystem baseFS, IFileSystem baseContents, RequestFileSystem rebased)
+    {
+        var baseRequest = baseFS as RequestFileSystem;
+        void AddChange(Utf8String path, RebaseChange kind)
+        {
+            if (kind == RebaseChange.Deleted)
+            {
+                if (baseContents.FileExists(path) || baseContents.DirectoryExists(path)) changes.Deleted.Add(Path(path));
+            }
+            else if (kind == RebaseChange.Created) changes.Created.Add(Path(path));
+            else if (baseContents.FileExists(path)) changes.Changed.Add(Path(path));
+            else changes.Created.Add(Path(path));
+        }
+        void AddChangeAndAliases(Utf8String path, RebaseChange kind)
+        {
+            AddChange(path, kind);
+            if (baseRequest is null) return;
+            foreach (var alias in baseRequest.GetAliases(path)) AddChange(alias, kind);
+        }
+        void AddRemovedEntries(PathNode? node)
+        {
+            if (node is null) return;
+            switch (node.Entry)
+            {
+                case FileData file:
+                    if (!rebased.FileExists(file.Name)) { AddChangeAndAliases(file.Name, RebaseChange.Deleted); return; }
+                    break;
+                case DirectoryData directory:
+                    if (!rebased.DirectoryExists(directory.Name)) { AddChangeAndAliases(directory.Name, RebaseChange.Deleted); return; }
+                    break;
+                case LinkData link:
+                    if (!rebased.FileExists(link.Name) && !rebased.DirectoryExists(link.Name))
+                    { AddChangeAndAliases(link.Name, RebaseChange.Deleted); return; }
+                    break;
+            }
+            foreach (var child in node.Children.Values) AddRemovedEntries(child);
+        }
+        static bool SameNames(Utf8String[] left, Utf8String[] right)
+        {
+            if (left.Length != right.Length) return false;
+            for (int i = 0; i < left.Length; i++) if (left[i] != right[i]) return false;
+            return true;
+        }
+        static bool SameEntries(DirectoryEntries left, DirectoryEntries right)
+        {
+            if (!SameNames(left.Files, right.Files) || !SameNames(left.Directories, right.Directories)) return false;
+            var leftLinks = left.SymbolicLinks;
+            var rightLinks = right.SymbolicLinks;
+            int leftCount = leftLinks?.Count ?? 0, rightCount = rightLinks?.Count ?? 0;
+            if (leftCount != rightCount) return false;
+            if (leftLinks is null || rightLinks is null) return true;
+            foreach (var name in leftLinks) if (!rightLinks.Contains(name)) return false;
+            return true;
+        }
+        void Visit(PathNode node)
+        {
+            foreach (var (path, child) in node.Children)
+            {
+                bool isFile = child.Entry is FileData;
+                if (child.Fallback == Fallback.Missing && !child.FallbackPath.IsEmpty && !isFile)
+                {
+                    var previousFallback = Fallback.Allowed;
+                    if (baseRequest is not null) (_, previousFallback) = baseRequest.LookupNode(path);
+                    if (previousFallback != Fallback.Missing) AddChangeAndAliases(child.FallbackPath, RebaseChange.Deleted);
+                    else if (baseRequest is not null)
+                    {
+                        var (previous, _) = baseRequest.LookupNode(path);
+                        AddRemovedEntries(previous);
+                    }
+                }
+                switch (child.Entry)
+                {
+                    case FileData file:
+                        if (baseContents.ReadFile(file.Name) is not { } previousContent
+                            || !previousContent.AsSpan().SequenceEqual(file.Content.Span))
+                            AddChangeAndAliases(file.Name, RebaseChange.Changed);
+                        break;
+                    case DirectoryData directory:
+                        if (directory.Listing is not null)
+                        {
+                            var previousEntries = baseFS.GetAccessibleEntries(directory.Name);
+                            var currentEntries = rebased.GetAccessibleEntries(directory.Name);
+                            if (!SameEntries(previousEntries, currentEntries))
+                            {
+                                AddChangeAndAliases(directory.Name, RebaseChange.Deleted);
+                                AddChangeAndAliases(directory.Name, RebaseChange.Created);
+                            }
+                        }
+                        if (Kind == RequestFileSystemKind.Full)
+                        {
+                            var previousEntries = baseContents.GetAccessibleEntries(directory.Name);
+                            foreach (var name in previousEntries.Files)
+                            {
+                                var fileName = CompilerPath.Combine(directory.Name, name);
+                                if (!rebased.FileExists(fileName)) AddChangeAndAliases(fileName, RebaseChange.Deleted);
+                            }
+                            foreach (var name in previousEntries.Directories)
+                            {
+                                var directoryName = CompilerPath.Combine(directory.Name, name);
+                                if (!rebased.DirectoryExists(directoryName)) AddChangeAndAliases(directoryName, RebaseChange.Deleted);
+                            }
+                        }
+                        break;
+                    case LinkData link:
+                        if (baseRequest is not null)
+                        {
+                            var (previous, _) = baseRequest.LookupNode(path);
+                            if (previous?.Entry is LinkData previousLink
+                                && previousLink.Name == link.Name && previousLink.Target == link.Target && previousLink.Host == link.Host)
+                                break;
+                        }
+                        AddChangeAndAliases(link.Name, RebaseChange.Deleted);
+                        AddChangeAndAliases(link.Name, RebaseChange.Created);
+                        break;
+                }
+                Visit(child);
+            }
+        }
+        Visit(paths);
+        if (changes.Changed.Count + changes.Created.Count + changes.Deleted.Count > 0)
+            changes.IncludesWatchChangeOutsideNodeModules = true;
+    }
+
     private void AddChanges(RequestFileSystemOptions options, IFileSystem original, FileChangeSummary changes)
     {
         void Add(Utf8String path, bool deleted)

@@ -330,7 +330,7 @@ internal sealed partial class Checker
             value = await Algebra.UnionAsync([value, context.UndefinedType], cancellation: cancellation);
         var type = await DeclarationTypeSyntaxAsync(
             value,
-            declaration,
+            declaration ?? symbol.ValueDeclaration,
             !addUndefined && declaration?.QuestionToken is not null,
             state,
             cancellation);

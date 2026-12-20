@@ -1,3 +1,4 @@
+using System.Text.Json;
 using TypeScript.Compiler.Configuration;
 using TypeScript.Compiler.Hosts;
 using TypeScript.Compiler.LanguageServices;
@@ -36,11 +37,15 @@ public sealed class ProjectSnapshotHost : IAsyncDisposable
         Comparer = fileSystem.CaseSensitive ? Utf8StringComparer.Ordinal : Utf8StringComparer.OrdinalIgnoreCase;
     }
 
+    internal ValueTask<Ast.SourceFileNode> ParseSourceAsync(Syntax.ParseOptions options, Text.SourceText source, CancellationToken cancellation = default) =>
+        parseCache.ParseAsync(options, source, cancellation);
+    internal void ForgetParsedSource(Ast.SourceFileNode source) => parseCache.Forget(source);
+
     internal Utf8String FileName(Utf8String value) => CompilerPath.IsDynamic(value) ? value : CompilerPath.Resolve(Options.CurrentDirectory, value);
     internal Utf8String Path(Utf8String value)
     {
         var path = FileName(value);
-        return fileSystem.CaseSensitive ? path : path.ToLowerInvariant();
+        return fileSystem.CaseSensitive || CompilerPath.IsDynamic(path) ? path : path.ToLowerInvariant();
     }
     internal Utf8String ReferencePath(Utf8String value) => Path(value.EndsWith(".json"u8, StringComparison.OrdinalIgnoreCase)
         ? value : CompilerPath.Combine(value, "tsconfig.json"u8));
@@ -171,8 +176,9 @@ public sealed class ProjectSnapshotHost : IAsyncDisposable
             }
             if (batch.Count != 0) ApplyBatch();
             if (overlay.BaseFileSystem is RequestFileSystem requestFiles) requestFiles.ExpandChanges(changes);
-            var mapperChanges = changes.Changed.Concat(changes.Created).Concat(changes.Deleted).ToHashSet(host.Comparer);
-            bool refreshAllMappers = changes.InvalidateAll || changes.Changed.Count + changes.Deleted.Count > 1000;
+            previous?.FileSystem.ExpandDirectoryDeletes(changes);
+            var mapperChanges = changes.Changed.Concat(changes.Created).Concat(changes.Deleted).Concat(changes.DiskChanged).ToHashSet(host.Comparer);
+            bool refreshAllMappers = changes.InvalidateAll || changes.Changed.Count + changes.Deleted.Count + changes.DiskChanged.Count > 1000;
             mapperRefreshProjects = new(host.Comparer); mapperReloadConfigs = new(host.Comparer);
             foreach (var project in projects.Values)
             {
@@ -277,7 +283,9 @@ public sealed class ProjectSnapshotHost : IAsyncDisposable
             {
                 var sessionOptions = new CompilerOptions();
                 sessionOptions.SetRaw("runExternalCode"u8, host.Options.RunExternalCode ? "true"u8 : "false"u8);
-                config = Configure(new ConfigParser(fs, host.Options.CurrentDirectory).ParseForProject(fileName, sessionOptions, cancellation));
+                Func<Utf8String, bool>? allowed = host.Options.InitialWorkspaceRoots is { } roots
+                    ? directory => ConfigParser.IsContentMapperPackageAllowed(fs, roots, directory) : null;
+                config = Configure(new ConfigParser(fs, host.Options.CurrentDirectory, allowed).ParseForProject(fileName, sessionOptions, cancellation));
                 if (existing is not null && !changes.InvalidateAll && !mapperReloadConfigs.Contains(path) && existing.SourceFile?.Source.Text == config.SourceFile?.Source.Text
                     && !changes.Changed.Concat(changes.Created).Concat(changes.Deleted).Concat(changes.Closed)
                         .Any(changed => host.Comparer.Equals(path, changed) || existing.ExtendedConfigFiles.Any(name => host.Comparer.Equals(host.Path(name), changed))))
@@ -376,8 +384,8 @@ public sealed class ProjectSnapshotHost : IAsyncDisposable
                     if (count > 1) openProjects[path] = count - 1; else openProjects.Remove(path);
             foreach (var name in request.OpenProjects.Distinct(host.Comparer))
             {
-                var project = await EnsureConfiguredAsync(host.FileName(name)).ConfigureAwait(false)
-                    ?? throw new ArgumentException($"Project not found for open: {name}");
+                var project = await EnsureConfiguredAsync(host.FileName(name)).ConfigureAwait(false);
+                if (project is null) continue;
                 openProjects[project.Id] = openProjects.GetValueOrDefault(project.Id) + 1;
             }
             foreach (var path in request.CloseFiles.Select(host.Path).Distinct(host.Comparer))
@@ -395,13 +403,16 @@ public sealed class ProjectSnapshotHost : IAsyncDisposable
                 int number = 1;
                 while (projects.ContainsKey("/dev/null/synthetic/"u8 + Utf8String.Format(number))) number++;
                 Utf8String path = "/dev/null/synthetic/"u8 + Utf8String.Format(number);
-                projects.Add(path, new(path, ProjectKind.Synthetic, SyntheticConfig(creation)));
+                projects.Add(path, new(path, ProjectKind.Synthetic, SyntheticConfig(creation))
+                { ResolverFactory = creation.ResolverFactory, ResolverId = creation.ResolverId });
                 await EnsureAsync(path).ConfigureAwait(false); created.Add(path);
             }
             foreach (var item in request.ReconfigurePrograms)
             {
                 Utf8String path = host.Path(ProjectIds.Canonicalize(item.Id));
-                projects[path] = projects[path].Dirty(SyntheticConfig(item.Program));
+                var next = SyntheticConfig(item.Program);
+                if (SyntheticConfigUnchanged(projects[path], next, item.Program.ResolverId)) continue;
+                projects[path] = projects[path].Dirty(next).WithResolverFactory(item.Program.ResolverFactory, item.Program.ResolverId);
                 await EnsureAsync(path).ConfigureAwait(false);
             }
 
@@ -479,6 +490,8 @@ public sealed class ProjectSnapshotHost : IAsyncDisposable
                 foreach (var synthetic in projects.Values.Where(project => project.Kind == ProjectKind.Synthetic).ToArray())
                     if (synthetic.ContainsFile(host.Path(name)) || synthetic.Program?.MissingFiles.Contains(host.Path(name), host.Comparer) == true)
                         await EnsureAsync(synthetic.Id).ConfigureAwait(false);
+                if (!projects.Values.Any(project => project.Kind != ProjectKind.Synthetic && project.ContainsFile(path)))
+                    throw new ArgumentException($"no project found for opened file: {name}");
             }
             foreach (var name in request.EnsureConfiguredFiles)
                 await FindConfiguredForFileAsync(host.FileName(name), true).ConfigureAwait(false);
@@ -596,7 +609,56 @@ public sealed class ProjectSnapshotHost : IAsyncDisposable
 
         private ParsedConfig SyntheticConfig(CreateProgramRequest creation) => Configure(new(default, CopyOptions(creation.CompilerOptions),
             creation.RootFiles.Select(host.FileName).ToArray(), creation.References.ToArray(), creation.ConfigDiagnostics.ToArray(), [])
-        { ContentMappers = inferredMappers.ToArray() });
+        { ContentMappers = inferredMappers.ToArray(), HasReferences = creation.HasProjectReferences });
+
+        private bool SyntheticConfigUnchanged(ProjectSnapshot project, ParsedConfig next, ulong resolverId)
+        {
+            if (project.ResolverId != resolverId) return false;
+            var current = project.Configuration;
+            if (current.HasReferences != next.HasReferences) return false;
+            if (!current.FileNames.SequenceEqual(next.FileNames, host.Comparer)) return false;
+            if (!OptionsEqual(current.Options, next.Options)) return false;
+            if (!ReferencesEqual(current.References, next.References)) return false;
+            if (!DiagnosticsEqual(current.Diagnostics, next.Diagnostics)) return false;
+            if (current.ContentMappers.Length != next.ContentMappers.Length) return false;
+            for (int i = 0; i < current.ContentMappers.Length; i++)
+                if (!current.ContentMappers[i].ConfigEquals(next.ContentMappers[i])) return false;
+            return true;
+        }
+
+        private static bool OptionsEqual(CompilerOptions left, CompilerOptions right)
+        {
+            if (left.Values.Count != right.Values.Count) return false;
+            foreach (var (name, value) in left.Values)
+                if (!right.Values.TryGetValue(name, out var other) || !JsonElement.DeepEquals(value, other)) return false;
+            return true;
+        }
+
+        private static bool ReferencesEqual(ProjectReference[] left, ProjectReference[] right)
+        {
+            if (left.Length != right.Length) return false;
+            for (int i = 0; i < left.Length; i++)
+                if (left[i].Path != right[i].Path || left[i].Prepend != right[i].Prepend
+                    || left[i].Circular != right[i].Circular || left[i].OriginalPath != right[i].OriginalPath) return false;
+            return true;
+        }
+
+        private static bool DiagnosticsEqual(IReadOnlyList<Diagnostics.Diagnostic> left, IReadOnlyList<Diagnostics.Diagnostic> right)
+        {
+            if (left.Count != right.Count) return false;
+            for (int i = 0; i < left.Count; i++)
+            {
+                var a = left[i]; var b = right[i];
+                if (a.Code != b.Code || a.Start != b.Start || a.Length != b.Length || a.FileName != b.FileName
+                    || a.Message.Category != b.Message.Category || a.Message.Text != b.Message.Text
+                    || a.Arguments.Length != b.Arguments.Length) return false;
+                for (int j = 0; j < a.Arguments.Length; j++)
+                    if (a.Arguments[j] != b.Arguments[j]) return false;
+                if (!DiagnosticsEqual(a.MessageChain, b.MessageChain) || !DiagnosticsEqual(a.RelatedInformation, b.RelatedInformation))
+                    return false;
+            }
+            return true;
+        }
         private ParsedConfig InferredConfig(Utf8String[] roots) => Configure(new(default, CopyOptions(inferredOptions), roots, [], [], [])
         { ContentMappers = inferredMappers.ToArray() });
 
@@ -712,7 +774,8 @@ public sealed class ProjectSnapshotHost : IAsyncDisposable
                 var program = await CompilerProgram.CreateAsync(fs, directory, programConfig, project.Program,
                     useProjectReferenceSources: true, concurrency: host.Options.Concurrency,
                     defaultLibraryDirectory: host.Options.DefaultLibraryDirectory, mapperProject: mapper,
-                    cancellation: cancellation, globalTypingsCache: acquireTypes ? host.Options.TypingsLocation : default).ConfigureAwait(false);
+                    cancellation: cancellation, globalTypingsCache: acquireTypes ? host.Options.TypingsLocation : default,
+                    skipModuleResolution: false, sharedConfig: null, parseCache: null, resolverFactory: project.ResolverFactory).ConfigureAwait(false);
                 var mapperFiles = config.ContentMappers.Where(mapper => !mapper.Package.IsEmpty && mapper.ContributionId.IsEmpty && !mapper.PackageDirectory.IsEmpty)
                     .Select(mapper => CompilerPath.Combine(mapper.PackageDirectory, "package.json"u8));
                 if (mapper is not null && program.SourceFiles.Any(file => file.Mapping is not null))
@@ -727,6 +790,7 @@ public sealed class ProjectSnapshotHost : IAsyncDisposable
                 projects[path] = new(path, project.Kind, config, resource, id, false)
                 {
                     Identity = project.Identity, Typings = project.Typings, PotentialProjectReferences = project.PotentialProjectReferences,
+                    ResolverFactory = project.ResolverFactory, ResolverId = project.ResolverId,
                     ProgramDiagnosticsChanged = !CanReuseProgramDiagnostics(project, config, program),
                     ProgramUpdateKind = project.Program?.HasSameFileNames(program) == true
                         ? ProjectProgramUpdateKind.SameFileNames : ProjectProgramUpdateKind.NewFiles

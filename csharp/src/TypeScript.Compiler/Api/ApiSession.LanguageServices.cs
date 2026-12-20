@@ -3,6 +3,7 @@ using TypeScript.Compiler.Ast;
 using TypeScript.Compiler.LanguageServices;
 using TypeScript.Compiler.Projects;
 using TypeScript.Compiler.Protocol;
+using TypeScript.Compiler.Text;
 
 namespace TypeScript.Compiler.Api;
 
@@ -14,9 +15,9 @@ public sealed partial class ApiSession
             && method != "getReferencedSymbolsForNode"u8 && method != "getSignatureUsages"u8) return null;
         await using var pin = Pin(ApiJson.UInt64(parameters, "snapshot"u8));
         var data = pin.Data;
-        var projectId = ApiJson.String(parameters, "project"u8);
-        var program = data.Program(projectId);
-        var project = data.Project(projectId);
+        ulong projectHandle = ApiJson.UInt64(parameters, "project"u8);
+        var program = data.Program(projectHandle);
+        var project = data.Project(projectHandle);
         if (method == "getCompletionsAtPosition"u8 || method == "getImportAdderEdits"u8)
         {
             var document = ApiJson.Get(parameters, "file"u8);
@@ -30,18 +31,26 @@ public sealed partial class ApiSession
             {
                 Utf8String? trigger = ApiJson.Get(parameters, "triggerCharacter"u8).ValueKind == JsonValueKind.String
                     ? ApiJson.String(parameters, "triggerCharacter"u8) : null;
+                int position = file.Syntax.Source.PositionMap.Utf16ToUtf8(
+                    (int)Math.Min(ApiJson.UInt32(parameters, "position"u8), int.MaxValue));
+                bool includeSymbol = ApiJson.Boolean(parameters, "includeSymbol"u8);
+                bool autoImportsAvailable = project.Kind != ProjectKind.Synthetic
+                    && (!includeSymbol || data.IsAutoImportsPrepared(project, file.Syntax.FileName, data.Snapshot.UserPreferences));
                 CompletionList? list;
                 try
                 {
                     list = await new LanguageServiceDocument(program, file).GetCompletionsAtPositionAsync(project,
-                        (int)Math.Min(ApiJson.UInt32(parameters, "position"u8), int.MaxValue), data.Snapshot.UserPreferences,
-                        trigger, ApiJson.Boolean(parameters, "includeSymbol"u8), cancellation);
+                        position, data.Snapshot.UserPreferences, trigger, includeSymbol, cancellation, autoImportsAvailable);
                 }
-                catch (AutoImportsRequiredException error) { throw new RpcException(-32603, Utf8String.FromString(error.Message), error); }
+                catch (AutoImportsRequiredException error)
+                {
+                    if (includeSymbol) throw new ApiException($"snapshot is not prepared for auto-imports for {file.Syntax.FileName}");
+                    throw new RpcException(-32603, Utf8String.FromString(error.Message), error);
+                }
                 if (list is null) return RpcResponse.Null;
                 var entries = await ResponseArrayAsync(list.Items, async item =>
                 {
-                    var symbol = item.Symbol is null ? (RpcResponse?)null : await data.SymbolResponseAsync(item.Symbol, projectId, cancellation);
+                    var symbol = item.Symbol is null ? (RpcResponse?)null : await data.SymbolResponseAsync(item.Symbol, projectHandle, cancellation);
                     return RpcResponse.Json(writer =>
                     {
                         writer.WriteStartObject(); ApiJson.String(writer, "name"u8, item.Label);
@@ -77,22 +86,35 @@ public sealed partial class ApiSession
                 cancellation.ThrowIfCancellationRequested();
                 var kind = ApiJson.String(action, "kind"u8);
                 if (kind != "importSymbol"u8) throw new ApiException($"unknown import adder action kind \"{kind}\"");
-                ulong id = ApiJson.UInt64(action, "symbol"u8);
-                if (id == 0) throw new ApiException($"import adder action {index} missing symbol");
-                var symbol = data.Symbol(id).Symbol;
+                var symbolValue = ApiJson.Get(action, "symbol"u8);
+                if (symbolValue.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+                    throw new ApiException($"import adder action {index} missing symbol");
+                var reference = ApiSymbolReference.Read(symbolValue);
+                var symbol = await ResolveCheckerSymbolAsync(reference, data, pin.Data.Snapshot.Id, projectHandle, program, cancellation).ConfigureAwait(false);
                 // Auto-import preparation selects the file's editor project; synthetic programs have no registry bucket.
                 if (project.Kind != ProjectKind.Synthetic)
-                    await adder.AddExportAsync(symbol, ApiJson.Get(action, "isValidTypeOnlyUseSite"u8).ValueKind != JsonValueKind.False);
+                {
+                    var typeOnly = ApiJson.Get(action, "isValidTypeOnlyUseSite"u8).ValueKind switch
+                    {
+                        JsonValueKind.Undefined or JsonValueKind.Null => true,
+                        _ => ApiJson.Boolean(action, "isValidTypeOnlyUseSite"u8)
+                    };
+                    await adder.AddExportAsync(symbol, typeOnly);
+                }
                 index++;
             }
             var edits = adder.HasFixes ? await adder.EditsAsync() : [];
+            Utf8String originalText = file.Mapping?.Original.Text ?? file.Syntax.Source.Text;
+            var originalMap = Utf16PositionMap.Compute(originalText.Span);
             return RpcResponse.Json(writer =>
             {
                 writer.WriteStartArray();
                 foreach (var edit in edits)
                 {
                     var (start, end) = projection.OriginalRange(edit.Range);
-                    writer.WriteStartObject(); writer.WriteNumber("pos"u8, start); writer.WriteNumber("end"u8, end);
+                    writer.WriteStartObject();
+                    writer.WriteNumber("pos"u8, originalMap.Utf8ToUtf16(start));
+                    writer.WriteNumber("end"u8, originalMap.Utf8ToUtf16(end));
                     ApiJson.String(writer, "newText"u8, edit.NewText); writer.WriteEndObject();
                 }
                 writer.WriteEndArray();
@@ -100,7 +122,7 @@ public sealed partial class ApiSession
         }
         bool usages = method == "getSignatureUsages"u8;
         var node = await data.ResolveNodeAsync(program, ApiJson.String(parameters, usages ? "signatureDecl"u8 : "node"u8), cancellation);
-        if (usages && node.DeclarationName is not IdentifierNode) return RpcResponse.Null;
+        if (usages && node.DeclarationName is not IdentifierNode) return new("[]"u8.ToArray());
         if (usages) node = node.DeclarationName!;
         using var referenceRequest = new ProjectRequest(cancellation);
         using var referenceLease = await project.Resource!.Checkers.AcquireAsync(ProjectCheckerLifetime.Query, referenceRequest);
@@ -110,7 +132,7 @@ public sealed partial class ApiSession
         {
             var names = groups.SelectMany(group => group.Symbol?.Declarations ?? []).Select(declaration => declaration.DeclarationName).ToHashSet();
             var references = groups.SelectMany(group => group.Entries).Where(entry => entry.Node is not null && !names.Contains(entry.Node)).ToArray();
-            if (references.Length == 0) return RpcResponse.Null;
+            if (references.Length == 0) return new("[]"u8.ToArray());
             return await ResponseArrayAsync(references, async entry =>
             {
                 var reference = entry.Node!;
@@ -125,13 +147,13 @@ public sealed partial class ApiSession
             });
         }
         var definitions = groups.Where(group => group.Node is not null || group.Symbol?.Declarations.Count > 0).ToArray();
-        if (definitions.Length == 0) return RpcResponse.Null;
+        if (definitions.Length == 0) return new("[]"u8.ToArray());
         return await ResponseArrayAsync(definitions, async group =>
         {
             var definition = await data.NodeHandleAsync(group.Node ?? group.Symbol!.Declarations[0], cancellation);
             var references = new List<Utf8String>();
             foreach (var entry in group.Entries) if (entry.Node is { } reference) references.Add(await data.NodeHandleAsync(reference, cancellation));
-            var symbol = group.Symbol is null ? (RpcResponse?)null : await data.SymbolResponseAsync(group.Symbol, projectId, cancellation);
+            var symbol = group.Symbol is null ? (RpcResponse?)null : await data.SymbolResponseAsync(group.Symbol, projectHandle, cancellation);
             return RpcResponse.Json(writer =>
             {
                 writer.WriteStartObject(); ApiJson.String(writer, "definition"u8, definition);

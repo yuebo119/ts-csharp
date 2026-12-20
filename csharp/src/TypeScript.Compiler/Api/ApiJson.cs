@@ -1,6 +1,7 @@
 using TypeScript.Compiler.Protocol;
 using System.Text.Json;
 using TypeScript.Compiler.Configuration;
+using TypeScript.Compiler.Hosts;
 
 namespace TypeScript.Compiler.Api;
 
@@ -54,7 +55,73 @@ internal static class ApiJson
         var result = new CompilerOptions();
         if (value.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null) return result;
         if (value.ValueKind != JsonValueKind.Object) throw new ApiException("Expected compiler options", true);
-        foreach (var property in value.EnumerateObject()) result.Set(JsonStrings.GetName(property), property.Value);
+        foreach (var property in value.EnumerateObject())
+        {
+            var name = JsonStrings.GetName(property);
+            ValidateCompilerOptionValue(name, OptionDefinitions.Find(name, OptionGroup.Compiler), property.Value);
+            result.Set(name, property.Value);
+        }
+        return result;
+    }
+
+    internal static void ValidateCompilerOptionValue(Utf8String name, OptionDefinition? definition, JsonElement value)
+    {
+        if (definition?.Kind != OptionKind.Enum || value.ValueKind != JsonValueKind.String) return;
+        string? goType = name == "target"u8 ? "core.ScriptTarget"
+            : name == "module"u8 ? "core.ModuleKind"
+            : name == "jsx"u8 ? "core.JsxEmit"
+            : name == "moduleResolution"u8 ? "core.ModuleResolutionKind"
+            : name == "newLine"u8 ? "core.NewLineKind"
+            : name == "moduleDetection"u8 ? "core.ModuleDetectionKind" : null;
+        if (goType is not null)
+            throw new ApiException($"failed to unmarshal compiler options: unmarshal JSON string into Go {goType}", true);
+    }
+
+    internal static CompilerOptions RawCompilerOptions(JsonElement value, Utf8String basePath)
+    {
+        var result = new CompilerOptions();
+        if (value.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null) return result;
+        if (value.ValueKind != JsonValueKind.Object) throw new ApiException("Expected compiler options", true);
+        Utf8String ResolvePath(Utf8String path, bool directory)
+        {
+            if (path.IsEmpty) return path;
+            if (OptionValues.IsTemplate(path))
+            {
+                string text = path.ToString();
+                const string template = "${configDir}";
+                if (text.StartsWith(template, StringComparison.Ordinal))
+                    path = Utf8String.FromString("./" + text[template.Length..]);
+            }
+            Utf8String resolved = CompilerPath.Resolve(basePath, path);
+            return !directory && resolved.Length > CompilerPath.RootLength(resolved)
+                ? CompilerPath.RemoveTrailingSeparator(resolved) : resolved;
+        }
+        foreach (var property in value.EnumerateObject())
+        {
+            var name = JsonStrings.GetName(property);
+            var definition = OptionDefinitions.Find(name, OptionGroup.Compiler);
+            if (definition is not null)
+            {
+                if (name != definition.Name) continue;
+            }
+            else if (name != "allowNonTsExtensions"u8 && name != "suppressOutputPathCheck"u8) continue;
+            var item = property.Value;
+            ValidateCompilerOptionValue(name, definition, item);
+            bool filePath = definition?.IsFilePath == true || name == "configFilePath"u8;
+            bool directoryPath = name == "pathsBasePath"u8;
+            if (filePath || directoryPath)
+            {
+                if (item.ValueKind == JsonValueKind.String && JsonStrings.GetString(item) is { IsEmpty: false } path)
+                    item = OptionValues.String(ResolvePath(path, directoryPath));
+            }
+            else if (definition?.ElementIsFilePath == true && item.ValueKind == JsonValueKind.Array)
+            {
+                item = OptionValues.Array(item.EnumerateArray().Select(element =>
+                    element.ValueKind == JsonValueKind.String && JsonStrings.GetString(element) is { IsEmpty: false } path
+                        ? OptionValues.String(ResolvePath(path, false)) : element));
+            }
+            result.Set(name, item);
+        }
         return result;
     }
 }

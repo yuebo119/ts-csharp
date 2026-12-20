@@ -42,9 +42,11 @@ internal static class LspApiTests
             "{\"changes\":{\"createPrograms\":[{\"rootFiles\":[\"/a.ts\"],\"compilerOptions\":{\"noLib\":true}}]}}"u8);
         ulong oldId = first.GetProperty("snapshot").GetUInt64();
         string projectId = first.GetProperty("operation").GetProperty("createdPrograms")[0].GetString()!;
+        ulong projectHandle = first.GetProperty("projects").EnumerateArray()
+            .First(project => project.GetProperty("id").GetString() == projectId).GetProperty("handle").GetUInt64();
         async Task<Utf8String> Source(ulong id)
         {
-            var response = await Call(api, "getSourceFile"u8, Utf8String.FromString($$"""{"snapshot":{{id}},"project":"{{projectId}}","file":"/a.ts"}"""));
+            var response = await Call(api, "getSourceFile"u8, Utf8String.FromString($$"""{"snapshot":{{id}},"project":{{projectHandle}},"file":"/a.ts"}"""));
             return ((SourceFileNode)AstDecoder.Decode(response.GetProperty("data").GetBytesFromBase64()).Root).Source.Text;
         }
         Check(await Source(oldId) == "export const 名 = '😀';"u8, "API sees the editor overlay through its pipe");
@@ -85,8 +87,10 @@ internal static class LspApiTests
         using var changes = JsonDocument.Parse("{\"changes\":{\"createPrograms\":[{\"rootFiles\":[],\"compilerOptions\":{\"noLib\":true}}]}}");
         using var saved = JsonDocument.Parse((await attached.HandleRequestAsync("getCurrentLanguageServerSnapshot"u8, changes.RootElement, cancellation)).Data);
         ulong retainedId = saved.RootElement.GetProperty("snapshot").GetUInt64();
+        ulong retainedProject = saved.RootElement.GetProperty("projects").EnumerateArray()
+            .First(project => project.GetProperty("id").GetString() == "/dev/null/synthetic/1").GetProperty("handle").GetUInt64();
         await projects.DisposeAsync();
-        using var query = JsonDocument.Parse($$"""{"snapshot":{{retainedId}},"project":"/dev/null/synthetic/1"}""");
+        using var query = JsonDocument.Parse($$"""{"snapshot":{{retainedId}},"project":{{retainedProject}}}""");
         using var names = JsonDocument.Parse((await attached.HandleRequestAsync("getSourceFileNames"u8, query.RootElement, cancellation)).Data);
         Check(names.RootElement.GetArrayLength() == 0, "An API snapshot remains readable after its editor session closes");
         await attached.DisposeAsync();

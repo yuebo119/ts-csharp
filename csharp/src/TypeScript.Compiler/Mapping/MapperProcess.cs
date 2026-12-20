@@ -267,13 +267,14 @@ internal sealed class MapperProcess : IAsyncDisposable
         if (Interlocked.Exchange(ref disposed, 1) != 0)
             return;
         lifetime.Cancel();
+        try { input.Dispose(); } catch (Exception error) when (error is IOException or ObjectDisposedException) { }
         try
         {
             if (!process.HasExited)
                 process.Kill(entireProcessTree: true);
+            process.WaitForExit();
         }
-        catch (InvalidOperationException) { }
-        input.Dispose();
+        catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception) { }
         output.Dispose();
         await Task.WhenAll(reader, errors).ConfigureAwait(false);
         process.Dispose();

@@ -13,6 +13,7 @@ public sealed record ApiServerOptions
     public bool Async { get; init; }
     public bool CollectTiming { get; init; }
     public bool RunExternalCode { get; init; }
+    public bool? UseCaseSensitiveFileNames { get; init; }
     public bool LeaveOpen { get; init; }
 }
 
@@ -36,6 +37,8 @@ public static class ApiServer
         RpcConnection? connection = null;
         if (options.Callbacks.Count != 0) fileSystem = new CallbackFileSystem(fileSystem, options.Callbacks,
             (method, parameters, token) => connection!.CallAsync(method, parameters, token));
+        if (options.UseCaseSensitiveFileNames is { } caseSensitive)
+            fileSystem = new CaseSensitivityFileSystem(fileSystem, caseSensitive);
         await using var session = new ApiSession(fileSystem, new ProjectHostOptions
         {
             CurrentDirectory = options.CurrentDirectory, DefaultLibraryDirectory = libraries, RunExternalCode = options.RunExternalCode,
@@ -45,6 +48,7 @@ public static class ApiServer
             UseMessagePack = !options.Async, CollectTiming = options.CollectTiming, LeaveOpen = options.LeaveOpen,
         }))
         {
+            session.ClientCall = (method, parameters, token) => connection.CallAsync(method, parameters, token);
             try { await connection.RunAsync(cancellation).ConfigureAwait(false); }
             catch (Exception) when (cancellation.IsCancellationRequested) { }
         }

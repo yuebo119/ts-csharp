@@ -55,6 +55,21 @@ internal sealed class ProjectParseCache
         }
     }
 
+    internal void Forget(SourceFileNode source)
+    {
+        foreach (var (key, entry) in entries)
+        {
+            if (!entry.Gate.Wait(0)) continue;
+            try
+            {
+                if (entry.Source?.TryGetTarget(out var target) != true || !ReferenceEquals(target, source)) continue;
+                entry.Retired = true;
+                entries.TryRemove(new KeyValuePair<Key, Entry>(key, entry));
+            }
+            finally { entry.Gate.Release(); }
+        }
+    }
+
     internal void Trim()
     {
         foreach (var (key, entry) in entries)

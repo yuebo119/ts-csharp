@@ -16,24 +16,27 @@ public sealed class FileChangeSummary
     public HashSet<Utf8String> Changed { get; }
     public HashSet<Utf8String> Created { get; }
     public HashSet<Utf8String> Deleted { get; }
+    public HashSet<Utf8String> DiskChanged { get; }
     public bool IncludesWatchChangeOutsideNodeModules { get; internal set; }
     public bool InvalidateAll { get; set; }
     internal bool InvalidateFileCache { get; set; }
     internal bool InvalidateNodeModules { get; set; }
     public bool IsEmpty => !InvalidateAll && Opened.IsEmpty && Reopened.IsEmpty
-        && Closed.Count == 0 && Changed.Count == 0 && Created.Count == 0 && Deleted.Count == 0;
+        && Closed.Count == 0 && Changed.Count == 0 && Created.Count == 0 && Deleted.Count == 0 && DiskChanged.Count == 0;
     public bool HasExcessiveWatchEvents => InvalidateAll || Changed.Count + Created.Count + Deleted.Count > 1000;
 
     public FileChangeSummary(bool caseSensitive = true)
     {
         var comparer = caseSensitive ? Utf8StringComparer.Ordinal : Utf8StringComparer.OrdinalIgnoreCase;
         Closed = new(comparer); Changed = new(comparer); Created = new(comparer); Deleted = new(comparer);
+        DiskChanged = new(comparer);
     }
 
     public void Merge(FileChangeSummary other)
     {
         InvalidateAll |= other.InvalidateAll;
         Changed.UnionWith(other.Changed); Created.UnionWith(other.Created); Deleted.UnionWith(other.Deleted);
+        DiskChanged.UnionWith(other.DiskChanged);
         IncludesWatchChangeOutsideNodeModules |= other.IncludesWatchChangeOutsideNodeModules;
     }
 }

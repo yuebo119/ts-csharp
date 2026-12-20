@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
+using TypeScript.Compiler.Checking;
 using TypeScript.Compiler.Configuration;
 using TypeScript.Compiler.Api;
 using TypeScript.Compiler.Hosts;
@@ -297,11 +298,11 @@ internal static class ContentMapperTests
             "{\"compilerOptions\":{\"noLib\":true,\"noEmit\":true},\"include\":[\"*.view\"],\"contentMappers\":[{\"package\":\"fixture\",\"extensions\":[\".view\"]}]}");
         await File.WriteAllTextAsync(Path.Combine(physicalProject.ToString(), "main.view"), "original");
         var physical = new PhysicalFileSystem();
-        var parsed = new ConfigParser(physical, physicalProject).Parse(CompilerPath.Combine(physicalProject, "tsconfig.json"u8), options);
+        var parsedConfig = new ConfigParser(physical, physicalProject).Parse(CompilerPath.Combine(physicalProject, "tsconfig.json"u8), options);
         Check(
-            parsed.ContentMappers.Length == 1 && parsed.FileNames.Length == 1 && parsed.Diagnostics.Length == 0,
+            parsedConfig.ContentMappers.Length == 1 && parsedConfig.FileNames.Length == 1 && parsedConfig.Diagnostics.Length == 0,
             "Configuration resolves mapper manifests and discovers registered foreign extensions"u8);
-        var physicalProgram = await CompilerProgram.CreateAsync(physical, physicalProject, parsed);
+        var physicalProgram = await CompilerProgram.CreateAsync(physical, physicalProject, parsedConfig);
         Check(
             physicalProgram.SourceFiles.Single().Mapping is not null,
             "Owned mapper host executes a configuration-discovered package and closes it after construction"u8);
@@ -317,13 +318,14 @@ internal static class ContentMapperTests
             var snapshot = Json(new((await handler.HandleRequestAsync("createSnapshot"u8,
                 (Utf8String.Copy("{\"openProjects\":["u8) + Quoted(configFile) + "]}"u8).Memory, default)).Data));
             Utf8String parameters = Utf8String.Copy("{\"snapshot\":"u8) + Utf8String.Format(snapshot.GetProperty("snapshot").GetUInt64())
-                + ",\"project\":"u8 + Quoted(JsonStrings.GetString(snapshot.GetProperty("projects")[0].GetProperty("id"u8))) + "}"u8;
+                + ",\"project\":"u8 + Utf8String.Format(snapshot.GetProperty("projects")[0].GetProperty("handle"u8).GetUInt64()) + "}"u8;
             var diagnostics = Json(new((await handler.HandleRequestAsync("getSemanticDiagnostics"u8, parameters.Memory, default)).Data));
             Check(diagnostics.GetArrayLength() == 1 && diagnostics[0].GetProperty("code").GetInt32() == 2322,
                 "Mapped API returns the semantic type error"u8);
             var diagnostic = diagnostics[0];
-            Check(diagnostic.GetProperty("pos").GetInt32() == prefix.Length + 13 && diagnostic.GetProperty("end").GetInt32() == prefix.Length + 18,
-                "Mapped API diagnostic spans refer to original UTF-8 source"u8);
+            int prefixUtf16 = prefix.ToString().Length;
+            Check(diagnostic.GetProperty("pos").GetInt32() == prefixUtf16 + 13 && diagnostic.GetProperty("end").GetInt32() == prefixUtf16 + 18,
+                "Mapped API diagnostic spans refer to original UTF-16 source"u8);
             Check(diagnostic.GetProperty("startPosition").GetProperty("line").GetInt32() == 1
                 && diagnostic.GetProperty("startPosition").GetProperty("character").GetInt32() == 13,
                 "Mapped API diagnostic line and column refer to original source"u8);
@@ -349,6 +351,339 @@ internal static class ContentMapperTests
             remaining.Count == 2 && (int)remaining[1].Code == 777 && remaining[1].Source == "fixture"u8,
             "Mapper errors do not satisfy an expected compiler diagnostic"u8);
         Check(ReferenceEquals(map.Present(external).Text, map.Original), "Mapper-authored ranges are already in original coordinates"u8);
+
+        static MemoryFileSystem VirtualFs(params (string Path, string Text)[] files) =>
+            new(files.ToDictionary(file => Utf8String.FromString(file.Path), file => Utf8String.FromString(file.Text).Span.ToArray()),
+                caseSensitive: true, currentDirectory: "/"u8);
+        static CompilerOptions MapperOptions(bool rewrite = true, bool runExternalCode = true)
+        {
+            var value = new CompilerOptions();
+            value.SetRaw("noLib"u8, "true"u8);
+            if (runExternalCode) value.SetRaw("runExternalCode"u8, "true"u8);
+            if (rewrite) value.SetRaw("rewriteRelativeImportExtensions"u8, "true"u8);
+            return value;
+        }
+        {
+            var fs = VirtualFs(
+                ("/project/tsconfig.json", "{\"contentMappers\":[{\"package\":\"mapper\"}]}"),
+                ("/project/index.ts", ""),
+                ("/project/a.toml", ""),
+                ("/project/node_modules/mapper/package.json",
+                    "{\"name\":\"mapper\",\"version\":\"1.2.3\",\"typescript\":{\"contentMapper\":{\"exec\":[\"run\"],\"extensions\":[\".toml\"],\"outputExtensions\":{\".toml\":\".js\"}}}}"));
+            var parsed = new ConfigParser(fs, "/project"u8).Parse("/project/tsconfig.json"u8, MapperOptions());
+            Check(parsed.Diagnostics.Length == 0 && parsed.ContentMappers.Length == 1
+                && parsed.ContentMappers[0].Extensions.SequenceEqual([Utf8String.Copy(".toml"u8)])
+                && parsed.ContentMappers[0].OutputExtensionFor(".toml"u8, false) == ".js"u8
+                && parsed.FileNames.Contains("/project/a.toml"u8),
+                "Manifest default extensions and outputExtensions are inherited"u8);
+            var withoutFlag = new ConfigParser(fs, "/project"u8).Parse("/project/tsconfig.json"u8, MapperOptions(runExternalCode: false));
+            Check(withoutFlag.Diagnostics.Length == 0 && withoutFlag.ContentMappers.Length == 1,
+                "Content mappers register without runExternalCode"u8);
+        }
+        {
+            var fs = VirtualFs(
+                ("/project/tsconfig.json", "{\"include\":[\"src\",\"other\"],\"contentMappers\":[{\"package\":\"mapper\",\"include\":[\"src\"]}]}"),
+                ("/project/index.ts", ""),
+                ("/project/src/a.toml", ""),
+                ("/project/other/b.toml", ""),
+                ("/project/node_modules/mapper/package.json",
+                    "{\"name\":\"mapper\",\"typescript\":{\"contentMapper\":{\"exec\":[\"run\"],\"extensions\":[\".toml\"]}}}"));
+            var parsed = new ConfigParser(fs, "/project"u8).Parse("/project/tsconfig.json"u8, MapperOptions());
+            Check(parsed.Diagnostics.Length == 0 && parsed.FileNames.Contains("/project/src/a.toml"u8)
+                && !parsed.FileNames.Contains("/project/other/b.toml"u8)
+                && parsed.MapperMatcher!.IsUnclaimed("/project/other/b.toml"u8)
+                && parsed.MapperMatcher.GetMapperForFileName("/project/src/a.toml"u8) == parsed.ContentMappers[0],
+                "Content mapper include filters discovered files and leaves others unclaimed"u8);
+        }
+        {
+            var fs = VirtualFs(
+                ("/project/tsconfig.json", "{\"include\":[\"**/*\"],\"contentMappers\":[" +
+                    "{\"package\":\"fallback\",\"extensions\":[\".toml\"]}," +
+                    "{\"package\":\"mapper\",\"include\":[\"src\"]}," +
+                    "{\"package\":\"compound\",\"extensions\":[\".part.toml\"],\"include\":[\"special\"]}]}"),
+                ("/project/index.ts", ""),
+                ("/project/node_modules/fallback/package.json",
+                    "{\"name\":\"fallback\",\"typescript\":{\"contentMapper\":{\"exec\":[\"run\"]}}}"),
+                ("/project/node_modules/mapper/package.json",
+                    "{\"name\":\"mapper\",\"typescript\":{\"contentMapper\":{\"exec\":[\"run\"],\"extensions\":[\".toml\"]}}}"),
+                ("/project/node_modules/compound/package.json",
+                    "{\"name\":\"compound\",\"typescript\":{\"contentMapper\":{\"exec\":[\"run\"]}}}"));
+            var parsed = new ConfigParser(fs, "/project"u8).Parse("/project/tsconfig.json"u8, MapperOptions());
+            var matcher = parsed.MapperMatcher!;
+            Check(parsed.Diagnostics.Length == 0
+                && matcher.GetMapperForFileName("/project/src/a.toml"u8)!.Name == "mapper"u8
+                && matcher.GetMapperForFileName("/project/other/b.toml"u8)!.Name == "fallback"u8
+                && matcher.GetMapperForFileName("/project/special/widget.part.toml"u8)!.Name == "compound"u8
+                && matcher.GetMapperForFileName("/project/other/widget.part.toml"u8)!.Name == "fallback"u8,
+                "Content mapper selection prefers include matches then longest extension"u8);
+        }
+        {
+            var fs = VirtualFs(
+                ("/project/tsconfig.json", "{\"contentMappers\":[{\"package\":\"mapper\",\"extensions\":[\".vue\"],\"include\":\"src\"}]}"),
+                ("/project/index.ts", ""),
+                ("/project/node_modules/mapper/package.json",
+                    "{\"name\":\"mapper\",\"typescript\":{\"contentMapper\":{\"exec\":[\"run\"]}}}"));
+            var parsed = new ConfigParser(fs, "/project"u8).Parse("/project/tsconfig.json"u8, MapperOptions());
+            Check(parsed.Diagnostics.Any(d => d.Code == DiagnosticCode.CompilerOption0RequiresAValueOfType1)
+                && parsed.ContentMappers.Length == 0, "Invalid content mapper include type is diagnosed"u8);
+        }
+        {
+            foreach (string manifestExtensions in new[] { "null", "\"toml\"", "[1]", "[\"toml\"]", "[\".ts\"]", "[\".foo.ts\"]", "[\".a/b\"]" })
+            {
+                var fs = VirtualFs(
+                    ("/project/tsconfig.json", "{\"contentMappers\":[{\"package\":\"mapper\"}]}"),
+                    ("/project/index.ts", ""),
+                    ("/project/node_modules/mapper/package.json",
+                        "{\"name\":\"mapper\",\"typescript\":{\"contentMapper\":{\"exec\":[\"run\"],\"extensions\":" + manifestExtensions + "}}}"));
+                var parsed = new ConfigParser(fs, "/project"u8).Parse("/project/tsconfig.json"u8, MapperOptions());
+                Check(parsed.Diagnostics.Length == 1 && parsed.ContentMappers.Sum(mapper => mapper.Extensions.Length) == 0,
+                    Utf8String.FromString("Manifest extension validation rejects " + manifestExtensions));
+            }
+        }
+        {
+            var fs = VirtualFs(
+                ("/project/tsconfig.json", "{\"contentMappers\":[{\"package\":\"mapper\",\"include\":[\"src\"],\"outputExtensions\":{\".vue\":\".js\"}}," +
+                    "{\"package\":\"mapper\",\"outputExtensions\":{\".vue\":\".mjs\"}}]}"),
+                ("/project/index.ts", ""),
+                ("/project/node_modules/mapper/package.json",
+                    "{\"name\":\"mapper\",\"typescript\":{\"contentMapper\":{\"exec\":[\"run\"],\"extensions\":[\".vue\"]}}}"));
+            var parsed = new ConfigParser(fs, "/project"u8).Parse("/project/tsconfig.json"u8, MapperOptions());
+            Check(parsed.Diagnostics.Length == 1
+                && parsed.Diagnostics[0].Code == DiagnosticCode.ContentMapper0IsAlsoRegisteredForTheExtension1ButHasAConflictingOutputExtensionsMappingEachRegistrationForThisExtensionMustProduceTheSameOutputFileName
+                && parsed.Diagnostics[0].Arguments.SequenceEqual([Utf8String.Copy("mapper"u8), Utf8String.Copy(".vue"u8)])
+                && parsed.Diagnostics[0].RelatedInformation.Count == 1,
+                "Conflicting outputExtensions mappings are diagnosed"u8);
+            var noRewrite = VirtualFs(
+                ("/project/tsconfig.json", "{\"contentMappers\":[{\"package\":\"mapper\",\"extensions\":[\".vue\"],\"outputExtensions\":{\".vue\":\".js\"}}]}"),
+                ("/project/index.ts", ""),
+                ("/project/node_modules/mapper/package.json",
+                    "{\"name\":\"mapper\",\"typescript\":{\"contentMapper\":{\"exec\":[\"run\"]}}}"));
+            var rejected = new ConfigParser(noRewrite, "/project"u8).Parse("/project/tsconfig.json"u8, MapperOptions(rewrite: false));
+            Check(rejected.Diagnostics.Any(d => d.Code == DiagnosticCode.ContentMapperOutputExtensionMappingFrom0To1RequiresRewriteRelativeImportExtensionsToBeEnabled),
+                "Output extension rewrite requires rewriteRelativeImportExtensions"u8);
+        }
+        {
+            var fs = VirtualFs(
+                ("/project/tsconfig.json", "{\"contentMappers\":[{\"package\":\"./mapper\"}]}"),
+                ("/project/index.ts", ""),
+                ("/project/mapper/package.json",
+                    "{\"name\":\"mapper\",\"typescript\":{\"contentMapper\":{\"exec\":[\"run\"],\"extensions\":[\".vue\"]}}}"));
+            var parsed = new ConfigParser(fs, "/project"u8).Parse("/project/tsconfig.json"u8, MapperOptions());
+            Check(parsed.Diagnostics.Length == 0 && parsed.ContentMappers.Length == 1
+                && parsed.ContentMappers[0].PackageDirectory == "/project/mapper"u8,
+                "Relative content mapper packages resolve from the declaring config"u8);
+            var allowed = new ConfigParser(fs, "/project"u8, directory => directory == "/project/mapper"u8)
+                .Parse("/project/tsconfig.json"u8, MapperOptions());
+            var denied = new ConfigParser(fs, "/project"u8, _ => false)
+                .Parse("/project/tsconfig.json"u8, MapperOptions());
+            Check(allowed.Diagnostics.Length == 0 && allowed.ContentMappers.Length == 1
+                && denied.ContentMappers.Length == 0
+                && denied.Diagnostics.Any(d => d.Code == DiagnosticCode.TheContentMapperPackage0IsOutsideTheOpenWorkspaceAndWillNotBeLoaded),
+                "Content mapper package authorization is enforced"u8);
+        }
+        {
+            var fs = VirtualFs(
+                ("/project/tsconfig.json", "{\"extends\":\"../shared/base.json\",\"include\":[\"../shared/src\",\"local\",\"other\"]}"),
+                ("/shared/base.json", "{\"contentMappers\":[{\"package\":\"mapper\",\"include\":[\"src\",\"${configDir}/local\"]}]}"),
+                ("/shared/node_modules/mapper/package.json",
+                    "{\"name\":\"mapper\",\"typescript\":{\"contentMapper\":{\"exec\":[\"run\"],\"extensions\":[\".toml\"]}}}"),
+                ("/shared/src/a.toml", ""),
+                ("/project/local/b.toml", ""),
+                ("/project/other/c.toml", ""));
+            var parsed = new ConfigParser(fs, "/project"u8).Parse("/project/tsconfig.json"u8, MapperOptions());
+            Check(parsed.Diagnostics.Length == 0 && parsed.ContentMappers.Length == 1
+                && parsed.FileNames.SequenceEqual([Utf8String.Copy("/shared/src/a.toml"u8), Utf8String.Copy("/project/local/b.toml"u8)]),
+                "Inherited mapper include specs are rebased and configDir refers to the extending config"u8);
+        }
+        await using (var host = new ContentMapperHost())
+        {
+            var mapper = Mapper("{\"echo\":true}"u8) with
+            {
+                Extensions = [Utf8String.Copy(".toml"u8)],
+                Include = [Utf8String.Copy("claimed.toml"u8)],
+                OutputExtensions = new Dictionary<Utf8String, Utf8String> { [".toml"u8] = ".js"u8 },
+                HasOwnOutputExtensions = true
+            };
+            var rewriteOptions = new CompilerOptions();
+            rewriteOptions.SetRaw("noLib"u8, "true"u8);
+            rewriteOptions.SetRaw("declaration"u8, "true"u8);
+            rewriteOptions.SetRaw("rewriteRelativeImportExtensions"u8, "true"u8);
+            rewriteOptions.SetRaw("module"u8, "\"esnext\""u8);
+            rewriteOptions.SetRaw("moduleResolution"u8, "\"bundler\""u8);
+            rewriteOptions.SetRaw("outDir"u8, "\"/dist\""u8);
+            rewriteOptions.SetRaw("allowArbitraryExtensions"u8, "true"u8);
+            rewriteOptions.SetRaw("runExternalCode"u8, "true"u8);
+            var config = new ParsedConfig("/project/tsconfig.json"u8, rewriteOptions, ["/project/main.ts"u8], [], [], [])
+            {
+                ContentMappers = [mapper],
+                BaseDirectory = "/project"u8,
+                MapperMatcher = new ContentMapperMatcher([mapper], "/project"u8, true)
+            };
+            var fs = new MemoryFileSystem(new Dictionary<Utf8String, byte[]>
+            {
+                ["/project/main.ts"u8] = Wtf8.Encode("""
+                    export { value } from "./claimed.toml";
+                    export { other } from "./unclaimed.toml";
+                    export const load = (path: string) => import(path);
+                    export const loadClaimed = () => import("./claimed.toml");
+                    """),
+                ["/project/claimed.toml"u8] = Wtf8.Encode("export const value = 1;"),
+                ["/project/unclaimed.toml"u8] = Wtf8.Encode("export const other = 2;"),
+                ["/project/unclaimed.d.toml.ts"u8] = Wtf8.Encode("export declare const other: 2;")
+            });
+            await using var project = await host.GetProjectAsync(config);
+            var program = await CompilerProgram.CreateAsync(fs, "/project"u8, config, mapperProject: project);
+            await program.EmitAsync();
+            Utf8String javaScript = new(fs.ReadFile("/dist/main.js"u8)!);
+            Check(javaScript.Contains("\"./claimed.js\""u8) && javaScript.Contains("\"./unclaimed.toml\""u8)
+                && javaScript.Contains("__rewriteRelativeImportExtension(path"u8),
+                "Mapped import specifiers rewrite claimed files and preserve unclaimed ones"u8);
+            Utf8String declaration = new(fs.ReadFile("/dist/main.d.ts"u8)!);
+            Check(declaration.Contains("\"./claimed.js\""u8) && declaration.Contains("\"./unclaimed.toml\""u8)
+                && fs.FileExists("/dist/claimed.d.ts"u8),
+                "Declaration emit rewrites mapped import specifiers and declaration outputs"u8);
+        }
+        await using (var host = new ContentMapperHost())
+        {
+            var mapper = Mapper("{\"echo\":true}"u8) with
+            {
+                Extensions = [Utf8String.Copy(".toml"u8)],
+                Include = [Utf8String.Copy("claimed.toml"u8)],
+                OutputExtensions = new Dictionary<Utf8String, Utf8String> { [".toml"u8] = ".js"u8 },
+                HasOwnOutputExtensions = true
+            };
+            var rewriteOptions = new CompilerOptions();
+            rewriteOptions.SetRaw("noLib"u8, "true"u8);
+            rewriteOptions.SetRaw("rewriteRelativeImportExtensions"u8, "true"u8);
+            rewriteOptions.SetRaw("module"u8, "\"esnext\""u8);
+            rewriteOptions.SetRaw("moduleResolution"u8, "\"bundler\""u8);
+            rewriteOptions.SetRaw("runExternalCode"u8, "true"u8);
+            var config = new ParsedConfig("/project/tsconfig.json"u8, rewriteOptions, ["/project/main.ts"u8], [], [], [])
+            {
+                ContentMappers = [mapper],
+                BaseDirectory = "/project"u8,
+                MapperMatcher = new ContentMapperMatcher([mapper], "/project"u8, true)
+            };
+            var fs = new MemoryFileSystem(new Dictionary<Utf8String, byte[]>
+            {
+                ["/project/main.ts"u8] = Wtf8.Encode("export const load = (path: string) => import(path);")
+            });
+            await using var project = await host.GetProjectAsync(config);
+            var program = await CompilerProgram.CreateAsync(fs, "/project"u8, config, mapperProject: project);
+            var checker = await program.CreateCheckerAsync();
+            var main = program.GetFile("/project/main.ts"u8)!.Syntax;
+            await checker.CheckSourceFileAsync(main);
+            var diagnostics = checker.DetailedDiagnosticsForProgramFile(main);
+            Check(diagnostics.Any(diagnostic => diagnostic.Code == DiagnosticCode.NonLiteralImportPathsCannotBeRewrittenWhenAContentMapperUsesBothIncludeAndAnOutputExtensionsMappingSetDisableDynamicImportExtensionRewritingToDisableRewritingOfNonLiteralImportPaths),
+                "Non-literal imports cannot be rewritten when a filtered mapper maps output extensions"u8);
+            var disabledOptions = new CompilerOptions();
+            disabledOptions.Merge(rewriteOptions);
+            disabledOptions.SetRaw("disableDynamicImportExtensionRewriting"u8, "true"u8);
+            var disabledConfig = config with { Options = disabledOptions };
+            await using var disabledProject = await host.GetProjectAsync(disabledConfig);
+            var disabledProgram = await CompilerProgram.CreateAsync(fs, "/project"u8, disabledConfig, mapperProject: disabledProject);
+            var disabledChecker = await disabledProgram.CreateCheckerAsync();
+            var disabledMain = disabledProgram.GetFile("/project/main.ts"u8)!.Syntax;
+            await disabledChecker.CheckSourceFileAsync(disabledMain);
+            Check(!disabledChecker.DetailedDiagnosticsForProgramFile(disabledMain).Any(diagnostic =>
+                    diagnostic.Code == DiagnosticCode.NonLiteralImportPathsCannotBeRewrittenWhenAContentMapperUsesBothIncludeAndAnOutputExtensionsMappingSetDisableDynamicImportExtensionRewritingToDisableRewritingOfNonLiteralImportPaths),
+                "disableDynamicImportExtensionRewriting suppresses the non-literal rewrite diagnostic"u8);
+        }
+        await using (var host = new ContentMapperHost())
+        {
+            var mapper = Mapper("{\"echo\":true}"u8) with
+            {
+                Extensions = [Utf8String.Copy(".vue"u8)],
+                OutputExtensions = new Dictionary<Utf8String, Utf8String> { [".vue"u8] = ".cjs"u8 },
+                HasOwnOutputExtensions = true
+            };
+            var formatOptions = new CompilerOptions();
+            formatOptions.SetRaw("noLib"u8, "true"u8);
+            formatOptions.SetRaw("declaration"u8, "true"u8);
+            formatOptions.SetRaw("module"u8, "\"nodenext\""u8);
+            formatOptions.SetRaw("moduleResolution"u8, "\"nodenext\""u8);
+            formatOptions.SetRaw("outDir"u8, "\"/dist\""u8);
+            formatOptions.SetRaw("rewriteRelativeImportExtensions"u8, "true"u8);
+            formatOptions.SetRaw("runExternalCode"u8, "true"u8);
+            var config = new ParsedConfig("/src/tsconfig.json"u8, formatOptions, ["/src/Component.vue"u8], [], [], [])
+            {
+                ContentMappers = [mapper],
+                BaseDirectory = "/src"u8,
+                MapperMatcher = new ContentMapperMatcher([mapper], "/src"u8, true)
+            };
+            var fs = new MemoryFileSystem(new Dictionary<Utf8String, byte[]>
+            {
+                ["/src/package.json"u8] = Wtf8.Encode("{\"type\":\"module\"}"),
+                ["/dist/package.json"u8] = Wtf8.Encode("{\"type\":\"commonjs\"}"),
+                ["/src/Component.vue"u8] = Wtf8.Encode("export const value = 1;")
+            });
+            await using var project = await host.GetProjectAsync(config);
+            var program = await CompilerProgram.CreateAsync(fs, "/src"u8, config, mapperProject: project);
+            var source = program.GetFile("/src/Component.vue"u8)!.Syntax;
+            var syntactic = program.SyntacticDiagnostics(source, default);
+            Check(syntactic.Any(diagnostic => diagnostic.Code == DiagnosticCode.TheContentMapper0ReturnedVirtualExtension1WhoseModuleFormatDoesNotMatchDeclarationOutput2
+                    && diagnostic.Arguments.Length == 3 && diagnostic.Arguments[1] == ".ts"u8 && diagnostic.Arguments[2] == "Component.d.cts"u8),
+                "Virtual extension module format must match declaration output format"u8);
+            var matchingMapper = mapper with
+            {
+                OutputExtensions = new Dictionary<Utf8String, Utf8String> { [".vue"u8] = ".mjs"u8 }
+            };
+            var matchingConfig = config with
+            {
+                ContentMappers = [matchingMapper],
+                MapperMatcher = new ContentMapperMatcher([matchingMapper], "/src"u8, true)
+            };
+            await using var matchingProject = await host.GetProjectAsync(matchingConfig);
+            var matchingProgram = await CompilerProgram.CreateAsync(fs, "/src"u8, matchingConfig, mapperProject: matchingProject);
+            Check(!matchingProgram.SyntacticDiagnostics(matchingProgram.GetFile("/src/Component.vue"u8)!.Syntax, default)
+                    .Any(diagnostic => diagnostic.Code == DiagnosticCode.TheContentMapper0ReturnedVirtualExtension1WhoseModuleFormatDoesNotMatchDeclarationOutput2),
+                "Matching virtual and declaration module formats produce no diagnostic"u8);
+        }
+        await using (var host = new ContentMapperHost())
+        {
+            var mapper = Mapper("{\"echo\":true}"u8) with
+            {
+                Extensions = [Utf8String.Copy(".toml"u8)],
+                Include = [Utf8String.Copy("claimed.toml"u8)]
+            };
+            var unclaimedOptions = new CompilerOptions();
+            unclaimedOptions.SetRaw("noLib"u8, "true"u8);
+            unclaimedOptions.SetRaw("module"u8, "\"preserve\""u8);
+            unclaimedOptions.SetRaw("moduleResolution"u8, "\"bundler\""u8);
+            unclaimedOptions.SetRaw("allowArbitraryExtensions"u8, "true"u8);
+            unclaimedOptions.SetRaw("rewriteRelativeImportExtensions"u8, "true"u8);
+            unclaimedOptions.SetRaw("runExternalCode"u8, "true"u8);
+            var config = new ParsedConfig("/project/tsconfig.json"u8, unclaimedOptions, ["/project/main.ts"u8], [], [], [])
+            {
+                ContentMappers = [mapper],
+                BaseDirectory = "/project"u8,
+                MapperMatcher = new ContentMapperMatcher([mapper], "/project"u8, true)
+            };
+            var fs = new MemoryFileSystem(new Dictionary<Utf8String, byte[]>
+            {
+                ["/project/main.ts"u8] = Wtf8.Encode("import \"./other.toml\";"),
+                ["/project/other.toml"u8] = Wtf8.Encode("<template />")
+            });
+            await using var project = await host.GetProjectAsync(config);
+            var program = await CompilerProgram.CreateAsync(fs, "/project"u8, config, mapperProject: project);
+            var checker = await program.CreateCheckerAsync();
+            var main = program.GetFile("/project/main.ts"u8)!.Syntax;
+            await checker.CheckSourceFileAsync(main);
+            Check(checker.DetailedDiagnosticsForProgramFile(main).Any(diagnostic =>
+                    diagnostic.Code == DiagnosticCode.File0HasARegisteredContentMapperExtensionButDoesNotMatchAnyContentMapperSInclude
+                    && diagnostic.Arguments.Length == 1 && diagnostic.Arguments[0] == "/project/other.toml"u8),
+                "Unclaimed import targets report the content mapper include diagnostic"u8);
+            var fallbackFs = new MemoryFileSystem(new Dictionary<Utf8String, byte[]>
+            {
+                ["/project/main.ts"u8] = Wtf8.Encode("import \"./other.toml\";"),
+                ["/project/other.toml"u8] = Wtf8.Encode("<template />"),
+                ["/project/other.d.toml.ts"u8] = Wtf8.Encode("export {};")
+            });
+            var fallbackProgram = await CompilerProgram.CreateAsync(fallbackFs, "/project"u8, config, mapperProject: project);
+            var resolved = fallbackProgram.GetFile("/project/main.ts"u8)!.Resolutions.Single().Resolution;
+            Check(resolved.IsResolved && resolved.FileName == "/project/other.d.toml.ts"u8,
+                "Unclaimed mapper extensions fall back to declaration files"u8);
+        }
         Console.WriteLine($"Content mapper lifecycle and graph: {assertions} assertions");
     }
 }

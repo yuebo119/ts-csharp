@@ -1,4 +1,5 @@
 using TypeScript.Compiler.Ast;
+using TypeScript.Compiler.Programs;
 using TypeScript.Compiler.Syntax;
 using TypeScript.Compiler.Text;
 
@@ -46,6 +47,7 @@ public sealed partial class EmitContext
     private readonly List<EmitHelper> helpers = [];
     private readonly HashSet<EmitHelper> helperSet = new(ReferenceEqualityComparer.Instance);
     public NodeFactory Factory { get; }
+    internal CompilerProgram? Program { get; init; }
 
     public EmitContext() => Factory = new()
     {

@@ -10,7 +10,7 @@ namespace TypeScript.Compiler.Protocol;
 
 public sealed record DecodedAst(SyntaxNode Root, AstNodeIndexTable Index, AstEncodingOptions Options);
 
-/// <summary>Reconstructs typed syntax and source metadata from a version 9 UTF-8 AST packet.</summary>
+/// <summary>Reconstructs typed syntax and source metadata from a version 10 UTF-16 AST packet.</summary>
 public static class AstDecoder
 {
     public static DecodedAst Decode(ReadOnlySpan<byte> bytes, CancellationToken cancellation = default)
@@ -32,6 +32,7 @@ public static class AstDecoder
         private readonly SyntaxNode?[] nodes;
         private readonly NodeList?[] lists;
         private readonly Dictionary<SyntaxNode, JSDocNode[]> documentation = new(ReferenceEqualityComparer.Instance);
+        private readonly Utf16PositionMap positionMap;
         private AstEncodingOptions options = new();
         private bool factoryNodes;
 
@@ -43,7 +44,19 @@ public static class AstDecoder
                 throw new InvalidDataException("Invalid AST string or extended-data section size");
             nodes = new SyntaxNode?[packet.NodeCount]; lists = new NodeList?[packet.NodeCount];
             for (uint index = 0; index < (stringData - stringOffsets) / 4; index += 2) { cancellation.ThrowIfCancellationRequested(); _ = String(index); }
+            positionMap = Utf16PositionMap.Empty;
+            if (packet.NodeCount > 1)
+            {
+                var root = packet.GetNode(1);
+                if (root.Kind == K.SourceFile && (root.Data & 0xC0000000) == (2u << 30))
+                {
+                    var values = Extended(root.Data & 0xFFFFFF, 1);
+                    positionMap = Utf16PositionMap.Compute(String(values[0]).Span);
+                }
+            }
         }
+
+        private int DecodePosition(int position) => position < 0 ? position : positionMap.Utf16ToUtf8(position);
 
         internal DecodedAst Decode(CancellationToken cancellation, bool factoryNodes = false)
         {
@@ -52,12 +65,13 @@ public static class AstDecoder
             {
                 cancellation.ThrowIfCancellationRequested();
                 var record = packet.GetNode(index);
+                int recordPos = DecodePosition(record.Pos), recordEnd = DecodePosition(record.End);
                 var children = new AstChildReader(packet, nodes, lists, index);
                 if ((uint)record.Kind == None)
                 {
                     var items = children.AllNodes();
                     if (record.Data != items.Length || record.Flags > 1) throw new InvalidDataException("Invalid AST list metadata");
-                    lists[index] = new(items, record.Pos, record.End, trailingComma: record.Flags == 1);
+                    lists[index] = new(items, recordPos, recordEnd, trailingComma: record.Flags == 1);
                     continue;
                 }
                 var node = AstWireSchema.Create(record.Kind);
@@ -66,7 +80,7 @@ public static class AstDecoder
                 if (dataType != AstWireSchema.DataType(node)) throw new InvalidDataException("Incorrect AST node data type");
                 AstWireSchema.ReadCommon(node, record.Data);
                 if (AstWireSchema.CommonData(node) != (record.Data & 0x3F000000)) throw new InvalidDataException("Invalid AST common flags");
-                node.Pos = record.Pos; node.End = record.End; node.Flags = (NodeFlags)record.Flags;
+                node.Pos = recordPos; node.End = recordEnd; node.Flags = (NodeFlags)record.Flags;
                 if (dataType == 1u << 30) AstWireSchema.SetText(node, String(payload));
                 else if (dataType == 2u << 30) ReadExtended(node, payload);
                 AstWireSchema.ReadChildren(node, payload, ref children);
@@ -122,7 +136,7 @@ public static class AstDecoder
         }
         private void ReadExtended(SyntaxNode node, uint offset)
         {
-            var values = Extended(offset, node is SourceFileNode ? 19 : node is TemplateHeadNode or TemplateMiddleNode or TemplateTailNode ? 3 : 2);
+            var values = Extended(offset, node is SourceFileNode ? 20 : node is TemplateHeadNode or TemplateMiddleNode or TemplateTailNode ? 3 : 2);
             if (node is SourceFileNode source)
             {
                 source.Source = new(String(values[0])); source.FileName = String(values[1]);
@@ -135,8 +149,10 @@ public static class AstDecoder
                     throw new InvalidDataException("Invalid AST source range");
                 uint flags = (uint)Header(20);
                 if ((flags & ~3u) != 0) throw new InvalidDataException("Invalid AST parse options");
+                source.ForceExternalModule = (flags & 2) != 0;
+                source.JsxExternalModule = (flags & 1) != 0;
                 options = new() { Path = String(values[2]), ParseOptions = new(source.FileName, source.ScriptKind,
-                    ForceExternalModule: (flags & 2) != 0, JsxExternalModule: (flags & 1) != 0) };
+                    ForceExternalModule: source.ForceExternalModule, JsxExternalModule: source.JsxExternalModule) };
                 return;
             }
             AstWireSchema.SetText(node, String(values[0]));
@@ -155,23 +171,28 @@ public static class AstDecoder
         }
         private void ReadSourceReferences(SourceFileNode source, uint offset, CancellationToken cancellation)
         {
-            uint[] values = Extended(offset, 19);
+            uint[] values = Extended(offset, 20);
+            var virtualMap = source.Source.PositionMap;
+            var originalText = String(values[13]);
+            var original = new SourceText(originalText);
+            var originalMap = original.Text == source.Source.Text ? virtualMap : Utf16PositionMap.Compute(originalText.Span);
             source.ReferencedFiles = References(values[5]); source.TypeReferenceDirectives = References(values[6]); source.LibReferenceDirectives = References(values[7]);
             source.Imports = NodeReferences(values[8]); source.ModuleAugmentations = NodeReferences(values[9]);
             source.AmbientModuleNames = Strings(values[10]);
             source.ExternalModuleIndicator = values[11] == 0 ? null : Node(values[11]);
-            var original = new SourceText(String(values[12]));
+            source.CommonJsModuleIndicator = values[12] == 0 ? null : Node(values[12]);
             MappedSourceFile? mapping = null;
-            if (values[13] != None || values[18] != None || values[16] != None || values[17] != None || original.Text != source.Source.Text)
+            if (values[14] != None || values[19] != None || values[16] != None || values[18] != None || original.Text != source.Source.Text)
             {
-                var reader = values[13] == None ? default : Structured(values[13]);
-                var segments = new MappingSegment[values[13] == None ? 0 : reader.Array()];
+                var reader = values[14] == None ? default : Structured(values[14]);
+                var segments = new MappingSegment[values[14] == None ? 0 : reader.Array()];
                 for (int i = 0; i < segments.Length; i++)
                 {
                     cancellation.ThrowIfCancellationRequested();
                     int length = reader.Array();
                     if (length is not (5 or 6)) throw new InvalidDataException("Invalid AST mapping tuple");
-                    int start = reader.Int(), end = End(start, reader.Int(), source.Source.Length), originalStart = reader.Int(), originalEnd = End(originalStart, reader.Int(), original.Length);
+                    var (start, end) = MappedRange(virtualMap, reader.Int(), reader.Int(), source.Source.Length);
+                    var (originalStart, originalEnd) = MappedRange(originalMap, reader.Int(), reader.Int(), original.Length);
                     var kind = (MappingKind)reader.Int(); var features = length == 6 ? (MappingFeature)reader.UInt() : MappingFeature.All;
                     segments[i] = new(start, end, originalStart, originalEnd, kind, features);
                 }
@@ -179,23 +200,25 @@ public static class AstDecoder
                 try { map.Validate(source.Source.Bytes.Span, original.Bytes.Span); }
                 catch (MappingException error) { throw new InvalidDataException("Invalid AST content mapping", error); }
                 var directives = new List<MappedDiagnosticDirective>();
-                if (values[18] != None)
+                if (values[19] != None)
                 {
-                    reader = Structured(values[18]); int count = reader.Array();
+                    reader = Structured(values[19]); int count = reader.Array();
                     for (int i = 0; i < count; i++)
                     {
                         cancellation.ThrowIfCancellationRequested();
                         if (reader.Array() != 6) throw new InvalidDataException("Invalid AST directive tuple");
-                        int originalStart = reader.Int(), originalEnd = End(originalStart, reader.Int(), original.Length), start = reader.Int(), end = End(start, reader.Int(), source.Source.Length);
+                        var (originalStart, originalEnd) = MappedRange(originalMap, reader.Int(), reader.Int(), original.Length);
+                        var (start, end) = MappedRange(virtualMap, reader.Int(), reader.Int(), source.Source.Length);
                         int expect = reader.Int();
                         if (expect > 1) throw new InvalidDataException("Invalid AST directive policy");
                         directives.Add(new(originalStart, originalEnd, start, end, expect == 1, default, (DiagnosticCode)reader.Int()));
                     }
                 }
-                mapping = new(source, original, map, Optional(values[17]), Optional(values[16]), default, directives.AsReadOnly());
+                mapping = new(source, original, map, Optional(values[18]), Optional(values[17]), default, directives.AsReadOnly());
             }
-            options = options with { Mapping = mapping, IncludeSpanMap = values[13] != None,
-                SupplementalSourceFiles = Strings(values[14]), CanonicalSourceFileName = Optional(values[15]) };
+            options = options with { Mapping = mapping, IncludeSpanMap = values[14] != None,
+                SupplementalSourceFiles = Strings(values[15]), CanonicalSourceFileName = Optional(values[16]),
+                SourceFileId = packet.SourceFileId, SourceFileLease = packet.SourceFileLease };
 
             Utf8String Optional(uint index) => index == None ? default : String(index);
             SyntaxNode Node(uint index) => index < nodes.Length && nodes[index] is { } node ? node : throw new InvalidDataException("Invalid AST node reference");
@@ -221,8 +244,9 @@ public static class AstDecoder
                 {
                     cancellation.ThrowIfCancellationRequested();
                     if (reader.Array() != 5) throw new InvalidDataException("Invalid AST reference tuple");
-                    int start = reader.Int(), end = reader.Int();
-                    if (end < start || end > source.Source.Length) throw new InvalidDataException("Invalid AST reference range");
+                    int rawStart = reader.Int(), rawEnd = reader.Int();
+                    int start = virtualMap.Utf16ToUtf8(rawStart), end = virtualMap.Utf16ToUtf8(rawEnd);
+                    if (start < 0 || end < start || end > source.Source.Length) throw new InvalidDataException("Invalid AST reference range");
                     var name = reader.String(); var mode = (ReferenceResolutionMode)reader.Int();
                     if (mode is not (ReferenceResolutionMode.Unspecified or ReferenceResolutionMode.Import or ReferenceResolutionMode.Require)) throw new InvalidDataException("Invalid AST reference resolution mode");
                     result[i] = new(name, start, end, mode, reader.Bool());
@@ -230,7 +254,16 @@ public static class AstDecoder
                 return result;
             }
         }
-        private static int End(int start, int length, int maximum) => start <= maximum && length <= maximum - start ? start + length : throw new InvalidDataException("Invalid AST mapped range");
+        private static (int Start, int End) MappedRange(Utf16PositionMap map, int start, int length, int maximum)
+        {
+            long end = (long)start + length;
+            if (start < 0 || length < 0 || end > int.MaxValue)
+                throw new InvalidDataException("Invalid AST mapped range");
+            int byteStart = map.Utf16ToUtf8(start), byteEnd = map.Utf16ToUtf8((int)end);
+            if (byteStart < 0 || byteEnd < byteStart || byteEnd > maximum)
+                throw new InvalidDataException("Invalid AST mapped range");
+            return (byteStart, byteEnd);
+        }
     }
 }
 

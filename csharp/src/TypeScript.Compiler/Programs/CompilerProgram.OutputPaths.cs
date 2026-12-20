@@ -34,7 +34,7 @@ public sealed partial class CompilerProgram
         {
             if (!SourceFileMayBeEmitted(file.Syntax)) continue;
             var paths = GetOutputPaths(file.Syntax);
-            foreach (var path in new[] { paths.JavaScript, paths.SourceMap, paths.Declaration, paths.DeclarationMap })
+            foreach (var path in new[] { paths.JavaScript, paths.SourceMap, paths.Declaration, paths.DeclarationMap, ExternalOutputPath(file.Syntax.FileName) })
             {
                 if (path.Length == 0) continue;
                 var absolute = CompilerPath.Resolve(CurrentDirectory, path);

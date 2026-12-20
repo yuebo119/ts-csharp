@@ -67,6 +67,11 @@ public sealed partial class ApiSession
             writer.WriteEndArray(); if (!next.IsEmpty) ApiJson.String(writer, "continuationToken"u8, next); writer.WriteEndObject();
         });
     }
-    private static bool IsAstMethod(Utf8String method) => method == "createSourceFile"u8 || method == "createSourceFileFromFile"u8
-        || method == "getSourceFile"u8 || method == "getConfigSourceFile"u8 || method == "typeToTypeNode"u8 || method == "signatureToSignatureDeclaration"u8;
+    private static readonly HashSet<Utf8String> AstMethods =
+    [
+        "createSourceFile"u8, "createSourceFileFromFile"u8, "getSourceFile"u8, "getConfigSourceFile"u8, "getCachedSourceFile"u8,
+        "typeToTypeNode"u8, "signatureToSignatureDeclaration"u8, "symbolToEntityName"u8, "symbolToExpression"u8,
+        "symbolToParameterDeclaration"u8, "typeParameterToDeclaration"u8, "indexInfoToIndexSignatureDeclaration"u8,
+    ];
+    private static bool IsAstMethod(Utf8String method) => AstMethods.Contains(method);
 }

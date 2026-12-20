@@ -24,6 +24,7 @@ public sealed record ResolvedModule(Utf8String FileName = default, Utf8String Ex
     internal bool IsArbitraryExtension => IsResolved && !UsingExtraExtension
         && !(Extension == ".ts"u8 || Extension == ".tsx"u8 || Extension == ".d.ts"u8 || Extension == ".mts"u8 || Extension == ".d.mts"u8 || Extension == ".cts"u8 || Extension == ".d.cts"u8 || Extension == ".js"u8 || Extension == ".jsx"u8 || Extension == ".mjs"u8 || Extension == ".cjs"u8 || Extension == ".json"u8);
     public bool Primary { get; init; }
+    public Utf8String UnclaimedContentMapperFile { get; init; } = Utf8String.Empty;
     public Utf8String AlternateResult { get; init; } = Utf8String.Empty;
     public IReadOnlyList<Diagnostic> Diagnostics { get; init; } = [];
     public IReadOnlyList<ResolutionTrace> Trace { get; init; } = [];
@@ -51,8 +52,32 @@ public sealed partial class ModuleResolver
     public SemanticVersion CompilerVersion { get; }
     public Utf8String ResolutionKind { get; }
     internal Utf8String RedirectConfig { get; init; }
+    internal ContentMapperMatcher? ContentMapperFileMatcher { get; init; }
     internal bool? TraceOverride { get; init; }
+    internal Func<Utf8String, Utf8String, ReferenceResolutionMode, (bool Found, ResolvedModule? Result)>? StaticModuleLookup { get; init; }
+    internal bool StaticModuleFallback { get; init; } = true;
+    internal Func<Utf8String, Utf8String, ReferenceResolutionMode, CancellationToken, ValueTask<ResolvedModule?>>? CustomModuleResolution { get; init; }
+    private bool HasModuleOverride => StaticModuleLookup is not null || CustomModuleResolution is not null;
     private bool TraceEnabled => TraceOverride ?? options.TraceResolution == true;
+
+    private async ValueTask<(bool Handled, ResolvedModule Result)> ResolveModuleOverrideAsync(Utf8String name, Utf8String directory,
+        ReferenceResolutionMode mode, CancellationToken cancellation)
+    {
+        if (StaticModuleLookup is { } lookup)
+        {
+            var key = fs.CaseSensitive ? directory : directory.ToLowerInvariant();
+            var (found, result) = lookup(name, key, mode);
+            if (found) return (true, result ?? new ResolvedModule());
+            if (!StaticModuleFallback) return (true, new ResolvedModule());
+            if (CustomModuleResolution is null) return (false, default!);
+        }
+        if (CustomModuleResolution is { } callback)
+        {
+            var result = await callback(name, directory, mode, cancellation).ConfigureAwait(false);
+            return (true, result ?? new ResolvedModule());
+        }
+        return (false, default!);
+    }
 
     public ModuleResolver(IFileSystem fileSystem, CompilerOptions compilerOptions, Utf8String currentDirectory,
         Utf8String configFile = default, Utf8String typingsLocation = default, IEnumerable<Utf8String>? extraExtensions = null,
@@ -104,6 +129,11 @@ public sealed partial class ModuleResolver
     {
         cancellation.ThrowIfCancellationRequested();
         Utf8String directory = CompilerPath.DirectoryName(CompilerPath.Resolve(cwd, containingFile));
+        if (!typeReference && HasModuleOverride)
+        {
+            var (handled, overrideResult) = await ResolveModuleOverrideAsync(name, directory, mode, cancellation).ConfigureAwait(false);
+            if (handled) return overrideResult;
+        }
         bool inferred = typeReference && containingFile.EndsWith("__inferred type names__.ts"u8, StringComparison.Ordinal);
         var key = (name, fs.CaseSensitive ? directory : directory.ToLowerInvariant(), mode, typeReference, inferred);
         long version;
@@ -116,8 +146,49 @@ public sealed partial class ModuleResolver
         var request = new Request(this, name, directory, mode, typeReference, cancellation, inferredTypes: inferred);
         request.StartTrace(containingFile);
         var result = await request.RunAsync().ConfigureAwait(false);
+        if (!result.IsResolved && !request.UnclaimedCandidate.IsEmpty)
+            result = result with { UnclaimedContentMapperFile = request.UnclaimedCandidate };
         if (typeReference)
             result = result with { Primary = request.Primary };
+        request.FinishTrace(result);
+        result = result with
+        {
+            Diagnostics = request.diagnostics.ToArray(),
+            Trace = request.trace.ToArray(),
+            TraceMessages = request.traceMessages.ToArray(),
+            AffectingLocations = request.locations.Order(Utf8StringComparer.Ordinal).ToArray()
+        };
+        lock (gate)
+            if (generation == version)
+                cache[key] = result;
+        return result;
+    }
+
+    public async ValueTask<ResolvedModule> ResolveFromDirectoryAsync(Utf8String name, Utf8String containingDirectory,
+        ReferenceResolutionMode mode = default, CancellationToken cancellation = default)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        Utf8String directory = CompilerPath.Resolve(cwd, containingDirectory);
+        if (directory.Length > CompilerPath.RootLength(directory))
+            directory = CompilerPath.RemoveTrailingSeparator(directory);
+        if (HasModuleOverride)
+        {
+            var (handled, overrideResult) = await ResolveModuleOverrideAsync(name, directory, mode, cancellation).ConfigureAwait(false);
+            if (handled) return overrideResult;
+        }
+        var key = (name, fs.CaseSensitive ? directory : directory.ToLowerInvariant(), mode, false, false);
+        long version;
+        lock (gate)
+        {
+            version = generation;
+            if (!TraceEnabled && cache.TryGetValue(key, out var cached))
+                return cached;
+        }
+        var request = new Request(this, name, directory, mode, false, cancellation);
+        request.StartTrace(directory);
+        var result = await request.RunAsync().ConfigureAwait(false);
+        if (!result.IsResolved && !request.UnclaimedCandidate.IsEmpty)
+            result = result with { UnclaimedContentMapperFile = request.UnclaimedCandidate };
         request.FinishTrace(result);
         result = result with
         {
@@ -155,8 +226,17 @@ public sealed partial class ModuleResolver
 
     internal ResolvedModule? ResolvePackageDirectoryInfo(Utf8String name, Utf8String containingFile)
     {
+        Utf8String containingDirectory = CompilerPath.DirectoryName(CompilerPath.Resolve(cwd, containingFile));
+        if (Relative(name))
+        {
+            Utf8String relative = CompilerPath.Resolve(containingDirectory, name);
+            if (!fs.DirectoryExists(relative))
+                return null;
+            Utf8String real = options.PreserveSymlinks == true ? relative : fs.RealPath(relative);
+            return new(real, OriginalPath: real == relative ? Utf8String.Empty : relative);
+        }
         (Utf8String package, _) = PackageName(name);
-        foreach (Utf8String directory in PackageJsonCache.Ancestors(CompilerPath.DirectoryName(CompilerPath.Resolve(cwd, containingFile))))
+        foreach (Utf8String directory in PackageJsonCache.Ancestors(containingDirectory))
         {
             if (CompilerPath.BaseName(directory) == Utf8Literals.NodeModules)
                 continue;
@@ -250,6 +330,8 @@ public sealed partial class ModuleResolver
         private bool esm, exports, imports, fromConfig;
         private readonly bool configLookup;
         private readonly bool inferredTypes;
+        private Utf8String unclaimedCandidate;
+        internal Utf8String UnclaimedCandidate => unclaimedCandidate;
         internal bool Primary { get; private set; }
 
         internal Request(

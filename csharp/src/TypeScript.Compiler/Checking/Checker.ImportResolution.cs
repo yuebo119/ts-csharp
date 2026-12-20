@@ -1,6 +1,7 @@
 using TypeScript.Compiler.Text;
 using TypeScript.Compiler.Ast;
 using TypeScript.Compiler.Binding;
+using TypeScript.Compiler.Configuration;
 using TypeScript.Compiler.Diagnostics;
 using TypeScript.Compiler.Hosts;
 using TypeScript.Compiler.Resolution;
@@ -112,6 +113,11 @@ internal sealed partial class Checker
                 Messages.Module_0_was_resolved_to_1_but_allowArbitraryExtensions_is_not_set,
                 name,
                 reference.Resolution.FileName);
+            return;
+        }
+        if (reference?.Resolution is { IsResolved: false, UnclaimedContentMapperFile: { IsEmpty: false } unclaimed })
+        {
+            program.Error(node, Messages.File_0_has_a_registered_content_mapper_extension_but_does_not_match_any_content_mapper_s_include, unclaimed);
             return;
         }
         if (reference?.Resolution.IsResolved == true)
@@ -261,38 +267,99 @@ internal sealed partial class Checker
                     TypeScriptImportExtension(name));
         }
         var target = program.Symbols.Program.GetFile(reference.Resolution.FileName);
-        if (target is not null && options.RewriteRelativeImportExtensions == true
-            && (location.Flags & NodeFlags.Ambient) == 0 && !declarationExtension
-            && (emitted || import is ImportDeclarationNode { ImportClause: null }))
+        var compiler = program.Symbols.Program;
+        var specRewrites = Array.Empty<Configuration.ExtensionRewrite>();
+        var resolvedRewrites = Array.Empty<Configuration.ExtensionRewrite>();
+        bool mappedSpecifier = false, mappedSource = false;
+        if (target is not null && options.RewriteRelativeImportExtensions == true)
         {
-            var compiler = program.Symbols.Program;
-            bool rewrite = RelativeModulePath(name) && CompilerPath.Extension(name).Span is var matchedText4 && (matchedText4.SequenceEqual(".ts"u8) || matchedText4.SequenceEqual(".tsx"u8) || matchedText4.SequenceEqual(".mts"u8) || matchedText4.SequenceEqual(".cts"u8));
-            if (!reference.Resolution.UsingTsExtension && rewrite)
+            bool caseSensitive = compiler.UseCaseSensitiveFileNames;
+            var allRewrites = compiler.ContentMapperExtensionRewrites;
+            Func<Utf8String, Utf8String> extensionLookup = compiler.ContentMapperExtensionForFileName;
+            specRewrites = ContentMapperRewrites.ForImport(allRewrites, source.FileName, name, extensionLookup, caseSensitive);
+            mappedSpecifier = ContentMapperRewrites.RewriteSpecifier(name, specRewrites, caseSensitive, out _) != name;
+            resolvedRewrites = ContentMapperRewrites.FilterForExtension(
+                allRewrites, compiler.ContentMapperExtensionForFileName(target.Syntax.FileName), caseSensitive);
+            if (target.Mapping is not null)
+                ContentMapperRewrites.RewriteFileName(target.Syntax.FileName, resolvedRewrites, caseSensitive, out mappedSource);
+        }
+        bool typeOnlyImport = import is ImportTypeNode
+            || import is ImportDeclarationNode { ImportClause: { } importClause } && SemanticSyntax.TypeOnly(importClause)
+            || import is ExportDeclarationNode { IsTypeOnly: true };
+        bool checkDeclarationRewrite = (options.Declaration == true || options.Composite == true)
+            && (mappedSpecifier || mappedSource) && RelativeModulePath(name) && !source.IsDeclarationFile;
+        if (target is not null && options.RewriteRelativeImportExtensions == true && !declarationExtension
+            && ((location.Flags & NodeFlags.Ambient) == 0 || checkDeclarationRewrite)
+            && (!typeOnlyImport || checkDeclarationRewrite))
+        {
+            bool caseSensitive = compiler.UseCaseSensitiveFileNames;
+            var predicted = ContentMapperRewrites.RewriteSpecifier(name, specRewrites, caseSensitive, out _);
+            var resolvedSpecifier = ContentMapperRewrites.RewriteSpecifier(name, resolvedRewrites, caseSensitive, out bool resolvedSpecifierRewritten);
+            bool shouldRewrite = ContentMapperRewrites.ShouldRewriteExtension(name, specRewrites, caseSensitive);
+            bool resolvedUsingRewritableExtension = reference.Resolution.UsingTsExtension
+                || reference.Resolution.UsingExtraExtension && target.Mapping is not null && mappedSource;
+            if (RelativeModulePath(name) && target.Mapping is not null
+                && (!predicted.Equals(resolvedSpecifier, caseSensitive ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase)
+                    || mappedSource && !resolvedSpecifierRewritten && reference.Resolution.UsingExtraExtension))
+            {
+                bool hasRootDirs = options.RootDirs is { Length: > 0 };
+                bool hasModuleSuffixes = options.ModuleSuffixes is { Length: > 0 };
+                if ((hasRootDirs || hasModuleSuffixes) && mappedSpecifier != mappedSource)
+                {
+                    DiagnosticMessage message;
+                    if (hasRootDirs && hasModuleSuffixes)
+                        message = mappedSpecifier
+                            ? Messages.This_relative_import_path_is_unsafe_to_rewrite_because_it_appears_to_match_the_content_mapper_s_include_but_does_not_after_resolution_with_rootDirs_and_moduleSuffixes
+                            : Messages.This_relative_import_path_is_unsafe_to_rewrite_because_it_appears_not_to_match_the_content_mapper_s_include_but_does_after_resolution_with_rootDirs_and_moduleSuffixes;
+                    else if (hasRootDirs)
+                        message = mappedSpecifier
+                            ? Messages.This_relative_import_path_is_unsafe_to_rewrite_because_it_appears_to_match_the_content_mapper_s_include_but_does_not_after_resolution_with_rootDirs
+                            : Messages.This_relative_import_path_is_unsafe_to_rewrite_because_it_appears_not_to_match_the_content_mapper_s_include_but_does_after_resolution_with_rootDirs;
+                    else
+                        message = mappedSpecifier
+                            ? Messages.This_relative_import_path_is_unsafe_to_rewrite_because_it_appears_to_match_the_content_mapper_s_include_but_does_not_after_resolution_with_moduleSuffixes
+                            : Messages.This_relative_import_path_is_unsafe_to_rewrite_because_it_appears_not_to_match_the_content_mapper_s_include_but_does_after_resolution_with_moduleSuffixes;
+                    program.Error(specifier, message);
+                }
+                else
+                    Error(
+                        specifier,
+                        DiagnosticCode.ThisRelativeImportPathIsUnsafeToRewriteBecauseTheContentMapperSOutputExtensionsMappingDependsOnModuleResolution);
+            }
+            else if (!resolvedUsingRewritableExtension && shouldRewrite)
             {
                 Utf8String relative = CompilerPath.Relative(CompilerPath.DirectoryName(source.FileName), reference.Resolution.FileName,
-                    compiler.UseCaseSensitiveFileNames);
+                    caseSensitive);
                 Error(
                     specifier,
                     DiagnosticCode.ThisRelativeImportPathIsUnsafeToRewriteBecauseItLooksLikeAFileNameButActuallyResolvesTo0,
                     RelativeModuleName(relative) ? relative : Utf8String.Concat("./"u8, relative));
             }
-            else if (reference.Resolution.UsingTsExtension && !rewrite && compiler.SourceFileMayBeEmitted(target.Syntax))
+            else if (resolvedUsingRewritableExtension && !shouldRewrite
+                && (mappedSource || compiler.SourceFileMayBeEmitted(target.Syntax, false)))
+            {
+                Utf8String extension;
+                if (mappedSource && ContentMapperRewrites.TryFind(resolvedRewrites, target.Syntax.FileName, caseSensitive, out var rewrite))
+                    extension = rewrite.Source;
+                else
+                    extension = CompilerPath.Extension(name);
                 Error(
                     specifier,
                     DiagnosticCode.ThisImportUsesA0ExtensionToResolveToAnInputTypeScriptFileButWillNotBeRewrittenDuringEmitBecauseItIsNotARelativePath,
-                    CompilerPath.Extension(name));
-            else if (reference.Resolution.UsingTsExtension && rewrite
+                    extension);
+            }
+            else if (resolvedUsingRewritableExtension && shouldRewrite
                 && (compiler.ProjectReferences.Sources.GetValueOrDefault(target.Syntax.FileName)
                     ?? compiler.ProjectReferences.Outputs.GetValueOrDefault(target.Syntax.FileName)) is { } redirect)
             {
                 var project = redirect.Project;
                 Utf8String otherRoot = project.Options.RootDir ?? (project.Options.Composite == true
                     ? CompilerPath.DirectoryName(project.FileName) : Programs.ProjectReferences.CommonDirectory(
-                        project.FileNames.Where(f => !CompilerPath.IsDeclarationFile(f)), compiler.UseCaseSensitiveFileNames));
+                        project.FileNames.Where(f => !CompilerPath.IsDeclarationFile(f)), caseSensitive));
                 Utf8String ownRoot = compiler.CommonSourceDirectory;
-                Utf8String roots = CompilerPath.Relative(ownRoot, otherRoot, compiler.UseCaseSensitiveFileNames);
+                Utf8String roots = CompilerPath.Relative(ownRoot, otherRoot, caseSensitive);
                 Utf8String outputs = CompilerPath.Relative(options.OutDir ?? ownRoot,
-                    project.Options.OutDir ?? otherRoot, compiler.UseCaseSensitiveFileNames);
+                    project.Options.OutDir ?? otherRoot, caseSensitive);
                 if (roots != outputs)
                     Error(
                         specifier,

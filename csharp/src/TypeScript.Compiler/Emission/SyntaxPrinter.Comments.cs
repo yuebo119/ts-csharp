@@ -44,7 +44,7 @@ public sealed partial class SyntaxPrinter
     // were dropped). Resuming every query behind the last emitted comment keeps the stream monotone.
     private int commentCursor;
 
-    private int ResumePosition(int position) => position == 0 ? headerCommentEnd : position;
+    private int ResumePosition(int position) => position == 0 && !options.ParentlessSourceComments ? headerCommentEnd : position;
 
     private List<SourceCommentRange> ScanComments(Utf8String text, int position, bool trailing)
     {
@@ -195,12 +195,17 @@ public sealed partial class SyntaxPrinter
     {
         if (leading && (comment.HasLeadingNewLine || comment.Kind == K.SingleLineCommentTrivia))
             writer.WriteLine();
-        else if (!leading && !writer.AtLineStart)
-            writer.Write(" "u8);
+        else if (!leading)
+        {
+            if (comment.HasLeadingNewLine)
+                writer.WriteLine();
+            else if (!writer.AtLineStart)
+                writer.Write(" "u8);
+        }
         var text = comment.Kind == K.MultiLineCommentTrivia
             ? Utf8String.Concat("/*"u8, comment.Text, "*/"u8) : Utf8String.Concat("//"u8, comment.Text);
         WriteComment(new SourceText(text), new(comment.Kind, 0, text.Length, comment.HasTrailingNewLine));
-        if (comment.HasTrailingNewLine || leading && comment.Kind == K.SingleLineCommentTrivia)
+        if (comment.HasTrailingNewLine || comment.Kind == K.SingleLineCommentTrivia)
             writer.WriteLine();
         else if (leading)
             writer.Write(" "u8);

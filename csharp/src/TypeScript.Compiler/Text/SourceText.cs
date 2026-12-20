@@ -6,6 +6,7 @@ public sealed class SourceText
     private byte[] bytes;
     private int ascii;
     private int[]? lineStarts;
+    private Utf16PositionMap? positionMap;
     public Utf8String Text { get; private set; }
     public ReadOnlyMemory<byte> Bytes => bytes;
     internal byte[] Buffer => bytes;
@@ -46,7 +47,20 @@ public sealed class SourceText
         value.CopyTo(bytes);
         Text = new Utf8String(bytes.AsMemory(0, value.Length));
         lineStarts = null;
+        positionMap = null;
         ascii = 0;
+    }
+
+    internal Utf16PositionMap PositionMap
+    {
+        get
+        {
+            var map = Volatile.Read(ref positionMap);
+            if (map is not null)
+                return map;
+            map = Utf16PositionMap.Compute(Text.Span);
+            return Interlocked.CompareExchange(ref positionMap, map, null) ?? map;
+        }
     }
 
     public ReadOnlySpan<int> LineStarts

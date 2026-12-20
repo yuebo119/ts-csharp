@@ -33,8 +33,11 @@ public readonly record struct NodeRecord(SyntaxKind Kind, int Pos, int End, uint
 // string references, and structured metadata while reconstructing the tree.
 public sealed class AstPacket
 {
-    public const byte FormatVersion = 9;
-    public const int HeaderSize = 44;
+    public const byte FormatVersion = 10;
+    public const int HeaderSize = 64;
+    public const int SourceFileIdOffset = 44;
+    public const int SourceFileLeaseOffset = 52;
+    public const int BinderDataOffset = 60;
     private readonly byte[] bytes;
     public int NodesOffset { get; }
     public int NodeCount => (bytes.Length - NodesOffset) / NodeRecord.Size;
@@ -45,9 +48,9 @@ public sealed class AstPacket
         // The implementation puts version in the high byte of an LE uint32.
         // The Go format comment saying byte 0 is inconsistent with its writer.
         if (source.Length < HeaderSize || BinaryPrimitives.ReadUInt32LittleEndian(source) >> 24 != FormatVersion)
-            throw new InvalidDataException("Expected UTF-8 AST packet version 9");
+            throw new InvalidDataException("Expected UTF-8 AST packet version 10");
         int previous = HeaderSize;
-        for (int i = 24; i < HeaderSize; i += 4)
+        for (int i = 24; i < 44; i += 4)
         {
             uint offset = BinaryPrimitives.ReadUInt32LittleEndian(source[i..]);
             if (offset < previous || offset > source.Length)
@@ -90,6 +93,16 @@ public sealed class AstPacket
             throw new ArgumentOutOfRangeException(nameof(index));
         return NodeRecord.Read(bytes.AsSpan(NodesOffset + index * NodeRecord.Size, NodeRecord.Size));
     }
+
+    public ulong SourceFileId => BinaryPrimitives.ReadUInt64LittleEndian(bytes.AsSpan(SourceFileIdOffset));
+    public ulong SourceFileLease => BinaryPrimitives.ReadUInt64LittleEndian(bytes.AsSpan(SourceFileLeaseOffset));
+    public uint BinderData => BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(BinderDataOffset));
+
+    public static void SetSourceFileId(Span<byte> data, ulong id) =>
+        BinaryPrimitives.WriteUInt64LittleEndian(data[SourceFileIdOffset..], id);
+
+    public static void SetSourceFileLease(Span<byte> data, ulong lease) =>
+        BinaryPrimitives.WriteUInt64LittleEndian(data[SourceFileLeaseOffset..], lease);
 
     public byte[] Reencode()
     {

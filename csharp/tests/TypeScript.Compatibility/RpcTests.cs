@@ -278,19 +278,19 @@ internal static class RpcTests
         int count = 0;
         void Check(bool value, string message) { count++; if (!value) throw new InvalidOperationException(message); }
         var files = new MemoryFileSystem([KeyValuePair.Create((Utf8String)"/a.ts"u8, "disk"u8.ToArray())], true, "/"u8);
-        ReadOnlyMemory<byte> reply = "null"u8.ToArray(); Utf8String called = default; ReadOnlyMemory<byte> parameters = default;
+        ReadOnlyMemory<byte> reply = "{\"kind\":\"useOS\"}"u8.ToArray(); Utf8String called = default; ReadOnlyMemory<byte> parameters = default;
         var fs = new CallbackFileSystem(files, ["readFile"u8, "fileExists"u8, "directoryExists"u8, "getAccessibleEntries"u8, "realpath"u8, "writeFile"u8],
             (method, input, _) => { called = method; parameters = input; return ValueTask.FromResult(reply); });
-        Check(fs.ReadFile("/a.ts"u8)!.AsSpan().SequenceEqual("disk"u8), "Null read callback falls back to disk");
-        reply = "{\"content\":null}"u8.ToArray(); Check(fs.ReadFile("/a.ts"u8) is null, "Explicit missing read does not fall back");
-        reply = "{\"content\":\"😀\\ud800\"}"u8.ToArray(); Check(new Utf8String(fs.ReadFile("/a.ts"u8)!) == Utf8String.FromString("😀\ud800"), "Callback source preserves WTF-8");
-        reply = "false"u8.ToArray(); Check(!fs.FileExists("/a.ts"u8) && !fs.DirectoryExists("/"u8), "Callback absence overrides disk");
-        reply = default; Check(fs.FileExists("/a.ts"u8) && fs.DirectoryExists("/"u8), "Empty callback falls back");
-        reply = "{\"files\":[\"b\",\"a\"],\"directories\":[\"z\"]}"u8.ToArray();
+        Check(fs.ReadFile("/a.ts"u8)!.AsSpan().SequenceEqual("disk"u8), "useOS read callback falls back to disk");
+        reply = "{\"kind\":\"missing\"}"u8.ToArray(); Check(fs.ReadFile("/a.ts"u8) is null, "Explicit missing read does not fall back");
+        reply = "{\"kind\":\"value\",\"value\":\"😀\\ud800\"}"u8.ToArray(); Check(new Utf8String(fs.ReadFile("/a.ts"u8)!) == Utf8String.FromString("😀\ud800"), "Callback source preserves WTF-8");
+        reply = "{\"kind\":\"value\",\"value\":false}"u8.ToArray(); Check(!fs.FileExists("/a.ts"u8) && !fs.DirectoryExists("/"u8), "Callback absence overrides disk");
+        reply = "{\"kind\":\"useOS\"}"u8.ToArray(); Check(fs.FileExists("/a.ts"u8) && fs.DirectoryExists("/"u8), "useOS callback falls back");
+        reply = "{\"kind\":\"value\",\"value\":{\"files\":[\"b\",\"a\"],\"directories\":[\"z\"]}}"u8.ToArray();
         Check(fs.GetAccessibleEntries("/"u8).Files.Select(x => x.ToString()).SequenceEqual(["b", "a"]), "Callback entries retain order");
-        reply = "\"/real.ts\""u8.ToArray(); Check(fs.RealPath("/a.ts"u8) == "/real.ts"u8, "Callback realpath");
-        reply = "null"u8.ToArray(); fs.WriteFile("/a.ts"u8, "virtual"u8);
-        Check(called == "writeFile"u8 && files.ReadFile("/a.ts"u8)!.AsSpan().SequenceEqual("disk"u8), "Write callback owns the write even on null result");
+        reply = "{\"kind\":\"value\",\"value\":\"/real.ts\"}"u8.ToArray(); Check(fs.RealPath("/a.ts"u8) == "/real.ts"u8, "Callback realpath");
+        reply = "{\"kind\":\"value\"}"u8.ToArray(); fs.WriteFile("/a.ts"u8, "virtual"u8);
+        Check(called == "writeFile"u8 && files.ReadFile("/a.ts"u8)!.AsSpan().SequenceEqual("disk"u8), "Write callback owns the write even on value result");
         using (var payload = JsonDocument.Parse(parameters)) Check(payload.RootElement.GetProperty("data").ValueEquals("virtual"u8), "Write callback payload");
         fs.AppendFile("/a.ts"u8, "!"u8); Check(files.ReadFile("/a.ts"u8)!.AsSpan().SequenceEqual("disk!"u8), "Append delegates to host");
         Check(fs.Stat("/a.ts"u8)?.Length == 5, "Stat delegates to host");

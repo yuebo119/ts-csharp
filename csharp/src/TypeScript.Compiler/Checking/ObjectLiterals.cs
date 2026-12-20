@@ -134,7 +134,7 @@ internal sealed class ObjectLiterals(TypeContext context, CheckerLinks links, Ch
         // type first and answer that case directly; anything else falls through to the full
         // checker with the contextual type already in hand.
         var contextual = await contexts.ApparentAsync(node, cancellation: cancellation).ConfigureAwait(false);
-        if (contextual is not null && !destructuring && context.TraceRecorder is null
+        if (contextual is not null && !destructuring && !patterns.ContainsKey(contextual) && context.TraceRecorder is null
             && (node.Flags & NodeFlags.JavaScriptFile) == 0
             && contextual.GetType() == typeof(ObjectType)
             && TrySimpleContextualLiteral(node, (ObjectType)contextual, cancellation) is { } simple)

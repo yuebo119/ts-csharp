@@ -55,40 +55,63 @@ internal sealed partial class LanguageServerSession(IFileSystem fileSystem, Lang
             {
                 var item = ReadCompletion(input);
                 var itemFileName = item.Data!.FileName;
-                await using var snapshot = await projects!.GetSnapshotAsync([itemFileName], cancellation).ConfigureAwait(false);
-                var owner = snapshot.Snapshot.GetDefaultProject(itemFileName);
-                if (owner?.Program?.GetFile(itemFileName) is not { } itemFile)
-                    throw new RpcException(-32603, "file not found: "u8 + itemFileName);
-                try
+                ProjectWorkspaceSnapshot.Lease snapshot;
+                try { snapshot = await projects!.GetSnapshotAsync([itemFileName], cancellation).ConfigureAwait(false); }
+                catch (ArgumentException)
                 {
-                    return Completion(await new LanguageServiceDocument(owner.Program, itemFile, encoding).ResolveCompletionItemAsync(owner, item,
-                        CompletionOptions(capabilities), snapshot.Snapshot.UserPreferences, cancellation));
+                    if (ContentMapperFallbackResponse(method, input, itemFileName) is { } fallback) return fallback;
+                    throw;
                 }
-                catch (ArgumentException error) { throw new RpcException(-32603, Utf8String.FromString(error.Message), error); }
+                await using (snapshot)
+                {
+                    var owner = snapshot.Snapshot.GetDefaultProject(itemFileName);
+                    if (owner?.Program?.GetFile(itemFileName) is not { } itemFile)
+                        throw new RpcException(-32603, "file not found: "u8 + itemFileName);
+                    try
+                    {
+                        return Completion(await new LanguageServiceDocument(owner.Program, itemFile, encoding).ResolveCompletionItemAsync(owner, item,
+                            CompletionOptions(capabilities), snapshot.Snapshot.UserPreferences, cancellation));
+                    }
+                    catch (ArgumentException error) { throw new RpcException(-32603, Utf8String.FromString(error.Message), error); }
+                }
             }
             if (method == "codeLens/resolve"u8)
             {
                 var lens = ReadCodeLens(input);
                 var lensFile = DocumentUris.ToFileName(lens.Data.Uri);
-                await using var snapshot = await projects!.GetSnapshotAsync([lensFile], cancellation).ConfigureAwait(false);
-                if (snapshot.Snapshot.GetDefaultProject(lensFile)?.Program?.GetFile(lensFile) is null)
-                    throw new RpcException(-32801, "ContentModified"u8);
-                var command = Get(initializationOptions, "codeLensShowLocationsCommandName"u8);
-                return CodeLens(await CrossProjectReferences.ResolveCodeLensAsync(projects, snapshot.Snapshot, lens,
-                    command.ValueKind == JsonValueKind.String ? String(command) : null, encoding, cancellation));
+                ProjectWorkspaceSnapshot.Lease snapshot;
+                try { snapshot = await projects!.GetSnapshotAsync([lensFile], cancellation).ConfigureAwait(false); }
+                catch (ArgumentException) { throw new RpcException(-32801, "ContentModified"u8); }
+                await using (snapshot)
+                {
+                    if (snapshot.Snapshot.GetDefaultProject(lensFile)?.Program?.GetFile(lensFile) is null)
+                        throw new RpcException(-32801, "ContentModified"u8);
+                    var command = Get(initializationOptions, "codeLensShowLocationsCommandName"u8);
+                    return CodeLens(await CrossProjectReferences.ResolveCodeLensAsync(projects, snapshot.Snapshot, lens,
+                        command.ValueKind == JsonValueKind.String ? String(command) : null, encoding, cancellation));
+                }
             }
             if (method == "callHierarchy/incomingCalls"u8 || method == "callHierarchy/outgoingCalls"u8)
             {
                 var item = Get(input, "item"u8);
                 var itemFileName = DocumentUris.ToFileName(String(item, "uri"u8));
                 var itemPosition = Position(Get(Get(item, "selectionRange"u8), "start"u8));
-                await using var snapshot = await projects!.GetSnapshotAsync([itemFileName], cancellation).ConfigureAwait(false);
-                var owner = snapshot.Snapshot.GetDefaultProject(itemFileName);
-                if (owner?.Program?.GetFile(itemFileName) is not { } itemFile) return RpcResponse.Null;
-                bool incoming = method == "callHierarchy/incomingCalls"u8;
-                return CallHierarchyCalls(incoming
-                    ? await CrossProjectReferences.IncomingCallsAsync(projects, snapshot.Snapshot, itemFileName, itemPosition, encoding, cancellation)
-                    : await new LanguageServiceDocument(owner.Program, itemFile, encoding).GetOutgoingCallsAsync(owner, itemPosition, cancellation), incoming);
+                ProjectWorkspaceSnapshot.Lease snapshot;
+                try { snapshot = await projects!.GetSnapshotAsync([itemFileName], cancellation).ConfigureAwait(false); }
+                catch (ArgumentException)
+                {
+                    if (ContentMapperFallbackResponse(method, input, itemFileName) is { } fallback) return fallback;
+                    throw;
+                }
+                await using (snapshot)
+                {
+                    var owner = snapshot.Snapshot.GetDefaultProject(itemFileName);
+                    if (owner?.Program?.GetFile(itemFileName) is not { } itemFile) return RpcResponse.Null;
+                    bool incoming = method == "callHierarchy/incomingCalls"u8;
+                    return CallHierarchyCalls(incoming
+                        ? await CrossProjectReferences.IncomingCallsAsync(projects, snapshot.Snapshot, itemFileName, itemPosition, encoding, cancellation)
+                        : await new LanguageServiceDocument(owner.Program, itemFile, encoding).GetOutgoingCallsAsync(owner, itemPosition, cancellation), incoming);
+                }
             }
             if (method == "workspace/willRenameFiles"u8)
                 return WorkspaceEdit(await CrossProjectReferences.RenameFilesAsync(projects!, Array(Get(input, "files"u8))
@@ -113,7 +136,15 @@ internal sealed partial class LanguageServerSession(IFileSystem fileSystem, Lang
                 && method != "custom/textDocument/sourceDefinition"u8 && method != "textDocument/references"u8 && method != "textDocument/implementation"u8 && method != "textDocument/_vs_references"u8 && method != "textDocument/documentHighlight"u8 && method != "custom/textDocument/multiDocumentHighlight"u8 && method != "textDocument/rename"u8 && method != "textDocument/prepareRename"u8)
                 throw new RpcException(-32601, "MethodNotFound"u8);
             var fileName = DocumentUris.ToFileName(String(Get(input, method == "textDocument/_vs_onAutoInsert"u8 ? "_vs_textDocument"u8 : "textDocument"u8), "uri"u8));
-            await using var lease = await projects!.GetSnapshotAsync([fileName], cancellation).ConfigureAwait(false);
+            ProjectWorkspaceSnapshot.Lease lease;
+            try { lease = await projects!.GetSnapshotAsync([fileName], cancellation).ConfigureAwait(false); }
+            catch (ArgumentException)
+            {
+                if (ContentMapperFallbackResponse(method, input, fileName) is { } fallback) return fallback;
+                throw;
+            }
+            await using (lease)
+            {
             var project = lease.Snapshot.GetDefaultProject(fileName);
             var file = project?.Program?.GetFile(lease.Snapshot.Host.Path(fileName));
             if (file is null) return method == "textDocument/diagnostic"u8
@@ -198,6 +229,7 @@ internal sealed partial class LanguageServerSession(IFileSystem fileSystem, Lang
                 return LinkedEditingRanges(await service.GetLinkedEditingRangesAsync(Position(Get(input, "position"u8)), cancellation).ConfigureAwait(false));
             var folding = Get(Get(capabilities, "textDocument"u8), "foldingRange"u8);
             return FoldingRanges(await service.GetFoldingRangesAsync(Boolean(folding, "lineFoldingOnly"u8), Boolean(Get(folding, "foldingRange"u8), "collapsedText"u8), cancellation).ConfigureAwait(false));
+            }
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { throw new RpcException(-32800, "RequestCancelled"u8); }
         catch (Exception error) when (error is JsonException or InvalidOperationException or FormatException or OverflowException)
@@ -205,6 +237,27 @@ internal sealed partial class LanguageServerSession(IFileSystem fileSystem, Lang
         catch (Exception error) when (error is not RpcException and not OperationCanceledException)
         { ReportRequestFailure(method, error); throw; }
         finally { PublishGlobalDiagnostics(); }
+    }
+
+    private RpcResponse? ContentMapperFallbackResponse(Utf8String method, JsonElement input, Utf8String fileName)
+    {
+        if (DocumentSnapshot.InferKind(fileName) != ScriptKind.Unknown)
+            return null;
+        if (method == "textDocument/diagnostic"u8)
+            return DocumentDiagnostics([], Boolean(capabilities, "_vs_supportsVisualStudioExtensions"u8));
+        if (method == "completionItem/resolve"u8)
+            return RpcResponse.Json(writer => JsonStrings.WriteValue(writer, input));
+        if (method == "textDocument/hover"u8 || method == "textDocument/signatureHelp"u8 || method == "textDocument/definition"u8
+            || method == "textDocument/typeDefinition"u8 || method == "textDocument/implementation"u8 || method == "textDocument/references"u8
+            || method == "textDocument/documentHighlight"u8 || method == "textDocument/completion"u8 || method == "textDocument/rename"u8
+            || method == "textDocument/codeAction"u8 || method == "textDocument/semanticTokens/full"u8 || method == "textDocument/semanticTokens/range"u8
+            || method == "textDocument/documentSymbol"u8 || method == "textDocument/foldingRange"u8 || method == "textDocument/selectionRange"u8
+            || method == "textDocument/inlayHint"u8 || method == "textDocument/codeLens"u8 || method == "textDocument/formatting"u8
+            || method == "textDocument/rangeFormatting"u8 || method == "textDocument/onTypeFormatting"u8 || method == "textDocument/linkedEditingRange"u8
+            || method == "textDocument/prepareCallHierarchy"u8 || method == "textDocument/prepareRename"u8
+            || method == "callHierarchy/incomingCalls"u8 || method == "callHierarchy/outgoingCalls"u8 || method == "workspace/willRenameFiles"u8)
+            return RpcResponse.Null;
+        return null;
     }
 
     private RpcResponse Initialize(JsonElement input)
@@ -298,6 +351,26 @@ internal sealed partial class LanguageServerSession(IFileSystem fileSystem, Lang
             else if (String(initializeParams, "rootUri"u8) is { IsEmpty: false } uri) cwd = DocumentUris.ToFileName(uri);
             else if (String(initializeParams, "rootPath"u8) is { IsEmpty: false } path) cwd = path;
             if (!CompilerPath.IsAbsolute(cwd)) cwd = options.CurrentDirectory;
+            var workspaceRoots = new List<Utf8String>();
+            var rawFolders = Get(initializeParams, "workspaceFolders"u8);
+            if (rawFolders.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var folder in rawFolders.EnumerateArray())
+                    if (folder.ValueKind == JsonValueKind.Object && folder.TryGetProperty("uri"u8, out var folderUri)
+                        && folderUri.ValueKind == JsonValueKind.String)
+                    {
+                        Utf8String folderName = JsonStrings.GetString(folderUri);
+                        if (folderName.StartsWith("file://"u8, StringComparison.Ordinal))
+                            workspaceRoots.Add(CompilerPath.RemoveTrailingSeparator(
+                                CompilerPath.ResolveFileName(Utf8Literals.Slash, DocumentUris.ToFileName(folderName))));
+                    }
+            }
+            else if (String(initializeParams, "rootUri"u8) is { IsEmpty: false } rootUri
+                && rootUri.StartsWith("file://"u8, StringComparison.Ordinal))
+                workspaceRoots.Add(CompilerPath.RemoveTrailingSeparator(
+                    CompilerPath.ResolveFileName(Utf8Literals.Slash, DocumentUris.ToFileName(rootUri))));
+            else if (String(initializeParams, "rootPath"u8) is { IsEmpty: false } rootPath && CompilerPath.IsAbsolute(rootPath))
+                workspaceRoots.Add(CompilerPath.RemoveTrailingSeparator(rootPath));
             if (Boolean(Get(capabilities, "window"u8), "workDoneProgress"u8))
                 progress = new(SendProgressAsync, String(initializeParams, "locale"u8), options.ProgressDelay, options.TimeProvider, apiLifetime.Token);
             projects = new(fileSystem, new()
@@ -305,6 +378,7 @@ internal sealed partial class LanguageServerSession(IFileSystem fileSystem, Lang
                 CurrentDirectory = cwd, DefaultLibraryDirectory = options.DefaultLibraryDirectory, TypingsLocation = options.TypingsLocation,
                 PositionEncoding = encoding, RunExternalCode = Boolean(initializationOptions, "runExternalCode"u8),
                 NodeExecutablePath = String(initializationOptions, "nodeExecutablePath"u8),
+                InitialWorkspaceRoots = workspaceRoots.ToArray(),
                 StartMapperProcess = options.StartMapperProcess,
                 MapperLog = logger.MapperMessage,
                 Progress = progress is null ? null : progress.EnqueueAsync,

@@ -30,13 +30,16 @@ public sealed record AstEncodingOptions
     public bool IncludeSpanMap { get; init; } = true;
     public IReadOnlyList<Utf8String> SupplementalSourceFiles { get; init; } = [];
     public Utf8String CanonicalSourceFileName { get; init; }
+    public ulong SourceFileId { get; init; }
+    public ulong SourceFileLease { get; init; }
+    public bool ZeroContentHash { get; init; }
     internal IReadOnlyDictionary<SyntaxNode, JSDocNode[]>? DecodedDocumentation { get; init; }
 }
 
 public sealed record EncodedAst(byte[] Bytes, AstNodeIndexTable Index);
 internal readonly record struct AstWireFrame(SyntaxNode? Node, NodeList? List, uint Parent);
 
-/// <summary>Encodes the complete syntax tree using version 9 and UTF-8 byte positions.</summary>
+/// <summary>Encodes the complete syntax tree using protocol version 10 and UTF-16 wire positions.</summary>
 public static class AstEncoder
 {
     private const uint None = uint.MaxValue;
@@ -55,7 +58,9 @@ public static class AstEncoder
     {
         source ??= root as SourceFileNode;
         options ??= new();
-        var strings = new StringTable(root is SourceFileNode file ? file.Source.Text : default);
+        var sourceText = root is SourceFileNode file ? file.Source : source?.Source;
+        var positionMap = sourceText?.PositionMap ?? Utf16PositionMap.Empty;
+        var strings = new StringTable(sourceText?.Text ?? default);
         var extended = new ArrayBufferWriter<byte>();
         var structured = new ArrayBufferWriter<byte>();
         var records = new List<NodeRecord> { default };
@@ -67,8 +72,8 @@ public static class AstEncoder
             if (siblings.TryGetValue(frame.Parent, out int previous)) records[previous] = records[previous] with { Next = index };
             siblings[frame.Parent] = (int)index;
             records.Add(frame.Node is { } node
-                ? new(node.Kind, node.Pos, node.End, 0, frame.Parent, Data(node), (uint)(node.BindingId == 0 ? node.Flags : node.BindingFlags))
-                : new((K)None, frame.List!.Pos, frame.List.End, 0, frame.Parent, (uint)frame.List.Count, frame.List.HasTrailingComma ? 1u : 0));
+                ? new(node.Kind, Utf16(node.Pos), Utf16(node.End), 0, frame.Parent, Data(node), (uint)(node.BindingId == 0 ? node.Flags : node.BindingFlags))
+                : new((K)None, Utf16(frame.List!.Pos), Utf16(frame.List.End), 0, frame.Parent, (uint)frame.List.Count, frame.List.HasTrailingComma ? 1u : 0));
         }, cancellation, options.DecodedDocumentation).ConfigureAwait(false);
         var table = new AstNodeIndexTable(nodes.ToArray());
         if (root is SourceFileNode fullSource) table = sourceIndices.GetValue(fullSource, _ => table);
@@ -79,6 +84,7 @@ public static class AstEncoder
             Patch(36, NodeIndices(sf.ModuleAugmentations));
             Patch(40, Strings(sf.AmbientModuleNames));
             Patch(44, sf.ExternalModuleIndicator is { } indicator ? table.GetIndex(indicator) : 0);
+            Patch(48, sf.CommonJsModuleIndicator is { } commonJs ? table.GetIndex(commonJs) : 0);
         }
         int stringOffsets = AstPacket.HeaderSize;
         int stringData = checked(stringOffsets + strings.Offsets.Count * sizeof(uint));
@@ -89,8 +95,12 @@ public static class AstEncoder
         BinaryPrimitives.WriteUInt32LittleEndian(result, (uint)AstPacket.FormatVersion << 24);
         if (root is SourceFileNode rootSource)
         {
-            BinaryPrimitives.WriteUInt128LittleEndian(result.AsSpan(4), XxHash128.HashToUInt128(rootSource.Source.Bytes.Span));
-            BinaryPrimitives.WriteUInt32LittleEndian(result.AsSpan(20), (options.ParseOptions.JsxExternalModule ? 1u : 0) | (options.ParseOptions.ForceExternalModule ? 2u : 0));
+            if (!options.ZeroContentHash)
+                BinaryPrimitives.WriteUInt128LittleEndian(result.AsSpan(4), XxHash128.HashToUInt128(rootSource.Source.Bytes.Span));
+            BinaryPrimitives.WriteUInt32LittleEndian(result.AsSpan(20), (options.ParseOptions.JsxExternalModule || rootSource.JsxExternalModule ? 1u : 0)
+                | (options.ParseOptions.ForceExternalModule || rootSource.ForceExternalModule ? 2u : 0));
+            BinaryPrimitives.WriteUInt64LittleEndian(result.AsSpan(AstPacket.SourceFileIdOffset), options.SourceFileId);
+            BinaryPrimitives.WriteUInt64LittleEndian(result.AsSpan(AstPacket.SourceFileLeaseOffset), options.SourceFileLease);
         }
         uint[] offsets = [(uint)stringOffsets, (uint)stringData, (uint)extendedOffset, (uint)structuredOffset, (uint)nodesOffset];
         for (int i = 0; i < offsets.Length; i++) BinaryPrimitives.WriteUInt32LittleEndian(result.AsSpan(24 + i * 4), offsets[i]);
@@ -115,14 +125,15 @@ public static class AstEncoder
             foreach (var value in values) MessagePackWriter.String(structured, value);
             return offset;
         }
+        int Utf16(int position) => position < 0 ? position : positionMap.Utf8ToUtf16(position);
         uint References(IReadOnlyList<FileReference> references)
         {
             if (references.Count == 0) return None;
             uint offset = (uint)structured.WrittenCount; MessagePackWriter.Array(structured, references.Count);
             foreach (var reference in references)
             {
-                MessagePackWriter.Array(structured, 5); MessagePackWriter.UInt(structured, checked((uint)reference.Pos));
-                MessagePackWriter.UInt(structured, checked((uint)reference.End)); MessagePackWriter.String(structured, reference.FileName);
+                MessagePackWriter.Array(structured, 5); MessagePackWriter.UInt(structured, checked((uint)Utf16(reference.Pos)));
+                MessagePackWriter.UInt(structured, checked((uint)Utf16(reference.End))); MessagePackWriter.String(structured, reference.FileName);
                 MessagePackWriter.UInt(structured, (uint)reference.ResolutionMode); MessagePackWriter.Bool(structured, reference.Preserve);
             }
             return offset;
@@ -138,6 +149,9 @@ public static class AstEncoder
                 uint text = strings.Add(sf.Source.Text, sf), original = text;
                 var mapping = options.Mapping;
                 if (mapping is not null && mapping.Original.Text != sf.Source.Text) original = strings.Add(mapping.Original.Text);
+                var originalMap = mapping is not null && mapping.Original.Text != sf.Source.Text
+                    ? Utf16PositionMap.Compute(mapping.Original.Text.Span)
+                    : positionMap;
                 uint fileName = strings.Add(sf.FileName), path = strings.Add(options.Path.IsEmpty ? sf.FileName : options.Path);
                 uint references = References(sf.ReferencedFiles), types = References(sf.TypeReferenceDirectives), libs = References(sf.LibReferenceDirectives);
                 uint map = None;
@@ -147,8 +161,10 @@ public static class AstEncoder
                     foreach (var segment in mapping.Map.Segments)
                     {
                         MessagePackWriter.Array(structured, segment.Features == MappingFeature.All ? 5 : 6);
-                        foreach (int value in new[] { segment.VirtualStart, segment.VirtualEnd - segment.VirtualStart, segment.OriginalStart,
-                            segment.OriginalEnd - segment.OriginalStart, (int)segment.Kind }) MessagePackWriter.UInt(structured, checked((uint)value));
+                        int virtualStart = positionMap.Utf8ToUtf16(segment.VirtualStart), virtualEnd = positionMap.Utf8ToUtf16(segment.VirtualEnd);
+                        int originalStart = originalMap.Utf8ToUtf16(segment.OriginalStart), originalEnd = originalMap.Utf8ToUtf16(segment.OriginalEnd);
+                        foreach (int value in new[] { virtualStart, virtualEnd - virtualStart, originalStart,
+                            originalEnd - originalStart, (int)segment.Kind }) MessagePackWriter.UInt(structured, checked((uint)value));
                         if (segment.Features != MappingFeature.All) MessagePackWriter.UInt(structured, (uint)segment.Features);
                     }
                 }
@@ -163,13 +179,15 @@ public static class AstEncoder
                     foreach (var directive in mapping.Directives)
                     {
                         MessagePackWriter.Array(structured, 6);
-                        foreach (int value in new[] { directive.OriginalStart, directive.OriginalEnd - directive.OriginalStart, directive.VirtualStart,
-                            directive.VirtualEnd - directive.VirtualStart, directive.Expect ? 1 : 0, (int)directive.UnusedCode })
+                        int originalStart = originalMap.Utf8ToUtf16(directive.OriginalStart), originalEnd = originalMap.Utf8ToUtf16(directive.OriginalEnd);
+                        int virtualStart = positionMap.Utf8ToUtf16(directive.VirtualStart), virtualEnd = positionMap.Utf8ToUtf16(directive.VirtualEnd);
+                        foreach (int value in new[] { originalStart, originalEnd - originalStart, virtualStart,
+                            virtualEnd - virtualStart, directive.Expect ? 1 : 0, (int)directive.UnusedCode })
                             MessagePackWriter.UInt(structured, checked((uint)value));
                     }
                 }
                 Write(extended, text, fileName, path, sf.ScriptKind is ScriptKind.TSX or ScriptKind.JSX or ScriptKind.JS or ScriptKind.JSON ? 1u : 0, (uint)sf.ScriptKind,
-                    references, types, libs, None, None, None, 0, original, map, supplemental, canonical, mapper, virtualFile, directives);
+                    references, types, libs, None, None, None, 0, 0, original, map, supplemental, canonical, mapper, virtualFile, directives);
             }
             else
             {

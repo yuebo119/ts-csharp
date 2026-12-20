@@ -75,12 +75,13 @@ internal static class LspFormattingTests
             }
             var before = await Call("getCurrentLanguageServerSnapshot"u8, "{}");
             ulong first = before.GetProperty("snapshot").GetUInt64();
-            string project = before.GetProperty("projects")[0].GetProperty("id").GetString()!;
+            ulong project = before.GetProperty("projects")[0].GetProperty("handle").GetUInt64();
             var source = await Parser.ParseSourceFileAsync(new("/node.ts"u8), new("const 名 = 1;"u8));
             var packet = await AstEncoder.EncodeAsync(source.Statements![0], source, cancellation: cancellation);
             string data = Convert.ToBase64String(packet.Bytes);
+            int utf16Position = target.ToString().Length - 1;
             async Task<string?> Insert(ulong snapshot) => (await Call("formatNodeForInsertion"u8,
-                $$"""{"snapshot":{{snapshot}},"project":"{{project}}","file":"/file.ts","position":{{target.Length - 1}},"data":"{{data}}"}""")).GetString();
+                $$"""{"snapshot":{{snapshot}},"project":{{project}},"file":"/file.ts","position":{{utf16Position}},"data":"{{data}}"}""")).GetString();
             Check(await Insert(first) == "  const 名=1;", "Insertion uses the pinned API formatting options and UTF-8 position");
             session.Configure(new() { FormatCodeSettings = new() { IndentSize = 8 } });
             var after = await Call("getCurrentLanguageServerSnapshot"u8, "{}");

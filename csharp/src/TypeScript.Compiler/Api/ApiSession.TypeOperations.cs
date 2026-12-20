@@ -1,6 +1,8 @@
+using System.Globalization;
 using System.Text.Json;
 using TypeScript.Compiler.Binding;
 using TypeScript.Compiler.Checking;
+using TypeScript.Compiler.Programs;
 using TypeScript.Compiler.Protocol;
 using Type = TypeScript.Compiler.Checking.Type;
 
@@ -25,15 +27,16 @@ public sealed partial class ApiSession
     ];
 
     private static async ValueTask<RpcResponse> TypeOperationAsync(Utf8String method, JsonElement parameters,
-        ApiSnapshotData data, Utf8String project, Checker checker, CancellationToken cancellation)
+        ApiSnapshotData data, ulong project, CompilerProgram program, Checker checker, CancellationToken cancellation)
     {
         var context = checker.Context;
-        ValueTask<RpcResponse> TypeResult(Type? type) => data.TypeResponseAsync(type, project, cancellation);
+        ValueTask<RpcResponse> TypeResult(Type? type) => data.TypeResponseAsync(type, project, checker, cancellation);
         ValueTask<RpcResponse> SymbolResult(Symbol? symbol) => data.SymbolResponseAsync(symbol, project, cancellation);
-        ValueTask<RpcResponse> IndexResult(IndexInfo? info) => data.IndexResponseAsync(info, project, cancellation);
+        ValueTask<RpcResponse> IndexResult(IndexInfo? info) => data.IndexResponseAsync(info, project, checker, cancellation);
         Type ResolveType() => data.Type(project, ApiJson.UInt32(parameters, "type"u8));
         Type ResolveObject() => data.Type(project, ApiJson.UInt32(parameters, "objectId"u8));
-        Symbol ResolveSymbol() => data.Symbol(ApiJson.UInt64(parameters, "symbol"u8)).Symbol;
+        async ValueTask<Symbol> ResolveSymbolAsync() => await ResolveCheckerSymbolAsync(
+            ApiSymbolReference.Read(ApiJson.Get(parameters, "symbol"u8)), data, data.Snapshot.Id, project, program, cancellation).ConfigureAwait(false);
         Signature ResolveSignature() => data.Signature(project, ApiJson.UInt64(parameters, "signature"u8));
         var intrinsic = method == "getAnyType"u8 ? context.AnyType : method == "getStringType"u8 ? context.StringType
             : method == "getNumberType"u8 ? context.NumberType : method == "getBooleanType"u8 ? context.BooleanType
@@ -44,13 +47,13 @@ public sealed partial class ApiSession
         if (intrinsic is not null) return await TypeResult(intrinsic);
         if (method == "getWellKnownSymbols"u8)
         {
-            var unknown = data.Register(checker.Symbols.UnknownSymbol, project);
-            var undefined = data.Register(checker.Symbols.UndefinedSymbol, project);
-            var arguments = data.Register(checker.Symbols.ArgumentsSymbol, project);
+            var (unknown, _) = data.Register(checker.Symbols.UnknownSymbol, project);
+            var (undefined, _) = data.Register(checker.Symbols.UndefinedSymbol, project);
+            var (arguments, _) = data.Register(checker.Symbols.ArgumentsSymbol, project);
             return RpcResponse.Json(writer =>
             {
-                writer.WriteStartObject(); writer.WriteNumber("unknown"u8, unknown.Id);
-                writer.WriteNumber("undefined"u8, undefined.Id); writer.WriteNumber("arguments"u8, arguments.Id); writer.WriteEndObject();
+                writer.WriteStartObject(); writer.WriteNumber("unknown"u8, unknown);
+                writer.WriteNumber("undefined"u8, undefined); writer.WriteNumber("arguments"u8, arguments); writer.WriteEndObject();
             });
         }
         if (method == "getWellKnownSignatures"u8)
@@ -65,7 +68,7 @@ public sealed partial class ApiSession
         if (method == "getParameterType"u8 || method == "getTypeParameterAtPosition"u8)
         {
             var signature = ResolveSignature(); int index = ApiJson.Int32(parameters, "index"u8);
-            if (index < 0) throw new ApiException("invalid parameter index");
+            if (index < 0) throw new ApiException("invalid parameter index", true);
             var type = await checker.Parameters.AtAsync(signature, index, cancellation);
             if (method == "getTypeParameterAtPosition"u8 && type is IndexType { Target: TypeParameter { IsThisType: true } parameter }
                 && await checker.Instantiation.Constraints.BaseConstraintAsync(parameter, cancellation) is { } constraint)
@@ -84,14 +87,19 @@ public sealed partial class ApiSession
             return await TypeResult(rest ?? context.AnyType);
         }
         if (method == "getTypePredicateOfSignature"u8)
-            return await data.PredicateResponseAsync(await checker.Signatures.PredicateAsync(ResolveSignature(), cancellation), project, cancellation);
+            return await data.PredicateResponseAsync(await checker.Signatures.PredicateAsync(ResolveSignature(), cancellation), project, checker, cancellation);
         if (method == "isArrayType"u8) return RpcResponse.Boolean(checker.IsArray(ResolveType()));
         if (method == "isArrayLikeType"u8) return RpcResponse.Boolean(await checker.ArrayLikeAsync(ResolveType(), cancellation));
-        if (method == "isReadonlySymbol"u8) return RpcResponse.Boolean(checker.IsReadonly(ResolveSymbol()));
+        if (method == "isReadonlySymbol"u8) return RpcResponse.Boolean(checker.IsReadonly(await ResolveSymbolAsync().ConfigureAwait(false)));
         if (method == "isTypeAssignableTo"u8) return RpcResponse.Boolean(await checker.Relations.RelatedAsync(
             data.Type(project, ApiJson.UInt32(parameters, "source"u8)), data.Type(project, ApiJson.UInt32(parameters, "target"u8)),
             RelationKind.Assignable, cancellation));
-        if (method == "getBaseTypes"u8) return await ResponseArrayAsync(await checker.Bases.GetAsync((InterfaceType)ResolveType(), cancellation), TypeResult);
+        if (method == "getBaseTypes"u8)
+        {
+            var baseType = ResolveType();
+            return await ResponseArrayAsync(baseType is InterfaceType interfaceType
+                ? await checker.Bases.GetAsync(interfaceType, cancellation) : [], TypeResult);
+        }
         if (method == "getPropertiesOfType"u8) return await ResponseArrayAsync(await checker.Properties.GetAsync(ResolveType(), cancellation), SymbolResult);
         if (method == "getApparentPropertiesOfType"u8) return await ResponseArrayAsync(await checker.GetApparentPropertiesAsync(ResolveObject(), cancellation), SymbolResult);
         if (method == "getApparentType"u8) return await TypeResult(await checker.Views.ApparentAsync(ResolveObject(), cancellation));
@@ -104,8 +112,12 @@ public sealed partial class ApiSession
             var info = (await checker.IndexesAsync(type, cancellation)).FirstOrDefault(index => index.KeyType == key);
             return method == "getIndexInfoOfType"u8 ? await IndexResult(info) : await TypeResult(info?.ValueType);
         }
-        if (method == "getConstraintOfTypeParameter"u8) return await TypeResult(await checker.Instantiation.Constraints.ParameterConstraintAsync((TypeParameter)ResolveObject(), cancellation));
-        if (method == "getDefaultFromTypeParameter"u8) return await TypeResult(await checker.Instantiation.Constraints.DefaultAsync((TypeParameter)ResolveObject(), cancellation));
+        if (method == "getConstraintOfTypeParameter"u8)
+            return await TypeResult(ResolveObject() is TypeParameter parameter
+                ? await checker.Instantiation.Constraints.ParameterConstraintAsync(parameter, cancellation) : null);
+        if (method == "getDefaultFromTypeParameter"u8)
+            return await TypeResult(ResolveObject() is TypeParameter parameter
+                ? await checker.Instantiation.Constraints.DefaultAsync(parameter, cancellation) : null);
         if (method == "getBaseConstraintOfType"u8) return await TypeResult(await checker.Instantiation.Constraints.BaseConstraintAsync(ResolveType(), cancellation));
         if (method == "getPropertyOfType"u8 || method == "getTypeOfPropertyOfType"u8)
         {
@@ -116,19 +128,23 @@ public sealed partial class ApiSession
         if (method == "getTypeArguments"u8) return await ResponseArrayAsync(await checker.References.TypeArgumentsAsync((TypeReference)ResolveType(), cancellation), TypeResult);
         if (method == "getTrueTypeOfConditionalType"u8) return await TypeResult(await checker.Instantiation.Constraints.ConditionalTrueAsync((ConditionalType)ResolveObject(), cancellation: cancellation));
         if (method == "getFalseTypeOfConditionalType"u8) return await TypeResult(await checker.Instantiation.Constraints.ConditionalFalseAsync((ConditionalType)ResolveObject(), cancellation));
-        if (method == "getFullyQualifiedName"u8) return RpcResponse.String(await checker.FullyQualifiedNameAsync(ResolveSymbol(), null, cancellation));
-        if (method == "getImmediateAliasedSymbol"u8) return await SymbolResult(await checker.GetImmediateAliasedSymbolAsync(ResolveSymbol(), cancellation));
+        if (method == "getFullyQualifiedName"u8) return RpcResponse.String(await checker.FullyQualifiedNameAsync(
+            await ResolveSymbolAsync().ConfigureAwait(false), null, cancellation));
+        if (method == "getImmediateAliasedSymbol"u8) return await SymbolResult(await checker.GetImmediateAliasedSymbolAsync(
+            await ResolveSymbolAsync().ConfigureAwait(false), cancellation));
         if (method == "getTargetSymbol"u8)
         {
-            var symbol = ResolveSymbol();
+            var symbol = await ResolveSymbolAsync().ConfigureAwait(false);
             return await SymbolResult((symbol.CheckFlags & CheckFlags.Instantiated) != 0 ? checker.Links.Values.Get(symbol).Target : symbol);
         }
         if (method == "getExportSymbolOfSymbolForChecker"u8)
         {
-            var symbol = ResolveSymbol(); return await SymbolResult(checker.Symbols.Merger.GetMergedSymbol(symbol.ExportSymbol ?? symbol));
+            var symbol = await ResolveSymbolAsync().ConfigureAwait(false);
+            return await SymbolResult(checker.Symbols.Merger.GetMergedSymbol(symbol.ExportSymbol ?? symbol));
         }
         if (method == "getMemberInModuleExports"u8)
-            return await SymbolResult(await checker.GetMemberInModuleExportsAsync(ResolveSymbol(), ApiJson.String(parameters, "name"u8), cancellation));
+            return await SymbolResult(await checker.GetMemberInModuleExportsAsync(
+                await ResolveSymbolAsync().ConfigureAwait(false), ApiJson.String(parameters, "name"u8), cancellation));
         throw new InvalidOperationException($"No type operation for {method}");
     }
 }

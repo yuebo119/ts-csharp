@@ -234,8 +234,15 @@ internal sealed partial class DeclarationTransformer
                 updatedConditional.FalseType = await VisitAsync(conditional.FalseType);
                 return updatedConditional;
             case ImportTypeNode import:
-                if (import.Argument is not LiteralTypeNode { Literal: StringLiteralNode }) return import;
+                if (import.Argument is not LiteralTypeNode { Literal: StringLiteralNode importLiteral } literalType) return import;
                 var updatedImport = Context.Clone(import);
+                var updatedSpecifier = RewriteModuleSpecifier(importLiteral);
+                if (!ReferenceEquals(updatedSpecifier, importLiteral))
+                {
+                    var updatedLiteralType = Context.Clone(literalType);
+                    updatedLiteralType.Literal = updatedSpecifier;
+                    updatedImport.Argument = updatedLiteralType;
+                }
                 updatedImport.TypeArguments = await VisitListAsync(import.TypeArguments);
                 return updatedImport;
             case TupleTypeNode tuple:

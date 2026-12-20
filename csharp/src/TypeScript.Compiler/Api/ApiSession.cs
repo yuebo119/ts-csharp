@@ -29,6 +29,7 @@ public sealed partial class ApiSession : IRpcHandler, IAsyncDisposable
     private int activeRequests;
     private long nextPage;
     public Utf8String Id { get; } = (Utf8String)"api-session-"u8 + Interlocked.Increment(ref nextId);
+    internal Func<Utf8String, ReadOnlyMemory<byte>, CancellationToken, ValueTask<ReadOnlyMemory<byte>>>? ClientCall { get; set; }
     public Utf8String CurrentDirectory => host.Options.CurrentDirectory;
     public bool CaseSensitive => fileSystem.CaseSensitive;
 
@@ -71,14 +72,17 @@ public sealed partial class ApiSession : IRpcHandler, IAsyncDisposable
         }
         if (method == "initialize"u8) return RpcResponse.Json(writer =>
         {
-            writer.WriteStartObject(); writer.WriteBoolean("useCaseSensitiveFileNames"u8, CaseSensitive);
-            ApiJson.String(writer, "currentDirectory"u8, CurrentDirectory); writer.WriteEndObject();
+            writer.WriteStartObject(); writer.WriteNumber("caseSensitivity"u8, CaseSensitive ? 1 : 0);
+            ApiJson.String(writer, "currentDirectory"u8, NormalizePath(CurrentDirectory)); writer.WriteEndObject();
         });
+        if (method == "getDefaultFormatCodeSettings"u8) return RpcResponse.Json(WriteDefaultFormatCodeSettings);
+        if (method == "stopCPUProfile"u8 && parameters.ValueKind == JsonValueKind.Array && parameters.GetArrayLength() == 1)
+            parameters = default;
         if (parameters.ValueKind is not (JsonValueKind.Object or JsonValueKind.Undefined or JsonValueKind.Null))
             throw new ApiException("Expected request parameters", true);
         if (ProfileRequest(method, parameters) is { } profileResponse) return profileResponse;
         if (method == "batchRequests"u8) return await BatchAsync(parameters, cancellation).ConfigureAwait(false);
-        if (method == "printNode"u8) return PrintNode(parameters, cancellation);
+        if (method == "printNode"u8) return await PrintNodeAsync(parameters, cancellation).ConfigureAwait(false);
         if (method == "formatNodeForInsertion"u8) return await FormatNodeForInsertionAsync(parameters, cancellation).ConfigureAwait(false);
         if (method == "release"u8)
         {
@@ -94,7 +98,9 @@ public sealed partial class ApiSession : IRpcHandler, IAsyncDisposable
         }
         if (method == "createSourceFile"u8 || method == "createSourceFileFromFile"u8)
         {
-            var name = host.FileName(ApiJson.String(parameters, "fileName"u8));
+            var rawName = ApiJson.String(parameters, "fileName"u8);
+            if (rawName.IsEmpty) throw new ApiException("fileName must not be empty");
+            var name = host.FileName(rawName);
             Utf8String? supplied = method == "createSourceFile"u8 ? ApiJson.String(parameters, "sourceText"u8)
                 : fileSystem is ICompilerSourceProvider provider ? provider.ReadSource(name)?.Text.Text
                 : fileSystem.ReadFile(name) is { } bytes ? new Utf8String(SourceEncoding.DecodeBytes(bytes)) : null;
@@ -104,10 +110,15 @@ public sealed partial class ApiSession : IRpcHandler, IAsyncDisposable
             if (kind is not (ScriptKind.JS or ScriptKind.JSX or ScriptKind.TS or ScriptKind.TSX or ScriptKind.JSON))
                 throw new ApiException($"invalid scriptKind {(int)kind}");
             var parseOptions = new ParseOptions(name, kind);
-            var source = await Parser.ParseSourceFileAsync(parseOptions, new(text), cancellation).ConfigureAwait(false);
-            return await EncodeAsync(source, new() { Path = host.Path(name), ParseOptions = parseOptions }, cancellation).ConfigureAwait(false);
+            var source = await host.ParseSourceAsync(parseOptions, new(text), cancellation).ConfigureAwait(false);
+            var (lease, _) = AcquireSourceFileForApi(source);
+            return await EncodeAsync(source, new() { Path = host.Path(name), ParseOptions = parseOptions, SourceFileId = source.NodeId,
+                SourceFileLease = lease }, cancellation).ConfigureAwait(false);
         }
-        return await LanguageServiceRequestAsync(method, parameters, cancellation).ConfigureAwait(false)
+        return await ModuleResolverRequestAsync(method, parameters, cancellation).ConfigureAwait(false)
+            ?? await BuildOrchestratorRequestAsync(method, parameters, cancellation).ConfigureAwait(false)
+            ?? await SourceFileRequestAsync(method, parameters, cancellation).ConfigureAwait(false)
+            ?? await LanguageServiceRequestAsync(method, parameters, cancellation).ConfigureAwait(false)
             ?? await CheckerRequestAsync(method, parameters, cancellation).ConfigureAwait(false)
             ?? await DiagnosticRequestAsync(method, parameters, cancellation).ConfigureAwait(false)
             ?? await EmissionRequestAsync(method, parameters, cancellation).ConfigureAwait(false)
@@ -139,7 +150,7 @@ public sealed partial class ApiSession : IRpcHandler, IAsyncDisposable
             lock (session.sync) if (--session.activeRequests == 0 && session.disposed) session.drained.TrySetResult();
         }
     }
-    private sealed class SnapshotPin(ApiSnapshotData data, ProjectWorkspaceSnapshot.Lease lease) : IAsyncDisposable
+    internal sealed class SnapshotPin(ApiSnapshotData data, ProjectWorkspaceSnapshot.Lease lease) : IAsyncDisposable
     {
         internal ApiSnapshotData Data { get; } = data;
         public ValueTask DisposeAsync() => lease.DisposeAsync();
@@ -195,6 +206,13 @@ public sealed partial class ApiSession : IRpcHandler, IAsyncDisposable
         foreach (var snapshot in released)
             try { await snapshot.Ownership.DisposeAsync().ConfigureAwait(false); }
             catch (Exception error) { (failures ??= []).Add(error); }
+        ApiBuildOrchestrator[] releasedBuilds;
+        lock (buildSync) { releasedBuilds = buildOrchestrators.Values.ToArray(); buildOrchestrators.Clear(); }
+        foreach (var build in releasedBuilds)
+        {
+            try { await build.DisposeAsync().ConfigureAwait(false); }
+            catch (Exception error) { (failures ??= []).Add(error); }
+        }
         try { await ReleaseLanguageServerReferencesAsync().ConfigureAwait(false); }
         catch (Exception error) { (failures ??= []).Add(error); }
         try
@@ -206,9 +224,16 @@ public sealed partial class ApiSession : IRpcHandler, IAsyncDisposable
         if (failures is not null) throw new AggregateException(failures);
     }
 
+    internal Utf8String NormalizePath(Utf8String path) => path.IsEmpty ? path : CompilerPath.Normalize(path);
+
     private async ValueTask<RpcResponse> EncodeAsync(Ast.SyntaxNode? root, AstEncodingOptions encoding, CancellationToken cancellation)
     {
         if (root is null) return options.UseBinaryResponses ? new(ReadOnlyMemory<byte>.Empty, true) : RpcResponse.Null;
+        if (root is Ast.SourceFileNode sourceFile)
+        {
+            encoding = encoding with { SourceFileId = encoding.SourceFileId == 0 ? sourceFile.NodeId : encoding.SourceFileId };
+            RegisterSourceFile(sourceFile);
+        }
         var encoded = await AstEncoder.EncodeAsync(root, options: encoding, cancellation: cancellation).ConfigureAwait(false);
         return options.UseBinaryResponses ? new(encoded.Bytes, true) : RpcResponse.Json(writer =>
         { writer.WriteStartObject(); writer.WriteBase64String("data"u8, encoded.Bytes); writer.WriteEndObject(); });
@@ -227,7 +252,7 @@ public sealed partial class ApiSession : IRpcHandler, IAsyncDisposable
             var project = data.Snapshot.GetDefaultProject(Document(ApiJson.Get(parameters, "file"u8)));
             return project is null ? RpcResponse.Null : RpcResponse.Json(writer => WriteProject(writer, project));
         }
-        var program = data.Program(ApiJson.String(parameters, "project"u8));
+        var program = data.Program(ApiJson.UInt64(parameters, "project"u8));
         if (method == "getSourceFileNames"u8) return RpcResponse.Json(writer => ApiJson.Strings(writer, program.SourceFiles.Select(file => file.Syntax.FileName)));
         var file = program.GetFile(Document(ApiJson.Get(parameters, "file"u8), program));
         return await EncodeAsync(file?.Syntax, new() { Path = file is null ? default : host.Path(file.Syntax.FileName),

@@ -29,11 +29,20 @@ public sealed partial class CompilerProgram
     internal Utf8String DeclarationOutputPath(Utf8String fileName)
     {
         var path = SourceInOutputDirectory(fileName, Configuration.Options.DeclarationDir ?? Configuration.Options.OutDir);
-        Utf8String mapperExtension = Utf8String.Empty;
-        foreach (var mapper in Configuration.ContentMappers)
-            foreach (var extension in mapper.Extensions)
-                if (extension.Length > mapperExtension.Length && path.EndsWith(extension, StringComparison.Ordinal)) mapperExtension = extension;
-        if (mapperExtension.Length != 0) return path[..^mapperExtension.Length] + ".d"u8 + mapperExtension + ".ts"u8;
+        Utf8String mapperExtension = ContentMapperExtensionForFileName(fileName);
+        if (mapperExtension.Length != 0)
+        {
+            var rewrites = ContentMapperRewrites.FilterForExtension(ContentMapperExtensionRewrites, mapperExtension, UseCaseSensitiveFileNames);
+            Utf8String rewritten = ContentMapperRewrites.RewriteFileName(path, rewrites, UseCaseSensitiveFileNames, out bool didRewrite);
+            if (didRewrite)
+                return ChangeToDeclarationExtension(rewritten);
+            return path[..^mapperExtension.Length] + ".d"u8 + mapperExtension + ".ts"u8;
+        }
+        return ChangeToDeclarationExtension(path);
+    }
+
+    private static Utf8String ChangeToDeclarationExtension(Utf8String path)
+    {
         var stem = RemoveKnownExtension(path);
         if (stem == path && CompilerPath.BaseName(path).LastIndexOf((byte)'.') is >= 0 and var dot)
         {
@@ -43,6 +52,17 @@ public sealed partial class CompilerProgram
         Utf8String suffix = path.EndsWith(".mts"u8, StringComparison.Ordinal) || path.EndsWith(".mjs"u8, StringComparison.Ordinal) ? ".d.mts"u8
             : path.EndsWith(".cts"u8, StringComparison.Ordinal) || path.EndsWith(".cjs"u8, StringComparison.Ordinal) ? ".d.cts"u8 : ".d.ts"u8;
         return stem + suffix;
+    }
+
+    internal Utf8String ExternalOutputPath(Utf8String fileName)
+    {
+        Utf8String mapperExtension = ContentMapperExtensionForFileName(fileName);
+        if (mapperExtension.Length == 0)
+            return Utf8String.Empty;
+        var path = SourceInOutputDirectory(fileName, Configuration.Options.OutDir);
+        var rewrites = ContentMapperRewrites.FilterForExtension(ContentMapperExtensionRewrites, mapperExtension, UseCaseSensitiveFileNames);
+        Utf8String rewritten = ContentMapperRewrites.RewriteFileName(path, rewrites, UseCaseSensitiveFileNames, out bool didRewrite);
+        return didRewrite ? rewritten : Utf8String.Empty;
     }
 
     private Utf8String SourceInOutputDirectory(Utf8String source, Utf8String? directory)

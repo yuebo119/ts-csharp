@@ -93,6 +93,21 @@ public sealed class SnapshotFileSystem : IFileSystem, ICompilerSyntaxProvider
     }
     internal void ShareDocument(Utf8String path, DocumentSnapshot? document) => files[Path(path)] = new(() => document);
     internal void ForgetDocument(Utf8String path) => files.TryRemove(Path(path), out _);
+    internal void ExpandDirectoryDeletes(FileChangeSummary changes)
+    {
+        if (changes.Deleted.Count == 0) return;
+        List<Utf8String>? deletedFiles = null;
+        foreach (var deleted in changes.Deleted)
+        {
+            foreach (var (path, cached) in files)
+            {
+                if (!cached.IsValueCreated || cached.Value is null || path.Length <= deleted.Length) continue;
+                if (CompilerPath.Contains(deleted, path, CaseSensitive)) (deletedFiles ??= []).Add(path);
+            }
+        }
+        if (deletedFiles is null) return;
+        foreach (var path in deletedFiles) changes.Deleted.Add(path);
+    }
     internal void ForgetDirectory(Utf8String path)
     {
         foreach (var key in files.Keys) if (CompilerPath.Contains(path, key, CaseSensitive)) files.TryRemove(key, out _);

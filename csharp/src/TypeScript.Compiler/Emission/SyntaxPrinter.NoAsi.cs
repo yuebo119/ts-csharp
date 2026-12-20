@@ -14,6 +14,11 @@ public sealed partial class SyntaxPrinter
         while (true)
         {
             cancellation.ThrowIfCancellationRequested();
+            if (current is not PartiallyEmittedExpressionNode && HasSyntheticLeadingCommentIntroducingNewLine(current))
+            {
+                current = context.Factory.NewParenthesizedExpression(current);
+                break;
+            }
             if (current is PartiallyEmittedExpressionNode partial && WillEmitLeadingNewLine(partial))
             {
                 var original = context.ParseNode(partial);
@@ -69,28 +74,33 @@ public sealed partial class SyntaxPrinter
         return current;
     }
 
+    private bool HasSyntheticLeadingCommentIntroducingNewLine(SyntaxNode node) =>
+        context.LeadingComments(node).Any(SyntheticLeadingCommentWillEmitNewLine);
+
+    private static bool SyntheticLeadingCommentWillEmitNewLine(SyntheticComment comment) =>
+        comment.Kind == SyntaxKind.SingleLineCommentTrivia || comment.HasLeadingNewLine || comment.HasTrailingNewLine
+        || comment.Text.Span.ContainsAny((byte)'\r', (byte)'\n')
+        || comment.Text.Span.IndexOf("\u2028"u8) >= 0 || comment.Text.Span.IndexOf("\u2029"u8) >= 0;
+
     private bool WillEmitLeadingNewLine(SyntaxNode node)
     {
-        if (sourceFile is null)
-            return false;
-        while (true)
+        if (sourceFile is not null && sourceHasComments)
         {
-            cancellation.ThrowIfCancellationRequested();
-            if (sourceHasComments)
-            {
-                var comments = CommentRanges(sourceFile.Source.Text, node.Pos, trailing: false);
-                if (comments.Any(c => c.Kind == SyntaxKind.SingleLineCommentTrivia || c.HasTrailingNewLine)
-                    || comments.Count != 0 && context.ParseNode(node)?.Parent is ParenthesizedExpressionNode)
-                    return true;
-            }
-            if (context.LeadingComments(node).Any(c => c.Kind == SyntaxKind.SingleLineCommentTrivia || c.HasTrailingNewLine))
+            var comments = CommentRanges(sourceFile.Source.Text, node.Pos, trailing: false);
+            if (comments.Any(c => c.Kind == SyntaxKind.SingleLineCommentTrivia || c.HasTrailingNewLine)
+                || comments.Count != 0 && context.ParseNode(node)?.Parent is ParenthesizedExpressionNode)
                 return true;
-            if (node is not PartiallyEmittedExpressionNode { Expression: { } expression })
-                return false;
-            if (sourceHasComments && node.Pos != expression.Pos && CommentRanges(sourceFile.Source.Text, expression.Pos, trailing: true)
-                .Any(c => c.Kind == SyntaxKind.SingleLineCommentTrivia || c.HasTrailingNewLine))
-                return true;
-            node = expression;
         }
+        if (HasSyntheticLeadingCommentIntroducingNewLine(node))
+            return true;
+        if (node is PartiallyEmittedExpressionNode { Expression: { } expression } partial)
+        {
+            if (sourceFile is not null && sourceHasComments && node.Pos != expression.Pos
+                && CommentRanges(sourceFile.Source.Text, expression.Pos, trailing: true)
+                    .Any(c => c.Kind == SyntaxKind.SingleLineCommentTrivia || c.HasTrailingNewLine))
+                return true;
+            return WillEmitLeadingNewLine(expression);
+        }
+        return false;
     }
 }

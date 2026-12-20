@@ -1078,7 +1078,8 @@ public sealed partial class SyntaxPrinter
         // on its own line takes the multi-line path, while `array.MultiLine` alone forces the break
         // through the LFPreferNewLine equivalent. Only a bracket on the last element line may use
         // the single-line list.
-        if (!array.MultiLine && !preserveLines && ClosingLines(array, array.Elements?.LastOrDefault(), array.Elements?.End ?? -1) == 0)
+        bool multiLine = array.MultiLine || (context.GetFlags(array) & EmitFlags.MultiLine) != 0;
+        if (!multiLine && !preserveLines && ClosingLines(array, array.Elements?.LastOrDefault(), array.Elements?.End ?? -1) == 0)
         {
             Push(List(array.Elements, Utf8Literals.OpenBracket, Utf8Literals.CommaSpace, HasTrailingComma(array.Elements) ? Utf8Literals.CommaCloseBracket : Utf8Literals.CloseBracket, true, indent: true));
             return;
@@ -1086,7 +1087,7 @@ public sealed partial class SyntaxPrinter
         var parts = RentPartBlock(4 * (array.Elements?.Count ?? 0) + 8);
         parts.AddText(Utf8Literals.OpenBracket);
         parts.Add(ListPosition(array.Elements));
-        parts.AddIndent(1, array.MultiLine);
+        parts.AddIndent(1, multiLine);
         if (array.Elements is { } elements)
             for (int i = 0; i < elements.Count; i++)
             {
@@ -1138,7 +1139,7 @@ public sealed partial class SyntaxPrinter
         // reference sets LFPreferNewLine from the array's MultiLine flag (a line break right after
         // `[`) and otherwise decides from the source lines, so `five, five]);` stays on one line
         // while `[\n 1,\n 2];` breaks before the bracket. The object path keeps a constant break.
-        parts.AddIndent(-1, newLine: array.MultiLine || ClosingLines(array, array.Elements?.LastOrDefault(), array.Elements?.End ?? -1) > 0);
+        parts.AddIndent(-1, newLine: multiLine || ClosingLines(array, array.Elements?.LastOrDefault(), array.Elements?.End ?? -1) > 0);
         parts.Add(ListPosition(array.Elements, true));
         parts.AddText(Utf8Literals.CloseBracket);
         Push(new Part(Parts: parts));
@@ -1146,7 +1147,7 @@ public sealed partial class SyntaxPrinter
 
     private void Emit(ObjectLiteralExpressionNode obj)
     {
-        if (obj.MultiLine && obj.Properties is { Count: > 0 })
+        if ((obj.MultiLine || (context.GetFlags(obj) & EmitFlags.MultiLine) != 0) && obj.Properties is { Count: > 0 })
         {
             // Pushed straight onto the work stack in reverse order instead of building a parts list:
             // a container would have to be filled (copying every part), then expanded (copying them

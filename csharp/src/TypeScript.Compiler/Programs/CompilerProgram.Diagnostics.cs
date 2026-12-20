@@ -1,6 +1,9 @@
 using TypeScript.Compiler.Ast;
+using TypeScript.Compiler.Configuration;
 using TypeScript.Compiler.Diagnostics;
 using TypeScript.Compiler.Binding;
+using TypeScript.Compiler.Hosts;
+using TypeScript.Compiler.Resolution;
 using TypeScript.Compiler.Syntax;
 
 namespace TypeScript.Compiler.Programs;
@@ -46,6 +49,8 @@ public sealed partial class CompilerProgram
     {
         var diagnostics = source.ParseDiagnostics.Concat(source.JSDiagnostics)
             .Select(diagnostic => diagnostic with { FileName = source.FileName }).ToList();
+        if (ContentMapperModuleFormatDiagnostic(source) is { } mapperFormatDiagnostic)
+            diagnostics.Add(mapperFormatDiagnostic);
         if ((source.Flags & NodeFlags.JavaScriptFile) != 0
             && !(source.CheckJsDirective?.Enabled ?? Configuration.Options.CheckJs ?? false)
             && Configuration.Options.ExperimentalDecorators != true)
@@ -58,5 +63,46 @@ public sealed partial class CompilerProgram
                     { FileName = source.FileName });
             }
         return DiagnosticCollection.SortAndDeduplicate(diagnostics);
+    }
+
+    private Diagnostic? ContentMapperModuleFormatDiagnostic(SourceFileNode source)
+    {
+        if (source.ScriptKind == ScriptKind.JSON || source.ParseDiagnostics.Any(diagnostic => diagnostic.IsMapperFailure))
+            return null;
+        if (IncludeReasons.TryGetValue(source.FileName, out var reasons)
+            && reasons.Any(reason => reason.Kind == FileIncludeKind.MapperSupplemental))
+            return null;
+        if (GetFile(source.FileName)?.Mapping is not { VirtualFileName: { IsEmpty: false } virtualFileName } mapping)
+            return null;
+        if (ContentMapperForFileName(source.FileName) is not { } mapper)
+            return null;
+        Utf8String declarationPath = DeclarationOutputPath(source.FileName);
+        var virtualFormat = ImpliedNodeFormatForFile(virtualFileName, PackageTypeFor(virtualFileName));
+        var declarationFormat = ImpliedNodeFormatForFile(declarationPath, PackageTypeFor(declarationPath));
+        if (virtualFormat == declarationFormat)
+            return null;
+        return new(Messages.The_content_mapper_0_returned_virtual_extension_1_whose_module_format_does_not_match_declaration_output_2,
+            0, 0, [mapper.Name.IsEmpty ? mapper.Package : mapper.Name, ModuleResolver.Extension(virtualFileName),
+                CompilerPath.BaseName(declarationPath)])
+        { FileName = source.FileName };
+    }
+
+    private Utf8String PackageTypeFor(Utf8String fileName)
+    {
+        if (SkipModuleResolution)
+            return Utf8String.Empty;
+        return packageScopes.Scope(CompilerPath.DirectoryName(fileName))?.Type ?? Utf8String.Empty;
+    }
+
+    private static ReferenceResolutionMode ImpliedNodeFormatForFile(Utf8String fileName, Utf8String packageType)
+    {
+        if (fileName.EndsWith(".d.mts"u8) || fileName.EndsWith(".mts"u8) || fileName.EndsWith(".mjs"u8))
+            return ReferenceResolutionMode.Import;
+        if (fileName.EndsWith(".d.cts"u8) || fileName.EndsWith(".cts"u8) || fileName.EndsWith(".cjs"u8))
+            return ReferenceResolutionMode.Require;
+        if (fileName.EndsWith(".d.ts"u8) || fileName.EndsWith(".ts"u8) || fileName.EndsWith(".tsx"u8)
+            || fileName.EndsWith(".js"u8) || fileName.EndsWith(".jsx"u8))
+            return packageType == "module"u8 ? ReferenceResolutionMode.Import : ReferenceResolutionMode.Require;
+        return 0;
     }
 }

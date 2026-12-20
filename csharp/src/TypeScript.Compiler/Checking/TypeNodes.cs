@@ -175,7 +175,7 @@ internal sealed class TypeNodes(TypeContext context, CheckerLinks links, Checker
         return false;
     }
 
-    private async ValueTask<Type> CreateSimpleKeywordLiteralTypeAsync(TypeLiteralNode node, CancellationToken cancellation)
+    private async ValueTask<Type> CreateSimpleKeywordLiteralTypeAsync(TypeLiteralNode node, CancellationToken cancellation, TypeAlias? alias = null)
     {
         await Task.CompletedTask.ConfigureAwait(RuntimeHelpers.TryEnsureSufficientExecutionStack()
             ? ConfigureAwaitOptions.None : ConfigureAwaitOptions.ForceYielding);
@@ -201,7 +201,8 @@ internal sealed class TypeNodes(TypeContext context, CheckerLinks links, Checker
             table[name] = symbol;
         }
         var result = context.NewObjectType(ObjectFlags.Anonymous, typeSymbol);
-        CacheSimpleLiteral(node, result);
+        result.Alias = alias;
+        if (alias is null) CacheSimpleLiteral(node, result);
         return result;
     }
 
@@ -320,6 +321,12 @@ internal sealed class TypeNodes(TypeContext context, CheckerLinks links, Checker
             case { Kind: K.TypeLiteral or K.FunctionType or K.ConstructorType }:
                 Diagnostics.CompilationCapture.ProbeMark literalMark = Diagnostics.CompilationCapture.Mark();
                 var alias = Alias(node);
+                if (alias is not null && node is TypeLiteralNode simpleLiteral && SemanticSyntax.IsSimpleKeywordTypeLiteral(simpleLiteral))
+                {
+                    result = await CreateSimpleKeywordLiteralTypeAsync(simpleLiteral, cancellation, alias).ConfigureAwait(false);
+                    Diagnostics.CompilationCapture.Report(Diagnostics.AllocationProbes.TypeLiteral, literalMark);
+                    break;
+                }
                 var symbol = symbols.Binding(node)?.Get(node)?.Symbol;
                 if (symbol is null || (await host.MembersAsync(symbol, cancellation).ConfigureAwait(false)).Count == 0 && alias is null)
                     result = context.EmptyTypeLiteralType;

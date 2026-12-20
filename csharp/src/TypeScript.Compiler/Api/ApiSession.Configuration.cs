@@ -3,6 +3,7 @@ using TypeScript.Compiler.Configuration;
 using TypeScript.Compiler.Diagnostics;
 using TypeScript.Compiler.Hosts;
 using TypeScript.Compiler.Protocol;
+using TypeScript.Compiler.Text;
 
 namespace TypeScript.Compiler.Api;
 
@@ -10,6 +11,86 @@ public sealed partial class ApiSession
 {
     private RpcResponse? ConfigurationRequest(Utf8String method, JsonElement parameters, CancellationToken cancellation)
     {
+        if (method == "getDefaultFormatCodeSettings"u8)
+            return RpcResponse.Json(WriteDefaultFormatCodeSettings);
+        if (method == "getEffectiveTypeRoots"u8)
+        {
+            var options = ApiJson.CompilerOptions(ApiJson.Get(parameters, "compilerOptions"u8));
+            Utf8String[] roots;
+            if (options.TypeRoots is { } configured)
+                roots = configured.Select(path => NormalizePath(path)).ToArray();
+            else
+            {
+                Utf8String baseDirectory = options.ConfigFilePath is { Length: > 0 } config
+                    ? CompilerPath.DirectoryName(NormalizePath(config)) : NormalizePath(CurrentDirectory);
+                List<Utf8String> result = [];
+                Utf8String directory = CompilerPath.RemoveTrailingSeparator(NormalizePath(baseDirectory));
+                while (true)
+                {
+                    result.Add(CompilerPath.Combine(directory, "node_modules"u8, "@types"u8));
+                    var parent = CompilerPath.DirectoryName(directory);
+                    if (parent == directory) break;
+                    directory = parent;
+                }
+                roots = result.ToArray();
+            }
+            return RpcResponse.Json(writer => ApiJson.Strings(writer, roots));
+        }
+        if (method == "getTsBuildInfoEmitOutputFilePath"u8)
+        {
+            var options = ApiJson.CompilerOptions(ApiJson.Get(parameters, "compilerOptions"u8));
+            if (options.Incremental != true && options.Composite != true && options.Build != true)
+                return RpcResponse.Null;
+            if (options.TsBuildInfoFile is { Length: > 0 } configured)
+                return RpcResponse.String(NormalizePath(configured));
+            if (options.ConfigFilePath is not { Length: > 0 } configPath)
+                return RpcResponse.Null;
+            Utf8String configFileName = NormalizePath(configPath);
+            Utf8String buildInfoFileName;
+            if (options.OutDir is { Length: > 0 } outDirValue)
+            {
+                Utf8String outDir = NormalizePath(outDirValue);
+                if (options.RootDir is { Length: > 0 } rootDirValue)
+                {
+                    Utf8String rootDir = CompilerPath.RemoveTrailingSeparator(NormalizePath(rootDirValue));
+                    if (CompilerPath.Contains(rootDir, configFileName, CaseSensitive))
+                    {
+                        Utf8String relative = CompilerPath.Relative(rootDir, configFileName, CaseSensitive);
+                        buildInfoFileName = CompilerPath.Combine(outDir, relative);
+                    }
+                    else buildInfoFileName = configFileName;
+                }
+                else buildInfoFileName = CompilerPath.Combine(outDir, CompilerPath.BaseName(configFileName));
+            }
+            else buildInfoFileName = configFileName;
+            Utf8String name = CompilerPath.BaseName(buildInfoFileName);
+            int dot = name.LastIndexOf((byte)'.');
+            Utf8String stem = dot < 0 ? name : name[..dot];
+            Utf8String directory = CompilerPath.DirectoryName(buildInfoFileName);
+            buildInfoFileName = directory == buildInfoFileName ? stem + ".tsbuildinfo"u8
+                : CompilerPath.Combine(directory, stem + ".tsbuildinfo"u8);
+            return RpcResponse.String(buildInfoFileName);
+        }
+        if (method == "parseConfigFileTextToJson"u8)
+        {
+            var jsonFileName = host.FileName(ApiJson.String(parameters, "fileName"u8));
+            var jsonText = ApiJson.String(parameters, "jsonText"u8);
+            var jsonSource = new SourceText(jsonText);
+            var parseErrors = new List<Diagnostic>();
+            var jsonSyntax = new ConfigSyntax(jsonFileName, jsonSource, parseErrors, cancellation);
+            Diagnostic? parseError = parseErrors.Count == 0 ? null : parseErrors[0];
+            return RpcResponse.Json(writer =>
+            {
+                writer.WriteStartObject();
+                writer.WritePropertyName("config"u8); ApiJson.Write(writer, jsonSyntax.Root);
+                if (parseError is not null)
+                {
+                    writer.WritePropertyName("error"u8);
+                    WriteDiagnostic(writer, parseError, name => name == jsonFileName ? jsonSource : null);
+                }
+                writer.WriteEndObject();
+            });
+        }
         if (method == "parseCommandLine"u8)
         {
             var parsed = new CommandLineParser(fileSystem, CurrentDirectory).Parse(ApiJson.Strings(parameters, "commandLine"u8), resolvePaths: false);
@@ -69,5 +150,34 @@ public sealed partial class ApiSession
             }
             writer.WriteEndObject();
         });
+    }
+
+    private static void WriteDefaultFormatCodeSettings(Utf8JsonWriter writer)
+    {
+        writer.WriteStartObject();
+        writer.WriteNumber("baseIndentSize"u8, 0);
+        writer.WriteBoolean("convertTabsToSpaces"u8, true);
+        writer.WriteNumber("indentSize"u8, 4);
+        ApiJson.String(writer, "indentStyle"u8, "smart"u8);
+        ApiJson.String(writer, "newLineCharacter"u8, "\n"u8);
+        writer.WriteNumber("tabSize"u8, 4);
+        writer.WriteBoolean("trimTrailingWhitespace"u8, true);
+        writer.WriteBoolean("indentSwitchCase"u8, true);
+        writer.WriteBoolean("insertSpaceAfterCommaDelimiter"u8, true);
+        writer.WriteBoolean("insertSpaceAfterConstructor"u8, false);
+        writer.WriteBoolean("insertSpaceAfterFunctionKeywordForAnonymousFunctions"u8, false);
+        writer.WriteBoolean("insertSpaceAfterKeywordsInControlFlowStatements"u8, true);
+        writer.WriteBoolean("insertSpaceAfterOpeningAndBeforeClosingJsxExpressionBraces"u8, false);
+        writer.WriteBoolean("insertSpaceAfterOpeningAndBeforeClosingNonemptyBraces"u8, true);
+        writer.WriteBoolean("insertSpaceAfterOpeningAndBeforeClosingNonemptyBrackets"u8, false);
+        writer.WriteBoolean("insertSpaceAfterOpeningAndBeforeClosingNonemptyParenthesis"u8, false);
+        writer.WriteBoolean("insertSpaceAfterOpeningAndBeforeClosingTemplateStringBraces"u8, false);
+        writer.WriteBoolean("insertSpaceAfterSemicolonInForStatements"u8, true);
+        writer.WriteBoolean("insertSpaceBeforeAndAfterBinaryOperators"u8, true);
+        writer.WriteBoolean("insertSpaceBeforeFunctionParenthesis"u8, false);
+        writer.WriteBoolean("placeOpenBraceOnNewLineForControlBlocks"u8, false);
+        writer.WriteBoolean("placeOpenBraceOnNewLineForFunctions"u8, false);
+        ApiJson.String(writer, "semicolons"u8, "ignore"u8);
+        writer.WriteEndObject();
     }
 }

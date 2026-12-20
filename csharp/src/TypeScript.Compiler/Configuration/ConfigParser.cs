@@ -30,9 +30,12 @@ public sealed record ParsedConfig(Utf8String FileName, CompilerOptions Options, 
     internal Utf8String[] DisplayIncludes { get; init; } = [];
     internal Utf8String[] DisplayExcludes { get; init; } = [];
     internal bool HasReferences { get; init; }
+    internal Utf8String BaseDirectory { get; init; } = Utf8String.Empty;
+    internal ContentMapperMatcher? MapperMatcher { get; init; }
+    internal Func<Utf8String, bool>? ContentMapperPackageAllowed { get; init; }
 }
 
-public sealed partial class ConfigParser(IFileSystem fileSystem, Utf8String currentDirectory)
+public sealed partial class ConfigParser(IFileSystem fileSystem, Utf8String currentDirectory, Func<Utf8String, bool>? contentMapperPackageAllowed = null)
 {
     private sealed record ConfigLayer(ConfigSyntax Syntax, Utf8String[] Parents, Utf8String Identity, int DiagnosticOffset);
 
@@ -233,14 +236,60 @@ public sealed partial class ConfigParser(IFileSystem fileSystem, Utf8String curr
                     }
                     displayInclude = InheritSpecs(inherited.DisplayInclude) ?? displayInclude;
                     displayExclude = InheritSpecs(inherited.DisplayExclude) ?? displayExclude;
+                    Utf8String mapperRelative = CompilerPath.Relative(CompilerPath.DirectoryName(item.Path),
+                        CompilerPath.DirectoryName(parent), fileSystem.CaseSensitive);
+                    JsonElement RebaseMapperIncludes(JsonElement value)
+                    {
+                        if (mapperRelative.IsEmpty || mapperRelative == "."u8 || value.ValueKind != JsonValueKind.Array)
+                            return value;
+                        return OptionValues.Array(value.EnumerateArray().Select(mapper =>
+                        {
+                            if (mapper.ValueKind != JsonValueKind.Object
+                                || !mapper.TryGetProperty("include"u8, out var includeValue)
+                                || includeValue.ValueKind != JsonValueKind.Array)
+                                return mapper;
+                            using var buffer = new MemoryStream();
+                            using (var writer = new Utf8JsonWriter(buffer))
+                            {
+                                writer.WriteStartObject();
+                                foreach (var property in mapper.EnumerateObject())
+                                {
+                                    JsonStrings.WriteName(writer, JsonStrings.GetName(property));
+                                    if (property.NameEquals("include"u8))
+                                    {
+                                        writer.WriteStartArray();
+                                        foreach (var spec in property.Value.EnumerateArray())
+                                        {
+                                            if (spec.ValueKind == JsonValueKind.String)
+                                            {
+                                                Utf8String text = JsonStrings.GetString(spec);
+                                                if (!OptionValues.IsTemplate(text) && !CompilerPath.IsAbsolute(text))
+                                                {
+                                                    JsonStrings.WriteString(writer, CompilerPath.Combine(mapperRelative, text).Span);
+                                                    continue;
+                                                }
+                                            }
+                                            JsonStrings.WriteValue(writer, spec);
+                                        }
+                                        writer.WriteEndArray();
+                                    }
+                                    else
+                                        JsonStrings.WriteValue(writer, property.Value);
+                                }
+                                writer.WriteEndObject();
+                            }
+                            return JsonStrings.Parse(buffer);
+                        }));
+                    }
                     foreach (Utf8String key in new Utf8String[] { "include"u8, "exclude"u8, "files"u8, "contentMappers"u8, "compileOnSave"u8 })
                         if (!currentRoot.TryGetProperty(key, out _) && inherited.Raw.ValueKind == JsonValueKind.Object
                             && inherited.Raw.TryGetProperty(key, out var raw))
-                            inheritedRaw[key] = key == "include"u8 || key == "exclude"u8 || key == "files"u8 ? InheritSpecs(raw)!.Value : raw;
+                            inheritedRaw[key] = key == "include"u8 || key == "exclude"u8 || key == "files"u8 ? InheritSpecs(raw)!.Value
+                                : key == "contentMappers"u8 ? RebaseMapperIncludes(raw) : raw;
                     compileOnSave = inherited.CompileOnSave ?? compileOnSave;
                     if (inherited.Mappers is { } value)
                     {
-                        mappers = value;
+                        mappers = RebaseMapperIncludes(value);
                         mapperSource = inherited.MapperSource;
                     }
                 }
@@ -467,13 +516,16 @@ public sealed partial class ConfigParser(IFileSystem fileSystem, Utf8String curr
             result.MapperSource ?? main,
             result.Options,
             rootDirectory,
+            (result.MapperSource ?? main).Source.FileName,
             errors);
+        var mapperMatcher = new ContentMapperMatcher(contentMappers, rootDirectory, fileSystem.CaseSensitive);
         Utf8String[] filesSelected = SelectFiles(
             result.Files?.Select(Substitute) ?? [],
             includes,
             excludes,
             result.Options,
             contentMappers.SelectMany(m => m.Extensions).ToArray(),
+            mapperMatcher,
             rootDirectory,
             cancellation);
         var references = new List<ProjectReference>();
@@ -578,7 +630,9 @@ public sealed partial class ConfigParser(IFileSystem fileSystem, Utf8String curr
             WildcardDirectories = FileMatcher.WildcardDirectories(includes, excludes, rootDirectory, fileSystem.CaseSensitive),
             LiteralFiles = result.Files?.Select(Substitute).ToArray() ?? [], Includes = includes, Excludes = excludes,
             DisplayIncludes = DisplaySpecs(Utf8Literals.Include, includes), DisplayExcludes = DisplaySpecs(Utf8Literals.Exclude, excludes),
-            HasReferences = main.Root.TryGetProperty("references"u8, out var rawReferences) && rawReferences.ValueKind == JsonValueKind.Array
+            HasReferences = main.Root.TryGetProperty("references"u8, out var rawReferences) && rawReferences.ValueKind == JsonValueKind.Array,
+            BaseDirectory = rootDirectory, MapperMatcher = mapperMatcher,
+            ContentMapperPackageAllowed = contentMapperPackageAllowed
         };
     }
 
@@ -598,11 +652,16 @@ public sealed partial class ConfigParser(IFileSystem fileSystem, Utf8String curr
         return JsonStrings.Parse(buffer);
     }
 
-    internal ParsedConfig ReloadFiles(ParsedConfig config, CancellationToken cancellation) => config with
+    internal ParsedConfig ReloadFiles(ParsedConfig config, CancellationToken cancellation)
     {
-        FileNames = SelectFiles(config.LiteralFiles, config.Includes, config.Excludes, config.Options,
-            config.ContentMappers.SelectMany(mapper => mapper.Extensions).ToArray(), CompilerPath.DirectoryName(config.FileName), cancellation)
-    };
+        Utf8String baseDirectory = config.BaseDirectory.IsEmpty ? CompilerPath.DirectoryName(config.FileName) : config.BaseDirectory;
+        var matcher = config.MapperMatcher ?? new ContentMapperMatcher(config.ContentMappers, baseDirectory, fileSystem.CaseSensitive);
+        return config with
+        {
+            FileNames = SelectFiles(config.LiteralFiles, config.Includes, config.Excludes, config.Options,
+                config.ContentMappers.SelectMany(mapper => mapper.Extensions).ToArray(), matcher, baseDirectory, cancellation)
+        };
+    }
 
     private Utf8String[] SelectFiles(
         IEnumerable<Utf8String> literalFiles,
@@ -610,11 +669,13 @@ public sealed partial class ConfigParser(IFileSystem fileSystem, Utf8String curr
         Utf8String[] excludes,
         CompilerOptions options,
         Utf8String[] extraExtensions,
+        ContentMapperMatcher mapperMatcher,
         Utf8String root,
         CancellationToken cancellation)
     {
         Utf8StringComparer comparer = fileSystem.CaseSensitive ? Utf8StringComparer.Ordinal : Utf8StringComparer.OrdinalIgnoreCase;
-        var literals = new HashSet<Utf8String>(literalFiles, comparer);
+        var literalList = literalFiles.Where(file => !mapperMatcher.IsUnclaimed(file)).ToArray();
+        var literals = new HashSet<Utf8String>(literalList, comparer);
         var wildcards = new List<Utf8String>();
         // 有序集合的索引面：wildcardSet 顶替 List.Contains 的线性扫（O(n²) → O(1)），
         // wildcardStems 只作 RemoveAll 的 O(1) 早退门：受害者 p 必然等于 stem+e（组内更低优先级扩展名），
@@ -641,6 +702,8 @@ public sealed partial class ConfigParser(IFileSystem fileSystem, Utf8String curr
         Utf8String[][] groups = [[Utf8Literals.Ts, Utf8Literals.Tsx, Utf8Literals.DTs, Utf8Literals.Js, Utf8Literals.Jsx], [Utf8Literals.Cts, Utf8Literals.DCts, Utf8Literals.Cjs], [Utf8Literals.Mts, Utf8Literals.DMts, Utf8Literals.Mjs]];
         foreach (Utf8String file in candidates)
         {
+            if (mapperMatcher.IsUnclaimed(file))
+                continue;
             if (literals.Contains(file) || wildcardSet.ContainsKey(file))
                 continue;
             if (file.EndsWith(".json"u8, StringComparison.Ordinal))
@@ -687,7 +750,7 @@ public sealed partial class ConfigParser(IFileSystem fileSystem, Utf8String curr
             wildcards.Add(file);
             wildcardSet[file] = rank;
         }
-        return literals.Concat(wildcards).Concat(jsonFiles).ToArray();
+        return literalList.Concat(wildcards).Concat(jsonFiles).ToArray();
     }
 
     private Utf8String? ResolveExtends(Utf8String specifier, Utf8String directory)

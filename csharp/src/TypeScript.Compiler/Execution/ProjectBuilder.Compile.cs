@@ -24,7 +24,7 @@ public sealed partial class ProjectBuilder
         {
             if (task.Config is not { } config)
             {
-                errors.Add(new(Messages.File_0_not_found, 0, 0, [task.Path]));
+                errors.Add(new(Messages.File_0_not_found, -1, 0, [task.Path]));
                 exit = CompilerExitStatus.DiagnosticsWithOutputsSkipped;
                 task.Status = ProjectBuildStatus.ConfigFileNotFound;
             }
@@ -67,7 +67,7 @@ public sealed partial class ProjectBuilder
         switch (task.Status)
         {
             case ProjectBuildStatus.ConfigFileNotFound:
-                errors.Add(new(Messages.File_0_not_found, 0, 0, [task.Path]));
+                errors.Add(new(Messages.File_0_not_found, -1, 0, [task.Path]));
                 exit = CompilerExitStatus.DiagnosticsWithOutputsSkipped;
                 return Result();
             case ProjectBuildStatus.UpstreamErrors:

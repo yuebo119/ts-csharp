@@ -978,6 +978,7 @@ public sealed partial class Binder
         if (result.CommonJSModuleIndicator is null)
         {
             result.CommonJSModuleIndicator = node;
+            file.CommonJsModuleIndicator ??= node;
             if (file.ExternalModuleIndicator is null)
                 ExternalModule();
         }

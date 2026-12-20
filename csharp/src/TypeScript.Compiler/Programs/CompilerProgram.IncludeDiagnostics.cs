@@ -21,6 +21,8 @@ public sealed partial class CompilerProgram
         if (reasons.Count != 0 && (preferred is null || reasons.Count != 1))
             chain.Add(new(Messages.The_file_is_in_the_program_because_Colon, -1, 0, [])
             { MessageChain = reasons.Select(reason => IncludeReasonDiagnostic(reason, path.IsEmpty ? reason.FileName : path)).ToArray() });
+        var explainedPath = path.IsEmpty ? preferred?.FileName ?? default : path;
+        chain.AddRange(ExplainRedirectAndImpliedFormat(explainedPath));
         var related = reasons.Where(reason => reason != preferred).Select(RelatedIncludeDiagnostic).OfType<Diagnostic>().ToArray();
         if (preferred is not null)
         {
@@ -30,6 +32,40 @@ public sealed partial class CompilerProgram
         else if (diagnostic.FileName is null)
             diagnostic = diagnostic with { Start = -1, Length = 0 };
         return diagnostic with { MessageChain = chain, RelatedInformation = related };
+    }
+
+    private IReadOnlyList<Diagnostic> ExplainRedirectAndImpliedFormat(Utf8String path)
+    {
+        if (path.IsEmpty) return [];
+        List<Diagnostic>? result = null;
+        void Add(DiagnosticMessage message, params Utf8String[] args) => (result ??= []).Add(new(message, -1, 0, args));
+        Utf8String sourceFile = path;
+        if (ProjectReferences.Outputs.TryGetValue(path, out var redirect) && redirect.Source != path)
+            Add(Messages.File_is_output_of_project_reference_source_0, redirect.Source);
+        if (Redirects.TryGetValue(path, out var target) && target != path && GetFile(target) is { } targetFile)
+            Add(Messages.File_redirects_to_file_0, targetFile.Syntax.FileName);
+        if (GetFile(path) is { } file && (file.Syntax.ExternalModuleIndicator is not null || file.Binding.IsModule))
+        {
+            switch (file.ImpliedFormat)
+            {
+                case ReferenceResolutionMode.Import:
+                    if (file.PackageType == "module"u8 && !file.PackageDirectory.IsEmpty)
+                        Add(Messages.File_is_ECMAScript_module_because_0_has_field_type_with_value_module,
+                            CompilerPath.Combine(file.PackageDirectory, "package.json"u8));
+                    break;
+                case ReferenceResolutionMode.Require:
+                    if (!file.PackageType.IsEmpty && !file.PackageDirectory.IsEmpty)
+                        Add(Messages.File_is_CommonJS_module_because_0_has_field_type_whose_value_is_not_module,
+                            CompilerPath.Combine(file.PackageDirectory, "package.json"u8));
+                    else if (!file.PackageDirectory.IsEmpty)
+                        Add(Messages.File_is_CommonJS_module_because_0_does_not_have_field_type,
+                            CompilerPath.Combine(file.PackageDirectory, "package.json"u8));
+                    else
+                        Add(Messages.File_is_CommonJS_module_because_package_json_was_not_found);
+                    break;
+            }
+        }
+        return result ?? (IReadOnlyList<Diagnostic>)[];
     }
 
     private (int Start, int Length) ReferenceSpan(FileIncludeReason reason)

@@ -11,6 +11,7 @@ internal sealed class EsModuleTransformer(EmitContext context, CompilerOptions o
 {
     private List<SyntaxNode>? requireStatements;
     private IdentifierNode? requireName;
+    private SourceFileNode? sourceFile;
     private NodeFactory F => Context.Factory;
 
     protected override async ValueTask<SyntaxNode?> VisitNodeAsync(SyntaxNode node)
@@ -21,6 +22,7 @@ internal sealed class EsModuleTransformer(EmitContext context, CompilerOptions o
                 if (file.IsDeclarationFile || !(file.ExternalModuleIndicator is not null || options.IsolatedModules == true || options.VerbatimModuleSyntax == true)) return file;
                 requireStatements = null;
                 requireName = null;
+                sourceFile = file;
                 try
                 {
                     var visited = (SourceFileNode)(await VisitEachChildAsync(file))!;
@@ -41,11 +43,11 @@ internal sealed class EsModuleTransformer(EmitContext context, CompilerOptions o
                         visited = Update(visited, [.. visited.Statements ?? new([]), ModuleUtilities.EmptyExport(F)]);
                     return visited;
                 }
-                finally { requireStatements = null; requireName = null; }
+                finally { requireStatements = null; requireName = null; sourceFile = null; }
             case ImportDeclarationNode import:
                 if (options.RewriteRelativeImportExtensions != true) return import;
                 var clause = await VisitAsync(import.ImportClause);
-                var specifier = ModuleUtilities.RewriteSpecifier(Context, import.ModuleSpecifier, options);
+                var specifier = ModuleUtilities.RewriteSpecifier(Context, import.ModuleSpecifier, options, sourceFile);
                 var attributes = await VisitAsync(import.Attributes);
                 if (clause == import.ImportClause && specifier == import.ModuleSpecifier && attributes == import.Attributes && import.Modifiers is null) return import;
                 var updatedImport = Context.Clone(import);
@@ -71,7 +73,7 @@ internal sealed class EsModuleTransformer(EmitContext context, CompilerOptions o
                 return statement;
             case ExportDeclarationNode export:
                 if (export.ModuleSpecifier is null) return export;
-                var module = ModuleUtilities.RewriteSpecifier(Context, export.ModuleSpecifier, options);
+                var module = ModuleUtilities.RewriteSpecifier(Context, export.ModuleSpecifier, options, sourceFile);
                 var exportAttributes = (ImportAttributesNode?)await VisitAsync(export.Attributes);
                 if (options.Module > ModuleKind.ES2015 || export.ExportClause is not NamespaceExportNode space)
                 {
@@ -93,7 +95,7 @@ internal sealed class EsModuleTransformer(EmitContext context, CompilerOptions o
                     || call.Arguments[0] is StringLiteralNode or NoSubstitutionTemplateLiteralNode)
                 && (call.Expression?.Kind == K.ImportKeyword || (call.Flags & NodeFlags.JavaScriptFile) != 0 && call.Expression is IdentifierNode { Text: var requireText } && requireText == "require"u8 && call.Arguments.Count == 1):
                 var expression = await VisitAsync(call.Expression);
-                List<SyntaxNode> arguments = [ModuleUtilities.RewriteDynamicSpecifier(Context, call.Arguments[0], options)];
+                List<SyntaxNode> arguments = [ModuleUtilities.RewriteDynamicSpecifier(Context, call.Arguments[0], options, sourceFile)];
                 for (int i = 1; i < call.Arguments.Count; i++) arguments.Add((await VisitAsync(call.Arguments[i]))!);
                 var updatedCall = Context.Clone(call);
                 updatedCall.Expression = expression;
@@ -114,7 +116,7 @@ internal sealed class EsModuleTransformer(EmitContext context, CompilerOptions o
     private SyntaxNode Require(ImportEqualsDeclarationNode node)
     {
         var name = ModuleUtilities.ExternalModuleName(F, node);
-        var arguments = name is null ? Array.Empty<SyntaxNode>() : [ModuleUtilities.RewriteSpecifier(Context, name, options)!];
+        var arguments = name is null ? Array.Empty<SyntaxNode>() : [ModuleUtilities.RewriteSpecifier(Context, name, options, sourceFile)!];
         if (options.EmitModule == ModuleKind.Preserve) return Call(F.NewIdentifier("require"u8), arguments);
         if (requireStatements is null)
         {

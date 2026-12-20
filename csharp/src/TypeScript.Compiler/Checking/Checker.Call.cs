@@ -350,6 +350,13 @@ internal sealed partial class Checker : ICallArgumentHost, ICallSignatureHost, I
             else if (types.Count == 0)
                 EmptyTypeListError(node, types, DiagnosticCode.TypeArgumentListCannotBeEmpty);
         }
+        var compilerOptions = program.Symbols.Program.Configuration.Options;
+        if (node is CallExpressionNode { Arguments: { Count: > 0 } arguments } call
+            && (node.Flags & NodeFlags.JavaScriptFile) != 0 && compilerOptions.RewriteRelativeImportExtensions == true
+            && compilerOptions.DisableDynamicImportExtensionRewriting != true
+            && SemanticSyntax.RequireCall(call)
+            && arguments[0] is not (StringLiteralNode or NoSubstitutionTemplateLiteralNode))
+            CheckDynamicImportExtensionRewriting(node);
         return ValueTask.CompletedTask;
     }
 

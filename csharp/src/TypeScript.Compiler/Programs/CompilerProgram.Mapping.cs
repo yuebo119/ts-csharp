@@ -35,10 +35,15 @@ public sealed partial class CompilerProgram
                 }
                 if (!disabled)
                 {
+                    if (mapperProject is null)
+                    {
+                        lock (mapperGates) mapperInitializationFailures.Add(mapper);
+                        var externalUnavailable = await Empty().ConfigureAwait(false);
+                        return new(externalUnavailable.Canonical.Syntax, options, format, packageDirectory, packageType, externalUnavailable,
+                            [new(Messages.Content_mappers_require_the_runExternalCode_command_line_flag_to_be_enabled, 0, 0, [])]);
+                    }
                     try
                     {
-                        if (mapperProject is null)
-                            throw new MapperException(MapperFailure.Project, Utf8Literals.MapperProjectIsUnavailable);
                         var mapped = await mapperProject.TransformAndParseAsync(
                             mapper,
                             options,
