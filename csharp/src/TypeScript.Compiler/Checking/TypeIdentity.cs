@@ -4,6 +4,8 @@ namespace TypeScript.Compiler.Checking;
 
 internal interface ITypeIdentityHost
 {
+    ValueTask<ConditionalType> NonDistributedConditionalAsync(ConditionalType type, CancellationToken cancellation);
+
     ValueTask<Ternary?> VarianceAsync(RelationOperation operation, Type source, Type target, CancellationToken cancellation);
 
     ValueTask<Ternary> MappedRelationAsync(
@@ -52,6 +54,9 @@ internal sealed class TypeIdentity(TypeContext context, CheckerLinks links, Stru
                 return result == Ternary.False ? result : result & await Compare(indexed.IndexType, other.IndexType).ConfigureAwait(false);
             case ConditionalType conditional:
                 var otherConditional = (ConditionalType)target;
+                // Go normalizes both sides to their non-distributed form before comparing.
+                conditional = await host.NonDistributedConditionalAsync(conditional, cancellation).ConfigureAwait(false);
+                otherConditional = await host.NonDistributedConditionalAsync(otherConditional, cancellation).ConfigureAwait(false);
                 if (conditional.Root.IsDistributive != otherConditional.Root.IsDistributive)
                     return Ternary.False;
                 result = await Compare(conditional.CheckType, otherConditional.CheckType).ConfigureAwait(false);

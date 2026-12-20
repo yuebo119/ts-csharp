@@ -147,6 +147,9 @@ internal sealed partial class Checker : ITypeNormalizationHost, ITypeRelationHos
             await TypeDisplay.GetAsync(target, cancellation));
     }
 
+    public ValueTask<ConditionalType> NonDistributedConditionalAsync(ConditionalType type, CancellationToken cancellation)
+        => Conditionals.NonDistributedAsync(type, cancellation);
+
     public ValueTask<Type> ConditionalBranchAsync(ConditionalType type, bool whenTrue, CancellationToken cancellation)
         => whenTrue ? Instantiation.Constraints.ConditionalTrueAsync(type, cancellation: cancellation)
             : Instantiation.Constraints.ConditionalFalseAsync(type, cancellation);
