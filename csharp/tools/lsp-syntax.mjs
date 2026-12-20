@@ -6,7 +6,7 @@ import { root, output, run, json, sha256, referenceRevision } from "./common.mjs
 import { comparableJSDocTemplateResult, comparableServiceResult, unorderedProjectResults, unorderedReferenceResults, unorderedFileRenameResults, unorderedCodeLensResults } from "./service-response-comparison.mjs";
 
 const option = (name, fallback) => process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : fallback;
-const dotnet = option("--dotnet", "D:/dotnet-sdk-11.0.100-rtm.26473.115-win-x64/dotnet.exe");
+const dotnet = option("--dotnet", "dotnet");
 const semantic = process.argv.includes("--semantic");
 const formatting = process.argv.includes("--formatting");
 const symbols = process.argv.includes("--symbols");

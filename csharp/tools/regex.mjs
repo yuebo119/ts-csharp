@@ -12,11 +12,12 @@ import {
     root,
     run,
     sha256,
+    referenceRoot,
 } from "./common.mjs";
 
 const option = (name, fallback) => process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : fallback;
 const dotnet = option("--dotnet", process.env.DOTNET_ROOT ? path.join(process.env.DOTNET_ROOT, "dotnet.exe") : "dotnet");
-const go = option("--go", "D:/go1.27.1-20260904.9.windows-amd64/go/bin/go.exe");
+const go = option("--go", "go");
 const reference = JSON.parse(await readFile(path.join(output, "reference.json"), "utf8"));
 const source = path.join(output, reference.sourceRelativePath, "tsc");
 const probeSource = path.join(source, "cmd/regex-probe");
@@ -243,8 +244,8 @@ for (let i = 0; i < Number(option("--fuzz", 20000)); i++) {
     add(pattern, ["", "u", "v"][random(3)]);
 }
 if (process.argv.includes("--corpus")) {
-    const files = (await run("rg", ["--files", "tsc/testdata/tests/cases"])).split(/\r?\n/).filter(file => /regexp|regularexpression/i.test(file)).sort();
-    const extracted = await probe(oracle, [], files.map(file => ({ path: path.join(root, file).replaceAll("\\", "/") })));
+    const files = (await run("rg", ["--files", "tsc/testdata/tests/cases"], { cwd: referenceRoot })).split(/\r?\n/).filter(file => /regexp|regularexpression/i.test(file)).sort();
+    const extracted = await probe(oracle, [], files.map(file => ({ path: path.join(referenceRoot, file).replaceAll("\\", "/") })));
     for (let i = 0; i < files.length; i++) for (const [index, pattern] of extracted[i].entries()) cases.push({ name: `${files[i]}:${index}`, text: Buffer.from(pattern).toString("base64"), target: 9999 });
 }
 const semanticDifferences = JSON.parse(await readFile(path.join(root, "csharp/tests/fixtures/regex/semantic-differences.json"), "utf8"));

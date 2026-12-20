@@ -5,7 +5,7 @@ import path from "node:path";
 import { root, output, run, json, sha256, referenceRevision } from "./common.mjs";
 
 const option = (name, fallback) => process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : fallback;
-const dotnet = option("--dotnet", "D:/dotnet-sdk-11.0.100-rtm.26473.115-win-x64/dotnet.exe");
+const dotnet = option("--dotnet", "dotnet");
 const directory = path.join(output, "phase7-validation/formatting");
 const reference = JSON.parse(await readFile(path.join(output, "reference.json"), "utf8"));
 assert.equal(reference.referenceRevision, referenceRevision);

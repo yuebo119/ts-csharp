@@ -16,11 +16,12 @@ import {
     root,
     run,
     sha256,
+    referenceRoot,
 } from "./common.mjs";
 import { parserBaseline } from "./compare-binding.mjs";
 import { classifyNameDifference } from "./compare-checker-names.mjs";
 const option = (key, fallback) => process.argv.includes(key) ? process.argv[process.argv.indexOf(key) + 1] : fallback;
-const go = option("--go", "D:/go1.27.1-20260904.9.windows-amd64/go/bin/go.exe");
+const go = option("--go", "go");
 const dotnet = option("--dotnet", process.env.DOTNET_ROOT ? path.join(process.env.DOTNET_ROOT, "dotnet.exe") : "dotnet");
 const reference = JSON.parse(await readFile(path.join(output, "reference.json"), "utf8"));
 const source = path.join(output, reference.sourceRelativePath, "tsc"), oracle = path.join(output, "checker-names-oracle.exe");
@@ -113,8 +114,8 @@ async function prepareSyntaxOracle() {
 }
 if (process.argv.includes("--corpus")) {
     const syntaxOracle = await prepareSyntaxOracle();
-    const files = (await run("git", ["ls-files", "-z", "tsc/testdata/tests/cases", "tsc/internal/bundled/libs"])).split("\0").filter(f => /\.(ts|tsx|js|jsx)$/.test(f));
-    const expanded = await probe(syntaxOracle, [], files.map(f => ({ name: f, path: path.join(root, f), mode: "units", details: true })));
+    const files = (await run("git", ["ls-files", "-z", "tsc/testdata/tests/cases", "tsc/internal/bundled/libs"], { cwd: referenceRoot })).split("\0").filter(f => /\.(ts|tsx|js|jsx)$/.test(f));
+    const expanded = await probe(syntaxOracle, [], files.map(f => ({ name: f, path: path.join(referenceRoot, f), mode: "units", details: true })));
     for (let i = 0; i < expanded.length; i++) {
         for (const [name, content] of expanded[i].details[0] ?? []) {
             const fileName = Buffer.from(name, "base64").toString();

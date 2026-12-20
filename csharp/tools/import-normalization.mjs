@@ -1,6 +1,8 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { output, root, run, sha256 } from "./common.mjs";
+import { output, root, run, sha256
+    referenceRoot,
+} from "./common.mjs";
 
 const option = (key, fallback) => process.argv.includes(key) ? process.argv[process.argv.indexOf(key) + 1] : fallback;
 const directory = path.join(output, "phase7-validation/import-normalization");
@@ -19,11 +21,11 @@ func main(){
  fmt.Printf("%d %x\\n",cases,h.Sum(nil))
 }
 `);
-const go = option("--go", "D:/go1.27.1-20260904.9.windows-amd64/go/bin/go.exe");
-const reference = await run(go, ["run", source], { cwd: path.join(root, "tsc"), env: { ...process.env, GOWORK: "off", GOTOOLCHAIN: "local" } });
+const go = option("--go", "go");
+const reference = await run(go, ["run", source], { cwd: path.join(referenceRoot, "tsc"), env: { ...process.env, GOWORK: "off", GOTOOLCHAIN: "local" } });
 await writeFile(path.join(directory, "reference.txt"), reference + "\n");
 const managedDirectory = path.resolve(option("--managed-directory", "built/csharp/phase7-literals-build/bin/TypeScript.Compatibility/release"));
-const dotnet = option("--dotnet", "D:/dotnet-sdk-11.0.100-rtm.26473.115-win-x64/dotnet.exe");
+const dotnet = option("--dotnet", "dotnet");
 const candidate = await run(dotnet, [path.join(managedDirectory, "TypeScript.Compatibility.dll"), "--import-sort-normalization"]);
 await writeFile(path.join(directory, "candidate.txt"), candidate + "\n");
 const summary = { sourceSha256: sha256(await readFile(source)), compilerSha256: sha256(await readFile(path.join(managedDirectory, "TypeScript.Compiler.dll"))),

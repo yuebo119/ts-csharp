@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { root, output, run, json, referenceRevision, sha256 } from "./common.mjs";
+import { root, output, run, json, referenceRevision, sha256
+    referenceRoot,
+} from "./common.mjs";
 import { checkerCases, normalizeCheckerResponses } from "./api-checker-cases.mjs";
 import { diagnosticCases } from "./api-diagnostic-cases.mjs";
 import { emissionCases } from "./api-emission-cases.mjs";
@@ -15,8 +17,8 @@ import { referenceCases } from "./api-reference-cases.mjs";
 import { serviceCases } from "./api-service-cases.mjs";
 
 const option = (name, fallback) => process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : fallback;
-const go = option("--go", "D:/go1.27.1-20260904.9.windows-amd64/go/bin/go.exe");
-const dotnet = option("--dotnet", "D:/dotnet-sdk-11.0.100-rtm.26473.115-win-x64/dotnet.exe");
+const go = option("--go", "go");
+const dotnet = option("--dotnet", "dotnet");
 const reference = JSON.parse(await readFile(path.join(output, "reference.json"), "utf8")); assert.equal(reference.referenceRevision, referenceRevision);
 const source = path.join(output, reference.sourceRelativePath, "tsc");
 const directory = path.resolve(option("--directory", path.join(output, "phase7-validation/api-session"))); await mkdir(directory, { recursive: true });
@@ -24,7 +26,7 @@ const adapted = path.join(source, "internal/csharpapi"); await mkdir(adapted, { 
 const codec = path.join(source, "internal/csharpastencoder"); await mkdir(codec, { recursive: true });
 const adaptations = [];
 for (const name of ["encoder.go", "encoder_generated.go", "stringtable.go", "decoder.go", "decoder_generated.go"]) {
-    const original = await run("git", ["show", `${referenceRevision}:tsc/internal/api/encoder/${name}`]);
+    const original = await run("git", ["show", `${referenceRevision}:tsc/internal/api/encoder/${name}`], { cwd: referenceRoot });
     const changed = name === "encoder.go" ? original.replace("ProtocolVersion uint8 = 8", "ProtocolVersion uint8 = 9")
         .replaceAll(/\b(?:positionMap|virtualPositions|originalPositions)\.UTF8ToUTF16\(/g, "csharpBytePosition(")
         + "\nfunc csharpBytePosition(position int) int { return position }\n" : original;
@@ -32,7 +34,7 @@ for (const name of ["encoder.go", "encoder_generated.go", "stringtable.go", "dec
     adaptations.push({ file: `encoder/${name}`, originalSha256: sha256(original), adaptedSha256: sha256(changed) });
 }
 for (const name of ["session.go", "proto.go", "enum_values_generated.go", "stringer_generated.go", "protocol_msgpack.go", "callbackfs.go", "server.go"]) {
-    const original = await run("git", ["show", `${referenceRevision}:tsc/internal/api/${name}`]);
+    const original = await run("git", ["show", `${referenceRevision}:tsc/internal/api/${name}`], { cwd: referenceRoot });
     let changed = original.replaceAll('"github.com/microsoft/TypeScript/tsc/internal/api/encoder"', '"github.com/microsoft/TypeScript/tsc/internal/csharpastencoder"')
         .replaceAll(/\b\w+\.GetPositionMap\(\)/g, "csharpPositionMap()")
         .replaceAll("ast.ComputePositionMap(originalText)", "csharpPositionMap()");

@@ -36,7 +36,7 @@ const executables = { go: path.resolve(option("--go-executable", path.join(outpu
 const clients = { go: path.join(root, "packages/typescript"), csharp: manifest.mainDirectory };
 const samples = Number(option("--samples", "101")), warmups = Number(option("--warmups", "20"));
 const soakMinutes = Number(option("--soak-minutes", "0"));
-const env = { ...process.env, DOTNET_ROOT: option("--dotnet-root", process.env.DOTNET_ROOT ?? "D:/dotnet-sdk-11.0.100-rtm.26473.115-win-x64"), DOTNET_TieredCompilation: "1", COMPlus_TieredCompilation: "1", DOTNET_gcServer: "0", COMPlus_gcServer: "0" };
+const env = { ...process.env, DOTNET_ROOT: option("--dotnet-root", process.env.DOTNET_ROOT ?? ""), DOTNET_TieredCompilation: "1", COMPlus_TieredCompilation: "1", DOTNET_gcServer: "0", COMPlus_gcServer: "0" };
 // The API client owns child creation, so set its inherited environment before constructing it.
 Object.assign(process.env, { DOTNET_ROOT: env.DOTNET_ROOT, DOTNET_TieredCompilation: "1", COMPlus_TieredCompilation: "1", DOTNET_gcServer: "0", COMPlus_gcServer: "0" });
 await mkdir(directory, { recursive: true });
@@ -190,7 +190,7 @@ async function soak() {
     const captureIntervalMs = Number(option("--soak-capture-ms", "600000"));
     const raw = path.join(directory, "soak.jsonl");
     await writeFile(raw, "");
-    const go = option("--go", "D:/go1.27.1-20260904.9.windows-amd64/go/bin/go.exe");
+    const go = option("--go", "go");
     async function capture(iteration) {
         global.gc?.();
         for (const session of sessions) {

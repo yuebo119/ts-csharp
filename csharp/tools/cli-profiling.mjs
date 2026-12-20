@@ -8,10 +8,10 @@ const option = (key, fallback) => process.argv.includes(key) ? process.argv[proc
 const directory = path.resolve(option("--directory", path.join(output, "phase8-validation/cli-profiling")));
 const managed = path.resolve(option("--managed-directory", path.join(output, "phase8-build/bin/TypeScript.CommandLine/release")));
 const oracle = path.resolve(option("--oracle", path.join(output, "phase8-validation/cli-host-verified/oracle.exe")));
-const go = option("--go", "D:/go1.27.1-20260904.9.windows-amd64/go/bin/go.exe");
+const go = option("--go", "go");
 const analyzer = path.resolve(option("--analyzer-directory", "csharp/tools/consumers/node_modules/@typescript/analyze-trace"));
 const node = process.execPath;
-const env = { ...process.env, DOTNET_ROOT: process.env.DOTNET_ROOT ?? "D:/dotnet-sdk-11.0.100-rtm.26473.115-win-x64" };
+const env = { ...process.env, DOTNET_ROOT: process.env.DOTNET_ROOT ?? "" };
 await mkdir(directory, { recursive: true });
 const inputs = {
     "tsconfig.json": JSON.stringify({ compilerOptions: { strict: true, target: "esnext", module: "esnext", skipLibCheck: true, outDir: "out", declaration: true }, files: ["model.ts", "index.ts"] }),

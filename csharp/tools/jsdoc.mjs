@@ -11,6 +11,7 @@ import {
     output,
     root,
     run,
+    referenceRoot,
 } from "./common.mjs";
 import {
     caseName,
@@ -20,7 +21,7 @@ import {
 
 const option = (name, fallback) => process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : fallback;
 const dotnet = option("--dotnet", process.env.DOTNET_ROOT ? path.join(process.env.DOTNET_ROOT, "dotnet.exe") : "dotnet");
-const go = option("--go", "D:/go1.27.1-20260904.9.windows-amd64/go/bin/go.exe");
+const go = option("--go", "go");
 const reference = JSON.parse(await readFile(path.join(output, "reference.json"), "utf8"));
 const source = path.join(output, reference.sourceRelativePath, "tsc");
 const oracle = path.join(output, "jsdoc-oracle.exe");
@@ -58,12 +59,12 @@ async function probe(command, args, requests) {
 let requests, sourceFiles = 0, libraryFiles = 0;
 if (process.argv.includes("--input")) requests = JSON.parse(await readFile(option("--input"), "utf8")).map(request => ({ ...request, mode: "documentation" }));
 else {
-    const contentFiles = (await run("rg", ["-l", "-F", "/**", "tsc/testdata/tests/cases", "-g", "*.ts", "-g", "*.tsx", "-g", "*.js", "-g", "*.jsx"])).split(/\r?\n/).filter(Boolean);
-    const libraries = (await run("rg", ["--files", "tsc/internal/bundled/libs"])).split(/\r?\n/).filter(file => file.endsWith(".d.ts"));
+    const contentFiles = (await run("rg", ["-l", "-F", "/**", "tsc/testdata/tests/cases", "-g", "*.ts", "-g", "*.tsx", "-g", "*.js", "-g", "*.jsx"], { cwd: referenceRoot })).split(/\r?\n/).filter(Boolean);
+    const libraries = (await run("rg", ["--files", "tsc/internal/bundled/libs"], { cwd: referenceRoot })).split(/\r?\n/).filter(file => file.endsWith(".d.ts"));
     const files = [...new Set([...contentFiles, ...libraries])].sort();
     sourceFiles = files.length;
     libraryFiles = libraries.length;
-    const units = await probe(oracle, [], files.map(file => ({ mode: "units", path: path.join(root, file) })));
+    const units = await probe(oracle, [], files.map(file => ({ mode: "units", path: path.join(referenceRoot, file) })));
     requests = units.flatMap((list, i) => (list ?? []).map((unit, j) => ({ ...unit, name: caseName(`${files[i]}::${j}`), mode: "documentation" })));
 }
 if (process.argv.includes("--filter")) requests = requests.filter(request => request.name.includes(option("--filter")));

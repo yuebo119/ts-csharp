@@ -22,7 +22,7 @@ import { prepareCheckerCorpusOracle } from "./prepare-checker-corpus-oracle.mjs"
 const option = (key, fallback) => process.argv.includes(key) ? process.argv[process.argv.indexOf(key) + 1] : fallback;
 const tag = option("--tag", "current");
 if (!/^[a-z0-9-]+$/.test(tag)) throw Error("Invalid corpus tag");
-const go = option("--go", "D:/go1.27.1-20260904.9.windows-amd64/go/bin/go.exe");
+const go = option("--go", "go");
 const dotnet = option("--dotnet", process.env.DOTNET_ROOT ? path.join(process.env.DOTNET_ROOT, "dotnet.exe") : "dotnet");
 const managed = !process.argv.includes("--native");
 const includeDiagnosticDetails = process.argv.includes("--diagnostics");

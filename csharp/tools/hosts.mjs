@@ -16,7 +16,7 @@ import {
     sha256,
 } from "./common.mjs";
 const option = (key, fallback) => process.argv.includes(key) ? process.argv[process.argv.indexOf(key) + 1] : fallback;
-const go = option("--go", "D:/go1.27.1-20260904.9.windows-amd64/go/bin/go.exe");
+const go = option("--go", "go");
 const dotnet = option("--dotnet", process.env.DOTNET_ROOT ? path.join(process.env.DOTNET_ROOT, "dotnet.exe") : "dotnet");
 const reference = JSON.parse(await readFile(path.join(output, "reference.json"), "utf8"));
 const source = path.join(output, reference.sourceRelativePath, "tsc");
@@ -29,9 +29,10 @@ let cases = fixtures.cases;
 const rawOutputs = new Map();
 const [schema] = await probe(oracle, [], [{ mode: "schema" }]);
 for (const definition of schema) {
-    const valid = definition.kind === "boolean" ? true : definition.kind === "number" ? 2 : definition.kind === "enum" ? definition.values[0] : definition.kind === "list" ? [definition.values[0] ?? "entry"] : definition.kind === "object" ? {} : "entry";
-    const values = [undefined, "null", definition.kind === "boolean" ? "false" : definition.kind === "number" ? "0" : definition.kind === "list" ? "" : definition.kind === "object" ? "false" : "invalid-value", ...(definition.values.length ? definition.values : [String(valid)]), "--strict"];
-    for (const value of values) cases.push({ name: `schema-cli:${definition.group}:${definition.name}:${value}`, mode: "cli", build: definition.group === "build", directory: "/project", sensitive: true, arguments: ["--" + definition.name, ...(value === undefined ? [] : [value]), "input.ts"] });
+    const valid = definition.kind === "boolean" ? true : definition.kind === "number" ? 2 : definition.kind === "enum" ? definition.values[0] : definition.kind === "list" ? [definition.values[0] ?? "entry"] : definition.kind === "object" ? {} : definition.file ? "/project/entry" : "entry";
+    const values = [undefined, "null", definition.kind === "boolean" ? "false" : definition.kind === "number" ? "0" : definition.kind === "list" ? "" : definition.kind === "object" ? "false" : definition.file ? "/project/invalid" : "invalid-value", ...(definition.values.length ? definition.values : [String(valid)]), ...(definition.file ? [] : ["--strict"])];
+    const positional = definition.file && definition.group === "build" ? "/project/input.ts" : "input.ts";
+    for (const value of values) cases.push({ name: `schema-cli:${definition.group}:${definition.name}:${value}`, mode: "cli", build: definition.group === "build", directory: "/project", sensitive: true, arguments: ["--" + definition.name, ...(value === undefined ? [] : [value]), positional] });
     if (definition.group === "compiler") { for (const value of [valid, null, definition.kind === "boolean" ? "wrong" : definition.kind === "number" ? "wrong" : false]) cases.push({ name: `schema-config:${definition.name}:${JSON.stringify(value)}`, mode: "config", directory: "/project", path: "/project/tsconfig.json", sensitive: true, files: { "/project/input.ts": "", "/project/tsconfig.json": JSON.stringify({ compilerOptions: { [definition.name]: value } }) } }); }
 }
 for (const pattern of ["**/*", "**/*.ts", "src", "src/", "src/*", "src/**/*.json", "src/.hidden/*", "src/node_modules/*/*.ts", "**/*.min.js", "**", "**/../*", "src/?.ts", "src/??.ts", "src/a**b.ts"]) for (const file of ["/project/src/a.ts", "/project/src/a.d.ts", "/project/src/a.min.js", "/project/src/.hidden.ts", "/project/src/.hidden/a.ts", "/project/src/node_modules/pkg/a.ts", "/project/src/deep/a.ts", "/project/src/😀.ts", "/project/src/a😀b.ts", "/project/src/data.json"]) for (const exclude of [false, true]) cases.push({ name: `glob:${pattern}:${file}:${exclude}`, mode: "glob", path: pattern, other: file, directory: "/project", sensitive: true, exclude });

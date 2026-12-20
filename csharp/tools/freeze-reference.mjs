@@ -4,12 +4,14 @@ import { spawn } from "node:child_process";
 import {
     createReadStream,
     createWriteStream,
+    existsSync,
 } from "node:fs";
 import {
     copyFile,
     mkdir,
     mkdtemp,
     readFile,
+    symlink,
     writeFile,
 } from "node:fs/promises";
 import path from "node:path";
@@ -19,6 +21,7 @@ import {
     json,
     output,
     referenceRevision,
+    referenceRoot,
     root,
     run,
     sha256,
@@ -30,18 +33,32 @@ const option = name => {
     return index < 0 ? undefined : process.argv[index + 1];
 };
 const go = option("--go") ?? "go";
-const revision = await run("git", ["rev-parse", referenceRevision]);
-if (await run("git", ["diff", referenceRevision, "--", "tsc", "tools", "Herebyfile.mjs", "package.json", "package-lock.json", "go.work"])) {
+const expectedGo = option("--expected-go") ?? "go1.27.5";
+const revision = await run("git", ["rev-parse", referenceRevision], { cwd: referenceRoot });
+if (await run("git", ["diff", referenceRevision, "--", "tsc", "tools", "Herebyfile.mjs", "package.json", "package-lock.json", "go.work"], { cwd: referenceRoot })) {
     throw new Error("Reference sources have changed. Reconcile the pin explicitly before recording evidence.");
 }
 const goVersion = await run(go, ["version"]);
-if (!goVersion.includes("go1.27.1 ")) throw new Error(`Expected Go 1.27.1: ${goVersion}`);
+if (!goVersion.includes(`${expectedGo} `)) throw new Error(`Expected ${expectedGo}: ${goVersion}`);
 const archive = path.join(output, "reference.tar");
 await mkdir(output, { recursive: true });
 // A new extraction prevents stale or untracked files entering the oracle.
 const source = await mkdtemp(path.join(output, "oracle-source-"));
-await run("git", ["archive", "--format=tar", `--output=${archive}`, referenceRevision, "tsc"]);
-await run("tar", ["-xf", archive, "-C", source]);
+await run("git", ["archive", "--format=tar", `--output=${archive}`, referenceRevision, "tsc"], { cwd: referenceRoot });
+await run("tar", ["-xf", path.basename(archive), "-C", path.basename(source)], { cwd: output });
+// astnav baseline tests import typescript.js from the reference checkout's node_modules.
+// Provide the generated v7.1.2 client package so the extracted tree can run them.
+const clientTypescript = option("--client-typescript") ?? path.join(output, "client-deps/node_modules/typescript");
+if (existsSync(path.join(clientTypescript, "lib/typescript.js"))) {
+    const modules = path.join(source, "node_modules");
+    await mkdir(modules, { recursive: true });
+    try {
+        await symlink(path.resolve(clientTypescript), path.join(modules, "typescript"), process.platform === "win32" ? "junction" : "dir");
+    }
+    catch (error) {
+        if (error.code !== "EEXIST") throw error;
+    }
+}
 const probeDir = path.join(source, "tsc/cmd/rewrite-probe");
 await mkdir(probeDir, { recursive: true });
 await copyFile(path.join(root, "csharp/oracle/main.go"), path.join(probeDir, "main.go"));
@@ -52,7 +69,7 @@ const probe = path.join(output, "oracle-probe" + suffix);
 await run(go, ["-C", path.join(source, "tsc"), "build", "-mod=readonly", "-buildvcs=false", "-trimpath", "-o", oracle, "./cmd/tsc"], { env });
 await run(go, ["-C", path.join(source, "tsc"), "build", "-mod=readonly", "-buildvcs=false", "-trimpath", "-o", probe, "./cmd/rewrite-probe"], { env });
 
-const files = await trackedFiles();
+const files = await trackedFiles(referenceRoot);
 const contracts = [];
 const packages = new Map();
 const matchers = {
@@ -62,7 +79,7 @@ const matchers = {
     native: /(?:#cgo[^\n]*|\/\/go:(?:build|embed|generate|linkname)[^\n]*|\/\/sys[^\n]*)/g,
 };
 for (const file of files.filter(file => /^(tsc\/(internal|cmd)\/.*\.go|tools\/scripts\/tsc\/.*|packages\/typescript\/src\/.*)$/.test(file))) {
-    const content = await readFile(path.join(root, file), "utf8");
+    const content = await readFile(path.join(referenceRoot, file), "utf8");
     if (file.endsWith(".go")) {
         const name = path.posix.dirname(file);
         if (!packages.has(name)) packages.set(name, { name, files: [], status: "unported" });
@@ -76,7 +93,7 @@ for (const file of files.filter(file => /^(tsc\/(internal|cmd)\/.*\.go|tools\/sc
         }
     }
 }
-const hereby = await readFile(path.join(root, "Herebyfile.mjs"), "utf8");
+const hereby = await readFile(path.join(referenceRoot, "Herebyfile.mjs"), "utf8");
 const platforms = [...hereby.slice(hereby.indexOf("const platforms = [")).split("];", 1)[0].matchAll(/\{ os: "([^"]+)", arch: "([^"]+)"([^}]+)?\}/g)].map(([, os, arch, flags]) => ({
     os,
     arch,
@@ -100,7 +117,7 @@ await json(path.join(root, "csharp/compatibility/contracts.generated.json"), {
         ["clients", /^packages\//],
     ].map(async ([name, pattern]) => {
         const selected = files.filter(file => pattern.test(file));
-        return { name, count: selected.length, sha256: await hashFiles(selected) };
+        return { name, count: selected.length, sha256: await hashFiles(selected, referenceRoot) };
     })),
 });
 
@@ -108,7 +125,10 @@ let events = option("--events");
 if (!events) {
     events = path.join(output, "go-tests.jsonl");
     const sink = createWriteStream(events);
-    const child = spawn(go, ["-C", path.join(source, "tsc"), "test", "-json", "./..."], { env, windowsHide: true });
+    const testArgs = ["-C", path.join(source, "tsc"), "test", "-json"];
+    if (option("--skip")) testArgs.push("-skip", option("--skip"));
+    testArgs.push("./...");
+    const child = spawn(go, testArgs, { env, windowsHide: true });
     child.stdout.pipe(sink);
     child.stderr.pipe(process.stderr);
     const completed = new Promise((resolve, reject) => child.on("error", reject).on("close", code => code === 0 ? resolve() : reject(new Error(`Go tests: ${code}`))));

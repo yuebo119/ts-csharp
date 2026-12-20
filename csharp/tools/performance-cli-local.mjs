@@ -50,7 +50,7 @@ const envOption = key => Object.fromEntries((option(key, "") ? option(key).split
         return [pair.slice(0, separator), pair.slice(separator + 1)];
     }));
 const referenceEnv = envOption("--reference-env"), candidateEnv = envOption("--candidate-env");
-const env = { ...!nativeAot ? { DOTNET_ROOT: option("--dotnet-root", process.env.DOTNET_ROOT ?? "D:/dotnet-sdk-11.0.100-rtm.26473.115-win-x64"), DOTNET_TieredCompilation: "1", COMPlus_TieredCompilation: "1" } : {}, DOTNET_gcServer: serverGC ? "1" : "0", COMPlus_gcServer: serverGC ? "1" : "0" };
+const env = { ...!nativeAot ? { DOTNET_ROOT: option("--dotnet-root", process.env.DOTNET_ROOT ?? ""), DOTNET_TieredCompilation: "1", COMPlus_TieredCompilation: "1" } : {}, DOTNET_gcServer: serverGC ? "1" : "0", COMPlus_gcServer: serverGC ? "1" : "0" };
 await mkdir(directory, { recursive: true });
 const inputs = {}, fixtures = {};
 async function fixture(name, files, options = {}) {

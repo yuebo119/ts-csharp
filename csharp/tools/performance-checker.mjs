@@ -8,8 +8,8 @@ import { Metrics, activityReport, fileHashes } from "./performance-common.mjs";
 
 const option = (key, fallback) => process.argv.includes(key) ? process.argv[process.argv.indexOf(key) + 1] : fallback;
 const directory = path.resolve(option("--directory", path.join(output, "phase8-performance/checker")));
-const go = option("--go", "D:/go1.27.1-20260904.9.windows-amd64/go/bin/go.exe");
-const dotnet = option("--dotnet", "D:/dotnet-sdk-11.0.100-rtm.26473.115-win-x64/dotnet.exe");
+const go = option("--go", "go");
+const dotnet = option("--dotnet", "dotnet");
 const candidate = path.resolve(option("--candidate", path.join(output, "phase8-build/bin/TypeScript.Compatibility/release")));
 const baseline = path.resolve(option("--baseline", path.join(output, "phase7-tags-build/bin/TypeScript.Compatibility/release")));
 await mkdir(directory, { recursive: true });

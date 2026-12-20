@@ -7,7 +7,7 @@ import {programEmitCases} from './program-emit-cases.mjs';
 
 const option = (key, fallback) => process.argv.includes(key) ? process.argv[process.argv.indexOf(key) + 1] : fallback;
 const dotnet = option('--dotnet', 'dotnet');
-const go = option('--go', 'D:/go1.27.1-20260904.9.windows-amd64/go/bin/go.exe');
+const go = option('--go', 'go');
 const directory = path.join(output, 'program-emit');
 await mkdir(directory, {recursive: true});
 const reference = JSON.parse(await readFile(path.join(output, 'reference.json'), 'utf8'));

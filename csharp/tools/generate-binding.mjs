@@ -99,7 +99,7 @@ const go = [
     "    for i,row:=range tree.Nodes { switch row.Type {",
     '    case "SourceFile": nodes[i+1]=root.AsNode()',
 ];
-for (const [name] of Object.entries(schema.nodes.definitions)) if (name !== "SourceFile") go.push(`    case ${JSON.stringify(name)}: nodes[i+1]=newNode(row.Kind,&${name}{},NodeFactoryHooks{})`);
+for (const [name] of Object.entries(schema.nodes.definitions)) if (name !== "SourceFile") go.push(`    case ${JSON.stringify(name)}: nodes[i+1]=newNode(row.Kind,(&${name}{}).AsNode(),NodeFactoryHooks{})`);
 go.push('    default: panic("Unknown syntax type "+row.Type)', "    } }", "    node:=func(raw json.RawMessage)*Node { return nodes[csharpDecode[int](raw)] }", '    list:=func(raw json.RawMessage)*NodeList { if string(raw)=="null"{return nil};value:=csharpDecode[csharpSyntaxList](raw);items:=make([]*Node,len(value.Nodes));for i,id:=range value.Nodes{items[i]=nodes[id]};return &NodeList{Loc:core.NewTextRange(value.Pos,value.End),Nodes:items} }', "    modifiers:=func(raw json.RawMessage)*ModifierList { l:=list(raw);if l==nil{return nil};return &ModifierList{NodeList:*l,ModifierFlags:ModifiersToFlags(l.Nodes)} }", "    for i,row:=range tree.Nodes { current:=nodes[i+1];current.Flags=row.Flags;current.Loc=core.NewTextRange(row.Pos,row.End);current.Parent=nodes[row.Parent];switch row.Type {");
 for (const [name, definition] of Object.entries(schema.nodes.definitions)) {
     const fields = members(definition);

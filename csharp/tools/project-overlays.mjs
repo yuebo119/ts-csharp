@@ -2,17 +2,19 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { copyFile, mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import path from "node:path";
-import { root, output, run, json, sha256, referenceRevision } from "./common.mjs";
+import { root, output, run, json, sha256, referenceRevision
+    referenceRoot,
+} from "./common.mjs";
 
 const option = (key, fallback) => process.argv.includes(key) ? process.argv[process.argv.indexOf(key) + 1] : fallback;
-const dotnet = option("--dotnet", "D:/dotnet-sdk-11.0.100-rtm.26473.115-win-x64/dotnet.exe");
-const go = option("--go", "D:/go1.27.1-20260904.9.windows-amd64/go/bin/go.exe");
+const dotnet = option("--dotnet", "dotnet");
+const go = option("--go", "go");
 const directory = path.resolve(option("--directory", path.join(output, "phase7-validation/overlays")));
 await mkdir(directory, { recursive: true });
 const reference = JSON.parse(await readFile(path.join(output, "reference.json"), "utf8"));
 assert.equal(reference.referenceRevision, referenceRevision);
 const source = path.join(output, reference.sourceRelativePath, "tsc");
-const original = await run("git", ["show", `${referenceRevision}:tsc/internal/project/overlayfs_test.go`]);
+const original = await run("git", ["show", `${referenceRevision}:tsc/internal/project/overlayfs_test.go`], { cwd: referenceRoot });
 let instrumented = original.replace("createOverlayFS := func()", "createOverlayFS := func(t *testing.T)")
     .replaceAll("createOverlayFS()", "createOverlayFS(t)")
     .replace("return newOverlayFS(", "fs := newOverlayFS(")

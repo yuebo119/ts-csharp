@@ -18,7 +18,7 @@ assert.equal(fixtureInfo.executableSha256, sha256(await readFile(fixture)));
 if (!process.argv.includes("--no-prepare")) {
     const target = path.join(source, "cmd/csharp-lsp-session"); await mkdir(target, { recursive: true });
     await copyFile(path.join(root, "csharp/oracle/lsp-session/main.go"), path.join(target, "main.go"));
-    await run("D:/go1.27.1-20260904.9.windows-amd64/go/bin/go.exe", ["-C", source, "build", "-o", oracle, "./cmd/csharp-lsp-session"],
+    await run("go", ["-C", source, "build", "-o", oracle, "./cmd/csharp-lsp-session"],
         { env: { ...process.env, GOWORK: "off", GOTOOLCHAIN: "local" } });
 }
 const dll = path.resolve(option("--managed-directory", path.join(output, "phase7-build/bin/TypeScript.Compatibility/release")), "TypeScript.Compatibility.dll");
@@ -195,7 +195,7 @@ await json(path.join(directory, "inputs.json"), cases);
 
 async function execute(input, index, label) {
     const files = path.join(directory, `files-${index}.json`); await json(files, { caseSensitive: false, ...input });
-    const child = spawn(label === "reference" ? oracle : "D:/dotnet-sdk-11.0.100-rtm.26473.115-win-x64/dotnet.exe",
+    const child = spawn(label === "reference" ? oracle : "dotnet",
         label === "reference" ? [files] : [dll, "--lsp-project-test-server", files],
         { cwd: root, windowsHide: true, env: { ...process.env, CSHARP_CONTENT_MAPPER_FIXTURE: fixture } });
     const pending = new Map(), frames = [], callbacks = [], responses = [], watches = new Map(), watchSnapshots = [];
@@ -303,7 +303,7 @@ async function execute(input, index, label) {
                 assert.ok(!error, JSON.stringify(error)); assert.deepEqual(Object.keys(result), ["file"]);
                 assert.equal(path.dirname(result.file), profileDirectory);
                 assert.match(path.basename(result.file), new RegExp(`^\\d+-\\d+-${step.profile}profile\\.pb\\.gz$`));
-                const raw = await run("D:/go1.27.1-20260904.9.windows-amd64/go/bin/go.exe", ["tool", "pprof", "-raw", result.file]);
+                const raw = await run("go", ["tool", "pprof", "-raw", result.file]);
                 await writeFile(`${result.file}.raw.txt`, raw);
                 const sample = { cpu: "cpu/nanoseconds", heap: "inuse_space/bytes", alloc: "alloc_space/bytes" }[step.profile];
                 assert.ok(raw.includes(sample), `Missing ${sample} samples`);

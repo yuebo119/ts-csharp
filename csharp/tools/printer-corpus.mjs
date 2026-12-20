@@ -10,7 +10,7 @@ import {moduleCases} from "./module-cases.mjs";
 
 const option = (key, fallback) => process.argv.includes(key) ? process.argv[process.argv.indexOf(key) + 1] : fallback;
 const dotnet = option("--dotnet", "dotnet");
-const go = option("--go", "D:/go1.27.1-20260904.9.windows-amd64/go/bin/go.exe");
+const go = option("--go", "go");
 const transforms = process.argv.includes("--transforms");
 const directory = path.join(output, transforms ? "transforms" : "printer");
 const moduleCorrectionsPath = path.join(root, 'csharp/compatibility/module-corrections.json');

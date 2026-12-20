@@ -9,7 +9,7 @@ import {fixtureCorrectionProbe} from './program-emit-fixture-probes.mjs';
 
 const option = (key, fallback) => process.argv.includes(key) ? process.argv[process.argv.indexOf(key) + 1] : fallback;
 const dotnet = option('--dotnet', 'dotnet');
-const go = option('--go', 'D:/go1.27.1-20260904.9.windows-amd64/go/bin/go.exe');
+const go = option('--go', 'go');
 const tag = option('--tag', 'current');
 if (!/^[a-z0-9-]+$/.test(tag)) throw Error('Invalid fixture tag');
 const directory = path.join(output, `program-emit-fixtures-${tag}`);

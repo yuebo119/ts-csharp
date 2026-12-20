@@ -14,13 +14,14 @@ import {
     root,
     run,
     sha256,
+    referenceRoot,
 } from "./common.mjs";
 import {
     classifySyntaxDifference,
     independentParserVersion,
 } from "./compare-syntax.mjs";
 const option = (key, fallback) => process.argv.includes(key) ? process.argv[process.argv.indexOf(key) + 1] : fallback;
-const go = option("--go", "D:/go1.27.1-20260904.9.windows-amd64/go/bin/go.exe");
+const go = option("--go", "go");
 const dotnet = option("--dotnet", process.env.DOTNET_ROOT ? path.join(process.env.DOTNET_ROOT, "dotnet.exe") : "dotnet");
 const reference = JSON.parse(await readFile(path.join(output, "reference.json"), "utf8"));
 const source = path.join(output, reference.sourceRelativePath, "tsc");
@@ -106,8 +107,8 @@ if (process.argv.includes("--parse")) {
     cases = fixtures.map((text, i) => ({ name: `parse-${i}.ts${i === 16 ? "x" : ""}`, text: Buffer.from(text).toString("base64"), mode: "parse", jsx: i === 16 }));
 }
 if (process.argv.includes("--corpus")) {
-    const files = (await run("rg", ["--files", "tsc/testdata/tests/cases", "tsc/internal/bundled/libs"])).split(/\r?\n/).filter(p => /\.(?:tsx?|jsx?|json)$/.test(p)).sort();
-    cases.push(...files.map(file => ({ name: file.replaceAll("\\", "/"), path: path.join(root, file), jsx: /\.(tsx|jsx)$/.test(file), mode: process.argv.includes("--parse") ? "parse" : "" })));
+    const files = (await run("rg", ["--files", "tsc/testdata/tests/cases", "tsc/internal/bundled/libs"], { cwd: referenceRoot })).split(/\r?\n/).filter(p => /\.(?:tsx?|jsx?|json)$/.test(p)).sort();
+    cases.push(...files.map(file => ({ name: file.replaceAll("\\", "/"), path: path.join(referenceRoot, file), jsx: /\.(tsx|jsx)$/.test(file), mode: process.argv.includes("--parse") ? "parse" : "" })));
 }
 if (process.argv.includes("--units")) {
     cases = cases.filter(c => c.path).map(c => ({ ...c, mode: "units" }));
@@ -153,7 +154,7 @@ const ledger = await Promise.all(differences.map(async ({ case: c, expected: a, 
     };
 }));
 const inputHashes = [];
-for (const c of cases) inputHashes.push({ ...c, path: c.path && path.relative(root, c.path).replaceAll("\\", "/"), sourceSha256: sha256(c.path ? await readFile(c.path) : Buffer.from(c.text, "base64")) });
+for (const c of cases) inputHashes.push({ ...c, path: c.path && path.relative(referenceRoot, c.path).replaceAll("\\", "/"), sourceSha256: sha256(c.path ? await readFile(c.path) : Buffer.from(c.text, "base64")) });
 const summary = {
     timestamp: new Date().toISOString(),
     recordFormat: process.argv.includes("--units") ? "virtual files, options, symlinks and directory" : parserSuite ? "kind-range-flags-text-children-scalars-lists; parse and JavaScript diagnostic buckets" : "kind-fullstart-start-end-tokenflags-value; scanner diagnostics and empty JavaScript diagnostic bucket",

@@ -3,10 +3,12 @@ import { spawn } from "node:child_process";
 import { mkdir, readFile, writeFile, appendFile } from "node:fs/promises";
 import path from "node:path";
 import { gzipSync, gunzipSync } from "node:zlib";
-import { root, output, run, json, sha256, referenceRevision } from "./common.mjs";
+import { root, output, run, json, sha256, referenceRevision
+    referenceRoot,
+} from "./common.mjs";
 
 const option = (name, fallback) => process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : fallback;
-const dotnet = option("--dotnet", "D:/dotnet-sdk-11.0.100-rtm.26473.115-win-x64/dotnet.exe");
+const dotnet = option("--dotnet", "dotnet");
 const directory = path.join(output, "phase7-validation/ast-codec-corpus");
 await mkdir(directory, { recursive: true });
 if (!process.argv.includes("--no-prepare")) await run(process.execPath, [path.join(root, "csharp/tools/ast-codec.mjs"), "--prepare-only"]);
@@ -37,9 +39,9 @@ if (process.argv.includes("--reference-decode-only")) {
     console.log(`${differences.length} differing Go packets decoded and re-encoded exactly; ${summary.strictMatches} identical packets reuse corpus round trips`);
     process.exit(0);
 }
-const files = (await run("rg", ["--files", "tsc/testdata/tests/cases", "tsc/internal/bundled/libs"]))
+const files = (await run("rg", ["--files", "tsc/testdata/tests/cases", "tsc/internal/bundled/libs"], { cwd: referenceRoot }))
     .split(/\r?\n/).filter(file => /\.(?:[cm]?tsx?|[cm]?jsx?|json)$/.test(file) && file.includes(option("--filter", ""))).sort();
-const units = await probe(oracle, [], files.map(file => ({ mode: "units", unitPath: path.join(root, file), name: file })), "fixture expansion");
+const units = await probe(oracle, [], files.map(file => ({ mode: "units", unitPath: path.join(referenceRoot, file), name: file })), "fixture expansion");
 const cases = units.flatMap((unitList, i) => (unitList ?? []).map((unit, j) => ({
     ...unit, name: `${files[i].replaceAll("\\", "/")}::${j}`, compact: true,
     fileName: path.posix.normalize(unit.fileName.replaceAll("\\", "/").startsWith("/") ? unit.fileName.replaceAll("\\", "/") : "/fixtures/" + unit.fileName.replaceAll("\\", "/")),

@@ -12,8 +12,8 @@ const reference = JSON.parse(await readFile(path.join(output, "reference.json"),
 assert.equal(reference.referenceRevision, referenceRevision);
 const source = path.join(output, reference.sourceRelativePath, "tsc");
 assert.equal(sha256((await readFile(path.join(source, "internal/lsp/lsproto/lsp_generated.go"), "utf8")).replaceAll("\r", "")), model.sourceSha256);
-const go = "D:/go1.27.1-20260904.9.windows-amd64/go/bin/go.exe";
-const dotnet = "D:/dotnet-sdk-11.0.100-rtm.26473.115-win-x64/dotnet.exe";
+const go = "go";
+const dotnet = "dotnet";
 const dll = path.resolve(option("--managed-directory", path.join(output, "phase7-tags-build/bin/TypeScript.Compatibility/release")), "TypeScript.Compatibility.dll");
 const env = { ...process.env, GOWORK: "off", GOTOOLCHAIN: "local" };
 const originalFile = path.join(source, "internal/lsp/lsproto/lsp_json_test.go");

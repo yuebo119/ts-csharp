@@ -11,9 +11,8 @@ export async function prepareCheckerCorpusOracle(source) {
     let text = await readFile(file, "utf8");
     if (text.includes("CSharpSemanticDiagnostics")) return;
     const replacements = [
-        ["preErrors = append(preErrors, preProgram.GetSemanticDiagnostics(ctx, nil)...)", "preSemantic := preProgram.GetSemanticDiagnostics(ctx, nil)\n\tpreErrors = append(preErrors, preSemantic...)"],
-        ["preErrors = append(preErrors, preProgram.GetGlobalDiagnostics(ctx)...)", "preGlobal := preProgram.GetGlobalDiagnostics(ctx)\n\tpreErrors = append(preErrors, preGlobal...)"],
-        ["return newCompilationResult(host, config.CompilerOptions(), postProgram, emitResult, errors, harnessOptions)", "result := newCompilationResult(host, config.CompilerOptions(), postProgram, emitResult, errors, harnessOptions)\n\tresult.CSharpSemanticDiagnostics = preSemantic\n\tresult.CSharpGlobalDiagnostics = preGlobal\n\treturn result"],
+        ["preErrors = append(preErrors, getCheckerDiagnostics(t, ctx, host, preConfig, preProgram, harnessOptions.CheckOrder)...)", "preErrors = append(preErrors, getCheckerDiagnostics(t, ctx, host, preConfig, preProgram, harnessOptions.CheckOrder)...)\n\tpreSemantic := preProgram.GetSemanticDiagnostics(ctx, nil)\n\tpreGlobal := preProgram.GetGlobalDiagnostics(ctx)"],
+        ["return newCompilationResult(host, harnessOptions.CurrentDirectory, config.CompilerOptions(), postProgram, emitResult, errors, harnessOptions)", "result := newCompilationResult(host, harnessOptions.CurrentDirectory, config.CompilerOptions(), postProgram, emitResult, errors, harnessOptions)\n\tresult.CSharpSemanticDiagnostics = preSemantic\n\tresult.CSharpGlobalDiagnostics = preGlobal\n\treturn result"],
         ["type CompilationResult struct {", "type CompilationResult struct {\n\tCSharpSemanticDiagnostics []*ast.Diagnostic\n\tCSharpGlobalDiagnostics []*ast.Diagnostic"],
     ];
     for (const [before, after] of replacements) {

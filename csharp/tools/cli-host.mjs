@@ -9,14 +9,14 @@ const option = (key, fallback) => process.argv.includes(key) ? process.argv[proc
 const directory = path.resolve(option("--directory", path.join(output, "phase8-validation/cli-host")));
 const managed = path.resolve(option("--managed-directory", path.join(output, "phase8-build/bin/TypeScript.CommandLine/release")));
 const candidate = path.join(managed, "tsgo-cs.exe");
-const go = option("--go", "D:/go1.27.1-20260904.9.windows-amd64/go/bin/go.exe");
+const go = option("--go", "go");
 const oracle = path.join(directory, "oracle.exe");
 await mkdir(directory, { recursive: true });
 const reference = JSON.parse(await readFile(path.join(output, "reference.json"), "utf8"));
 assert.equal(reference.referenceRevision, referenceRevision);
 if (!process.argv.includes("--no-build")) await run(go, ["-C", path.join(output, reference.sourceRelativePath, "tsc"),
     "build", "-tags=bundled", "-o", oracle, "./cmd/tsc"], { env: { ...process.env, GOWORK: "off", GOTOOLCHAIN: "local" } });
-const env = { ...process.env, DOTNET_ROOT: option("--dotnet-root", process.env.DOTNET_ROOT ?? "D:/dotnet-sdk-11.0.100-rtm.26473.115-win-x64") };
+const env = { ...process.env, DOTNET_ROOT: option("--dotnet-root", process.env.DOTNET_ROOT ?? "") };
 
 function launch(executable, args, timeout = 30000) {
     const child = spawn(executable, args, { cwd: directory, windowsHide: true, env });

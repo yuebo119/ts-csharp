@@ -43,7 +43,7 @@ const executables = {
 };
 const filter = new RegExp(option("--filter", ".*"));
 const samples = Number(option("--samples", "21"));
-const env = { ...!nativeAot ? { DOTNET_ROOT: option("--dotnet-root", process.env.DOTNET_ROOT ?? "D:/dotnet-sdk-11.0.100-rtm.26473.115-win-x64"), DOTNET_TieredCompilation: "1", COMPlus_TieredCompilation: "1" } : {}, DOTNET_gcServer: serverGC ? "1" : "0", COMPlus_gcServer: serverGC ? "1" : "0" };
+const env = { ...!nativeAot ? { DOTNET_ROOT: option("--dotnet-root", process.env.DOTNET_ROOT ?? ""), DOTNET_TieredCompilation: "1", COMPlus_TieredCompilation: "1" } : {}, DOTNET_gcServer: serverGC ? "1" : "0", COMPlus_gcServer: serverGC ? "1" : "0" };
 await mkdir(directory, { recursive: true });
 const inputs = {}, fixtures = {};
 async function fixture(name, files, options = {}) {

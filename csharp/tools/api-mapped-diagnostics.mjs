@@ -22,7 +22,7 @@ const candidate = path.resolve(option("--executable", path.join(manifest.platfor
 const oracle = path.resolve(option("--oracle", path.join(output, "phase8-validation/cli-host-final/oracle.exe")));
 const fixture = path.join(output, "content-mapper-fixture.exe"), fixtureInfo = JSON.parse(await readFile(path.join(output, "content-mapper-fixture.json")));
 assert.equal(sha256(await readFile(fixture)), fixtureInfo.executableSha256);
-process.env.DOTNET_ROOT ??= "D:/dotnet-sdk-11.0.100-rtm.26473.115-win-x64";
+process.env.DOTNET_ROOT ??= "";
 const component = script => `<component name="ProfileCard">\n<template><h1>{{ title }}</h1></template>\n<script lang="ts">\n${script}\n</script>`;
 const cases = [
     { name: "component", mapper: "component-mapper", text: component('export const title: number = "Profile";'), code: 2322 },

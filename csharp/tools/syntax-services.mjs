@@ -6,8 +6,8 @@ import { root, output, run, json, sha256, referenceRevision } from "./common.mjs
 import { comparableJSDocTemplateResult, comparableServiceResult, unorderedProjectResults, unorderedReferenceResults, unorderedFileRenameResults, unorderedCodeLensResults } from "./service-response-comparison.mjs";
 
 const option = (name, fallback) => process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : fallback;
-const dotnet = option("--dotnet", "D:/dotnet-sdk-11.0.100-rtm.26473.115-win-x64/dotnet.exe");
-const go = option("--go", "D:/go1.27.1-20260904.9.windows-amd64/go/bin/go.exe");
+const dotnet = option("--dotnet", "dotnet");
+const go = option("--go", "go");
 const reference = JSON.parse(await readFile(path.join(output, "reference.json"), "utf8"));
 assert.equal(reference.referenceRevision, referenceRevision);
 const source = path.join(output, reference.sourceRelativePath, "tsc");

@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { root, output, run, json, referenceRevision, sha256 } from "./common.mjs";
+import { root, output, run, json, referenceRevision, sha256
+    referenceRoot,
+} from "./common.mjs";
 
 const option = (name, fallback) => process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : fallback;
-const go = option("--go", "D:/go1.27.1-20260904.9.windows-amd64/go/bin/go.exe");
-const dotnet = option("--dotnet", "D:/dotnet-sdk-11.0.100-rtm.26473.115-win-x64/dotnet.exe");
+const go = option("--go", "go");
+const dotnet = option("--dotnet", "dotnet");
 const reference = JSON.parse(await readFile(path.join(output, "reference.json"), "utf8"));
 assert.equal(reference.referenceRevision, referenceRevision);
 const source = path.join(output, reference.sourceRelativePath, "tsc");
@@ -21,7 +23,7 @@ if (!process.argv.includes("--reuse-recording")) {
     const originals = [];
     try {
         for (const name of ["requestfilesystem_test.go", "pathtree_test.go", "filechanges_test.go"]) {
-            const original = await run("git", ["show", `${referenceRevision}:tsc/internal/api/requestfilesystem/${name}`]);
+            const original = await run("git", ["show", `${referenceRevision}:tsc/internal/api/requestfilesystem/${name}`], { cwd: referenceRoot });
             originals.push({ name, original });
             const instrumented = original.split(/(?=^func )/m).map(part => /^func \w+\([^\n]*t \*testing\.T/.test(part)
                 ? part.replace(/(?<![.\w])new(?:Layered)?RequestFileSystem\(/g, 'csharpNewRequestFileSystem(t.Name(), ')

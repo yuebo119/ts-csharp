@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { root, output, run, json, referenceRevision, sha256 } from "./common.mjs";
+import { root, output, run, json, referenceRevision, sha256
+    referenceRoot,
+} from "./common.mjs";
 
 const option = (key, fallback) => process.argv.includes(key) ? process.argv[process.argv.indexOf(key) + 1] : fallback;
 const directory = path.resolve(option("--directory", path.join(output, "phase7-validation/lsp-watch")));
@@ -14,7 +16,7 @@ const oracle = path.join(directory, "oracle.exe");
 const control = path.join(directory, "alias-control.exe");
 const sources = {};
 for (const file of ["internal/project/watch.go", "internal/project/session.go", "internal/lsp/lspwatcher/lspwatcher.go", "internal/tspath/path.go"]) {
-    const expected = await run("git", ["show", `${referenceRevision}:tsc/${file}`]);
+    const expected = await run("git", ["show", `${referenceRevision}:tsc/${file}`], { cwd: referenceRoot });
     const actual = (await readFile(path.join(source, file), "utf8")).replaceAll("\r", "").trimEnd();
     assert.equal(actual, expected); sources[file] = sha256(actual);
 }
@@ -28,12 +30,12 @@ if (!process.argv.includes("--no-prepare")) {
         await writeFile(nativeHelper, 'package lspwatcher\nfunc CSharpRootFromGlob(pattern string) string { return rootFromGlob(pattern) }\n');
         await mkdir(target, { recursive: true });
         await copyFile(path.join(root, "csharp/oracle/lsp-watch/main.go"), path.join(target, "main.go"));
-        await run("D:/go1.27.1-20260904.9.windows-amd64/go/bin/go.exe", ["-C", source, "build", "-o", oracle, "./cmd/csharp-lsp-watch"],
+        await run("go", ["-C", source, "build", "-o", oracle, "./cmd/csharp-lsp-watch"],
             { env: { ...process.env, GOWORK: "off", GOTOOLCHAIN: "local" } });
         const original = originalParents.toString(), revised = original.replace("append(group.head, sr...)", "append(slices.Clone(group.head), sr...)");
         assert.notEqual(revised, original); assert.equal(original.split("append(group.head, sr...)").length, 2);
         await writeFile(parentSource, revised);
-        await run("D:/go1.27.1-20260904.9.windows-amd64/go/bin/go.exe", ["-C", source, "build", "-o", control, "./cmd/csharp-lsp-watch"],
+        await run("go", ["-C", source, "build", "-o", control, "./cmd/csharp-lsp-watch"],
             { env: { ...process.env, GOWORK: "off", GOTOOLCHAIN: "local" } });
     } finally {
         await writeFile(parentSource, originalParents); await rm(helper, { force: true }); await rm(nativeHelper, { force: true });
@@ -75,7 +77,7 @@ async function execute(command, args, label) {
     assert.equal(code, 0, stderr); return stdout.trim().split(/\r?\n/).map(line => JSON.parse(line));
 }
 const runs = await Promise.allSettled([execute(oracle, [], "reference"), execute(control, [], "alias-control"),
-    execute("D:/dotnet-sdk-11.0.100-rtm.26473.115-win-x64/dotnet.exe", [dll, "--lsp-watch-lines"], "candidate")]);
+    execute("dotnet", [dll, "--lsp-watch-lines"], "candidate")]);
 for (const result of runs) if (result.status === "rejected") throw result.reason;
 const [expected, corrected, actual] = runs.map(result => result.value);
 for (const results of [expected, corrected, actual]) assert.equal(results.length, cases.length);

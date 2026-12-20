@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { root, output, run, json, sha256, referenceRevision } from "./common.mjs";
+import { root, output, run, json, sha256, referenceRevision
+    referenceRoot,
+} from "./common.mjs";
 
 const option = (name, fallback) => process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : fallback;
-const go = option("--go", "D:/go1.27.1-20260904.9.windows-amd64/go/bin/go.exe");
-const dotnet = option("--dotnet", "D:/dotnet-sdk-11.0.100-rtm.26473.115-win-x64/dotnet.exe");
+const go = option("--go", "go");
+const dotnet = option("--dotnet", "dotnet");
 const reference = JSON.parse(await readFile(path.join(output, "reference.json"), "utf8"));
 assert.equal(reference.referenceRevision, referenceRevision);
 const source = path.join(output, reference.sourceRelativePath, "tsc");
@@ -21,7 +23,7 @@ const originalTests = [];
 await copyFile(path.join(root, "csharp/oracle/ast-codec/record_test.go"), path.join(originalDirectory, "csharp_record_test.go"));
 try {
     for (const name of ["encoder_test.go", "decoder_test.go"]) {
-        const original = await run("git", ["show", `${referenceRevision}:tsc/internal/api/encoder/${name}`]);
+        const original = await run("git", ["show", `${referenceRevision}:tsc/internal/api/encoder/${name}`], { cwd: referenceRoot });
         originalTests.push({ name, original });
         const recorded = original.split(/(?=^func )/m).map(part => part.startsWith("func Test")
             ? part.replaceAll("encoder.EncodeSourceFile(", "csharpRecordSource(t, ").replaceAll("encoder.EncodeNode(", "csharpRecordNode(t, ") : part).join("");
@@ -35,7 +37,7 @@ try {
 }
 const instrumented = [];
 for (const name of ["encoder.go", "encoder_generated.go", "stringtable.go"]) {
-    const original = await run("git", ["show", `${referenceRevision}:tsc/internal/api/encoder/${name}`]);
+    const original = await run("git", ["show", `${referenceRevision}:tsc/internal/api/encoder/${name}`], { cwd: referenceRoot });
     let changed = original;
     if (name === "encoder.go") {
         changed = changed.replace("ProtocolVersion uint8 = 8", "ProtocolVersion uint8 = 9")

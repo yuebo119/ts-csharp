@@ -11,7 +11,7 @@ const compiler = path.resolve(option("--managed-directory", path.join(output, "p
 const candidate = path.resolve(option("--executable", path.join(compiler, "tsgo-cs.exe")));
 const oracle = path.resolve(option("--oracle", path.join(output, "phase8-validation/cli-host-verified/oracle.exe")));
 await mkdir(directory, { recursive: true });
-process.env.DOTNET_ROOT ??= "D:/dotnet-sdk-11.0.100-rtm.26473.115-win-x64";
+process.env.DOTNET_ROOT ??= "";
 const files = [
     "// 😀\nexport const café = '世界';\nexport const 名 = café;\n",
     "/* 😀 中文 */\r\nexport function 名前(値: number) { return 値 + 1; }\r\n名前(2);",

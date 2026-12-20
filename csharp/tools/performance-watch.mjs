@@ -29,7 +29,7 @@ assert.equal(manifest.runtime, "coreclr-validation");
 const executables = { go: path.resolve(option("--go-executable", path.join(output, "phase8-validation/cli-host-final/oracle.exe"))), csharp: path.join(manifest.platformDirectory, "lib", (manifest.executableName ?? "tsgo") + ".exe") };
 const samples = Number(option("--samples", "21"));
 await mkdir(directory, { recursive: true });
-const env = { ...process.env, DOTNET_ROOT: process.env.DOTNET_ROOT ?? "D:/dotnet-sdk-11.0.100-rtm.26473.115-win-x64", DOTNET_TieredCompilation: "1", COMPlus_TieredCompilation: "1", DOTNET_gcServer: "0", COMPlus_gcServer: "0" };
+const env = { ...process.env, DOTNET_ROOT: process.env.DOTNET_ROOT ?? "", DOTNET_TieredCompilation: "1", COMPlus_TieredCompilation: "1", DOTNET_gcServer: "0", COMPlus_gcServer: "0" };
 const config = { compilerOptions: { target: "es2022", module: "nodenext", lib: ["es5"], strict: true, skipLibCheck: true, declaration: true, outDir: "out" }, files: ["index.ts", "model.ts"] };
 const files = { "tsconfig.json": JSON.stringify(config), "package.json": '{"private":true,"type":"module"}', "index.ts": "import { answer } from './model.js'; export const result = answer();\n", "model.ts": "export function answer(): number { return 1; }\n" };
 await json(path.join(directory, "inputs.json"), files);

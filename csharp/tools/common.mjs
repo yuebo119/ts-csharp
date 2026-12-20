@@ -37,14 +37,14 @@ export async function run(command, args, options = {}) {
     });
     return Buffer.concat(stdout).toString("utf8").trimEnd();
 }
-export async function trackedFiles() {
-    return (await run("git", ["ls-files", "-z"])).split("\0").filter(Boolean).sort();
+export async function trackedFiles(base = root) {
+    return (await run("git", ["ls-files", "-z"], { cwd: base })).split("\0").filter(Boolean).sort();
 }
-export async function hashFiles(files) {
+export async function hashFiles(files, base = root) {
     const hash = createHash("sha256");
     for (const file of files) {
         hash.update(file + "\0");
-        hash.update(sha256(await readFile(path.join(root, file))) + "\n");
+        hash.update(sha256(await readFile(path.join(base, file))) + "\n");
     }
     return hash.digest("hex");
 }

@@ -10,7 +10,7 @@ const option = (key, fallback) => process.argv.includes(key) ? process.argv[proc
 const canonical = value => Array.isArray(value) ? value.map(canonical) : value !== null && typeof value === "object"
     ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])])) : value;
 const dotnet = option("--dotnet", process.env.DOTNET_ROOT ? path.join(process.env.DOTNET_ROOT, "dotnet.exe") : "dotnet");
-const go = option("--go", "D:/go1.27.1-20260904.9.windows-amd64/go/bin/go.exe");
+const go = option("--go", "go");
 const directory = path.join(output, "emission-foundations");
 await mkdir(directory, {recursive: true});
 const reference = JSON.parse(await readFile(path.join(output, "reference.json"), "utf8"));

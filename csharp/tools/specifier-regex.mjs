@@ -10,8 +10,8 @@ const managed = path.resolve(option("--managed-directory", path.join(output, "ph
 const reference = JSON.parse(await readFile(path.join(output, "reference.json"), "utf8"));
 assert.equal(reference.referenceRevision, referenceRevision);
 const source = path.join(output, reference.sourceRelativePath, "tsc");
-const go = option("--go", "D:/go1.27.1-20260904.9.windows-amd64/go/bin/go.exe");
-const dotnet = option("--dotnet", "D:/dotnet-sdk-11.0.100-rtm.26473.115-win-x64/dotnet.exe");
+const go = option("--go", "go");
+const dotnet = option("--dotnet", "dotnet");
 await mkdir(directory, { recursive: true });
 await mkdir(path.join(source, "cmd/specifier-regex-probe"), { recursive: true });
 await copyFile(path.join(root, "csharp/oracle/specifier-regex/main.go"), path.join(source, "cmd/specifier-regex-probe/main.go"));

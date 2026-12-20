@@ -69,7 +69,7 @@ function bindingFields(definition, kind, options, name, className) {
         bases.has("LocalsContainerBase") || bases.has("FunctionLikeBase")
         || hasKind("ClassDeclaration", "ClassExpression", "EnumDeclaration", "ObjectLiteralExpression", "TypeLiteral", "JsxAttributes", "InterfaceDeclaration", "ModuleDeclaration", "TypeAliasDeclaration", "JSTypeAliasDeclaration", "MappedType", "ConditionalType", "ClassStaticBlockDeclaration", "IndexSignature")
     )) fields.push(["Locals", "SymbolTable?"]);
-    if (bases.has("FunctionLikeWithBodyBase") || hasKind("ClassStaticBlockDeclaration") || name === "CaseOrDefaultClause") fields.push(["EndFlow", "FlowNode?"]);
+    if (bases.has("FunctionLikeWithBodyBase") || bases.has("CaseOrDefaultClauseBase") || hasKind("ClassStaticBlockDeclaration")) fields.push(["EndFlow", "FlowNode?"]);
     if (bases.has("FunctionLikeWithBodyBase") || hasKind("ClassStaticBlockDeclaration")) fields.push(["ReturnFlow", "FlowNode?"]);
     return fields;
 }

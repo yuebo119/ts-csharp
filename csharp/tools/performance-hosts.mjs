@@ -34,7 +34,7 @@ const executables = { go: path.resolve(option("--go-executable", path.join(outpu
 const fixture = path.join(output, "content-mapper-fixture.exe");
 const fixtureInfo = JSON.parse(await readFile(path.join(output, "content-mapper-fixture.json")));
 assert.equal(sha256(await readFile(fixture)), fixtureInfo.executableSha256);
-const env = { DOTNET_ROOT: option("--dotnet-root", process.env.DOTNET_ROOT ?? "D:/dotnet-sdk-11.0.100-rtm.26473.115-win-x64"), DOTNET_TieredCompilation: "1", COMPlus_TieredCompilation: "1", DOTNET_gcServer: "0", COMPlus_gcServer: "0" };
+const env = { DOTNET_ROOT: option("--dotnet-root", process.env.DOTNET_ROOT ?? ""), DOTNET_TieredCompilation: "1", COMPlus_TieredCompilation: "1", DOTNET_gcServer: "0", COMPlus_gcServer: "0" };
 Object.assign(process.env, env);
 await mkdir(directory, { recursive: true });
 const samples = Number(option("--samples", "21")), warmups = Number(option("--warmups", "20"));

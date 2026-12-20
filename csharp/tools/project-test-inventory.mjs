@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
-import { run, referenceRevision, sha256 } from "./common.mjs";
+import { run, referenceRevision, sha256
+    referenceRoot,
+} from "./common.mjs";
 
 const directory = "built/csharp/phase7-validation";
 const replay = JSON.parse(await readFile(`${directory}/original-projects-final/summary.json`));
 const events = (await readFile(`${directory}/original-projects-final/reference-tests.jsonl`, "utf8")).trim().split(/\r?\n/).map(JSON.parse);
-const files = (await run("git", ["ls-tree", "-r", "--name-only", referenceRevision, "tsc/internal/project"]))
+const files = (await run("git", ["ls-tree", "-r", "--name-only", referenceRevision, "tsc/internal/project"], { cwd: referenceRoot }))
     .split("\n").filter(file => file.endsWith("_test.go"));
 const inventory = [], sourceHashes = {};
 const tests = "csharp/tests/TypeScript.Compatibility/";
@@ -39,7 +41,7 @@ const disposition = name => {
     throw Error(`Unclassified project test: ${name}`);
 };
 for (const file of files) {
-    const source = await run("git", ["show", `${referenceRevision}:${file}`]); sourceHashes[file] = sha256(source);
+    const source = await run("git", ["show", `${referenceRevision}:${file}`], { cwd: referenceRoot }); sourceHashes[file] = sha256(source);
     for (const match of source.matchAll(/^func (Test\w+)\(t \*testing\.T\)/gm)) {
         const name = match[1], children = events.filter(event => event.Test === name || event.Test?.startsWith(name + "/"));
         assert(children.some(event => event.Test === name && event.Action === "pass"), `${name} did not pass in the reference`);

@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { root, output, run, json, referenceRevision, sha256 } from "./common.mjs";
+import { root, output, run, json, referenceRevision, sha256
+    referenceRoot,
+} from "./common.mjs";
 
 const option = (name, fallback) => process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : fallback;
-const go = option("--go", "D:/go1.27.1-20260904.9.windows-amd64/go/bin/go.exe");
-const dotnet = option("--dotnet", "D:/dotnet-sdk-11.0.100-rtm.26473.115-win-x64/dotnet.exe");
+const go = option("--go", "go");
+const dotnet = option("--dotnet", "dotnet");
 const reference = JSON.parse(await readFile(path.join(output, "reference.json"), "utf8")); assert.equal(reference.referenceRevision, referenceRevision);
 const source = path.join(output, reference.sourceRelativePath, "tsc");
 const directory = path.join(output, "phase7-validation/navigation"); await mkdir(directory, { recursive: true });
@@ -14,8 +16,8 @@ const cmd = path.join(source, "cmd/csharp-navigation"); await mkdir(cmd, { recur
 await copyFile(path.join(root, "csharp/oracle/navigation/main.go"), path.join(cmd, "main.go"));
 const executable = path.join(directory, "oracle.exe");
 await run(go, ["-C", source, "build", "-o", executable, "./cmd/csharp-navigation"], { env: { ...process.env, GOWORK: "off", GOTOOLCHAIN: "local" } });
-const original = await run("git", ["show", `${referenceRevision}:tsc/internal/astnav/tokens_test.go`]);
-const fixture = await run("git", ["show", `${referenceRevision}:tsc/testdata/fixtures/services/mapCode.ts`]);
+const original = await run("git", ["show", `${referenceRevision}:tsc/internal/astnav/tokens_test.go`], { cwd: referenceRoot });
+const fixture = await run("git", ["show", `${referenceRevision}:tsc/testdata/fixtures/services/mapCode.ts`], { cwd: referenceRoot });
 let cases = [{ name: "original-mapCode", file: "/file.ts", kind: 3, text: fixture },
     ...[...original.matchAll(/fileText := `([^`]+)`/g)].map((m, i) => ({ name: `original-literal-${i}`, file: i < 2 ? "/test.js" : "/file.ts", kind: i < 2 ? 1 : 3, text: m[1] })),
     ...[...original.matchAll(/fileContent:\s*`([^`]+)`/g)].map((m, i) => ({ name: `original-unit-${i}`, file: "/file.ts", kind: 3, text: m[1] })),
