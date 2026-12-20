@@ -111,7 +111,7 @@ internal static class LspCommand
         string cache = OperatingSystem.IsWindows() ? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)
             : OperatingSystem.IsMacOS() ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Library", "Caches")
             : Environment.GetEnvironmentVariable("XDG_CACHE_HOME") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache");
-        if (cache.Length == 0) cache = Path.GetTempPath();
+        if (cache.Length == 0 || !Path.IsPathFullyQualified(cache)) return Utf8String.Empty;
         string version = string.Join('.', BuildInfo.CompilerVersion.ToString().Split('.').Take(2));
         return Utf8String.FromString(Path.Combine(cache, OperatingSystem.IsWindows() ? "Microsoft/TypeScript" : "typescript", version));
     }

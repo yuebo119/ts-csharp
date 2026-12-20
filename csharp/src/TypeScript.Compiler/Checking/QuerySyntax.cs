@@ -36,7 +36,7 @@ internal static class QuerySyntax
 
     internal static bool TypeDeclaration(SyntaxNode node) => node.Kind is K.TypeParameter or K.ClassDeclaration
         or K.InterfaceDeclaration or K.TypeAliasDeclaration or K.JSTypeAliasDeclaration or K.EnumDeclaration
-        || node is ImportClauseNode && SemanticSyntax.TypeOnly(node)
+        || node is ImportClauseNode { Name: not null } && SemanticSyntax.TypeOnly(node)
         || node is ImportSpecifierNode or ExportSpecifierNode && node.Parent?.Parent is { } owner && SemanticSyntax.TypeOnly(owner);
 
     internal static bool ImportOrExportAssignment(SyntaxNode node)

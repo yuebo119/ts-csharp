@@ -21,13 +21,7 @@ internal sealed class SnippetPrinter(FormatCodeSettings settings, int targetYear
     {
         var (text, positioned) = SyntaxPrinter.PrintAndPositionNode(node, newLine: settings.NewLineCharacter, context: Context,
             cancellation: cancellation, options: new() { RemoveComments = true, NewLine = settings.NewLineCharacter, TargetYear = targetYear });
-        var file = new SourceFileNode
-        {
-            FileName = source.FileName, ScriptKind = source.ScriptKind, Source = new(text), Pos = 0, End = text.Length,
-            Statements = new([positioned], positioned.Pos, positioned.End),
-            EndOfFileToken = new TokenNode(SyntaxKind.EndOfFile) { Pos = text.Length, End = text.Length },
-        };
-        file.SetParents();
+        var file = SourceFormatter.CreateSyntheticFile(text, source, positioned);
         var changes = (await SourceFormatter.FormatNodeAsync(positioned, file, 0, 0, settings, cancellation)).ToList();
         HashSet<int> tabStops = [];
         Stack<(SyntaxNode Original, SyntaxNode Printed)> pending = []; pending.Push((node, positioned));

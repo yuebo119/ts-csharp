@@ -88,8 +88,8 @@ internal sealed class ImportAdder(DocumentProjection projection, CompilerOptions
         foreach (var fix in namespaceFixes) tracker.InsertAtOriginalPosition(fix.UsagePosition!.Value, fix.NamespacePrefix + "."u8);
         foreach (var fix in documentationFixes)
         {
-            Utf8String quote = editor.SingleQuotes() ? "'"u8 : "\""u8;
-            tracker.InsertAtOriginalPosition(fix.UsagePosition!.Value, "import("u8 + quote + fix.ModuleSpecifier + quote + ")."u8);
+            byte quote = editor.SingleQuotes() ? (byte)'\'' : (byte)'"';
+            tracker.InsertAtOriginalPosition(fix.UsagePosition!.Value, "import("u8 + LsText.QuoteString(fix.ModuleSpecifier, quote) + ")."u8);
         }
         foreach (var pair in existing) await editor.AddExistingAsync(pair.Key, pair.Value.Default, pair.Value.SortedNames);
         List<SyntaxNode> declarations = [];

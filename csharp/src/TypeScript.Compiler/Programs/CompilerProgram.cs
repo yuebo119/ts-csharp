@@ -47,6 +47,7 @@ public sealed record ProgramFile(SourceFileNode Syntax, BoundSourceFile Binding,
 public sealed partial class CompilerProgram
 {
     private readonly Dictionary<Utf8String, ProgramFile> files;
+    private readonly Dictionary<ulong, ProgramFile> filesByNodeId;
     private readonly IFileSystem fileSystem;
     private readonly HashSet<Utf8String> externalLibraryFiles;
     internal Utf8String CurrentDirectory { get; }
@@ -69,8 +70,33 @@ public sealed partial class CompilerProgram
     public IReadOnlyList<Utf8String> PackageJsonLookupPaths { get; }
     internal IReadOnlyList<Utf8String> ExistingPackageJsons { get; }
     internal IReadOnlyList<Utf8String> MissingPackageJsons { get; }
+    private readonly ExtensionRewrite[] mapperRewrites;
+    private readonly PackageJsonCache packageScopes;
+    internal bool SkipModuleResolution { get; }
+    internal ExtensionRewrite[] ContentMapperExtensionRewrites => mapperRewrites;
     internal bool UseCaseSensitiveFileNames => fileSystem.CaseSensitive;
+    internal ContentMapper? ContentMapperForFileName(Utf8String fileName)
+    {
+        var config = ProjectReferences.Find(CompilerPath.Resolve(CurrentDirectory, fileName))?.Project ?? Configuration;
+        var baseDirectory = config.BaseDirectory.IsEmpty
+            ? config.FileName.IsEmpty ? CurrentDirectory : CompilerPath.DirectoryName(config.FileName)
+            : config.BaseDirectory;
+        var matcher = config.MapperMatcher ?? new ContentMapperMatcher(config.ContentMappers, baseDirectory, UseCaseSensitiveFileNames);
+        return matcher.GetMapperForFileName(fileName);
+    }
+    internal Utf8String ModuleFormatFileName(SourceFileNode source) =>
+        GetFile(source.FileName)?.Mapping is { VirtualFileName: { IsEmpty: false } virtualName } ? virtualName : source.FileName;
+    internal Utf8String ContentMapperExtensionForFileName(Utf8String fileName)
+    {
+        var config = ProjectReferences.Find(CompilerPath.Resolve(CurrentDirectory, fileName))?.Project ?? Configuration;
+        var baseDirectory = config.BaseDirectory.IsEmpty
+            ? config.FileName.IsEmpty ? CurrentDirectory : CompilerPath.DirectoryName(config.FileName)
+            : config.BaseDirectory;
+        var matcher = config.MapperMatcher ?? new ContentMapperMatcher(config.ContentMappers, baseDirectory, UseCaseSensitiveFileNames);
+        return matcher.ExtensionForFileName(fileName);
+    }
     internal bool IsFromExternalLibrary(SourceFileNode source) => externalLibraryFiles.Contains(source.FileName);
+    internal ProgramFile? GetFileByNodeId(ulong nodeId) => filesByNodeId.GetValueOrDefault(nodeId);
 
     internal bool HasSameFileNames(CompilerProgram other) => files.Count == other.files.Count
         && files.All(entry => other.files.TryGetValue(entry.Key, out var file) && file.Syntax.FileName == entry.Value.Syntax.FileName)
@@ -79,10 +105,16 @@ public sealed partial class CompilerProgram
     private CompilerProgram(Builder builder, ProgramFile[] ordered)
     {
         files = builder.files;
+        filesByNodeId = new(ordered.Length);
+        foreach (var file in ordered)
+            if (file.Syntax is { } syntax) filesByNodeId.TryAdd(syntax.NodeId, file);
         fileSystem = builder.fs;
         CurrentDirectory = builder.CurrentDirectory;
         DefaultLibraryDirectory = builder.LibraryDirectory;
         GlobalTypingsCache = builder.GlobalTypingsCache;
+        mapperRewrites = ContentMapperRewrites.Compute(builder.config.ContentMappers, !fileSystem.CaseSensitive);
+        packageScopes = builder.PackageScopes;
+        SkipModuleResolution = builder.SkipModuleResolution;
         externalLibraryFiles = builder.ExternalLibraryFiles.ToHashSet(files.Comparer);
         ModuleResolutionKind = builder.ResolutionKind;
         SourceFiles = ordered;
@@ -137,7 +169,7 @@ public sealed partial class CompilerProgram
                             builder.includeDiagnostics.Add(explained);
                         }
         var compositeErrors = Configuration.Options.Composite == true ? SourceFiles
-            .Where(file => SourceFileMayBeEmitted(file.Syntax) && !RootFileNames.Any(root => files.Comparer.Equals(CompilerPath.Resolve(CurrentDirectory, root), file.Syntax.FileName)))
+            .Where(file => SourceFileMayBeEmitted(file.Syntax) && !RootFileNames.Any(root => files.Comparer.Equals(CompilerPath.Resolve(CurrentDirectory, root), CanonicalSourceFileName(file.Syntax.FileName))))
             .Select(file => ExplainIncludeDiagnostic(new(Messages.File_0_is_not_listed_within_the_file_list_of_project_1_Projects_must_list_all_files_or_use_an_include_pattern,
                 0, 0, [file.Syntax.FileName, Configuration.FileName]), file.Syntax.FileName)).ToArray() : [];
         builder.includeDiagnostics.AddRange(compositeErrors);
@@ -159,6 +191,20 @@ public sealed partial class CompilerProgram
             .Concat(CompilerOptionDiagnostics()).Concat(ModulePathOptionDiagnostics()).Concat(VerifyOutputPaths())
             .Concat(compositeErrors.Where(diagnostic => diagnostic.FileName is null)));
         IncludeDiagnostics = builder.includeDiagnostics.ToArray();
+    }
+
+    private Dictionary<Utf8String, Utf8String>? supplementalOwners;
+    internal Utf8String CanonicalSourceFileName(Utf8String fileName)
+    {
+        if (supplementalOwners is null)
+        {
+            var owners = new Dictionary<Utf8String, Utf8String>(files.Comparer);
+            foreach (var file in SourceFiles)
+                foreach (var supplemental in file.SupplementalSourceFiles)
+                    owners[supplemental] = file.Syntax.FileName;
+            supplementalOwners = owners;
+        }
+        return supplementalOwners.TryGetValue(fileName, out var owner) ? owner : fileName;
     }
 
     public ProgramFile? GetFile(Utf8String path)
@@ -188,7 +234,7 @@ public sealed partial class CompilerProgram
         CompilerProgram? previous, bool useProjectReferenceSources, int concurrency,
         Utf8String? defaultLibraryDirectory, ContentMapperProject? mapperProject, CancellationToken cancellation,
         Utf8String globalTypingsCache, bool skipModuleResolution, Func<Utf8String, ParsedConfig?>? sharedConfig,
-        ProjectParseCache? parseCache) =>
+        ProjectParseCache? parseCache, ProgramResolverFactory? resolverFactory = null) =>
         new Builder(
             fileSystem,
             currentDirectory,
@@ -198,7 +244,7 @@ public sealed partial class CompilerProgram
             concurrency < 0 ? DefaultParseConcurrency() : concurrency,
             defaultLibraryDirectory,
             mapperProject,
-            cancellation, globalTypingsCache, skipModuleResolution, sharedConfig, parseCache).Build();
+            cancellation, globalTypingsCache, skipModuleResolution, sharedConfig, parseCache, resolverFactory).Build();
 
     // Parse and bind share one slot per file; the default keeps the historical cap while
     // TSHARP_PARSE_CONCURRENCY allows an A/B over wider caps.
@@ -240,6 +286,8 @@ public sealed partial class CompilerProgram
         internal readonly List<Utf8String> missing = [];
         internal int reused;
         private readonly Dictionary<Utf8String, ModuleResolver> resolvers;
+        private readonly ProgramResolverFactory? resolverFactory;
+        private readonly List<Action> resolverCleanups = [];
         internal IEnumerable<PackageJsonEntry> PackageJsonEntries => resolvers.Values.SelectMany(resolver => resolver.Packages.Snapshot());
         private readonly Dictionary<Utf8String, PackageId> filePackages;
         private readonly List<Utf8String> roots = [];
@@ -248,6 +296,13 @@ public sealed partial class CompilerProgram
         private ContentMapperProject? mapperProject;
         private readonly ConcurrentDictionary<Utf8String, MappedSourceFile> supplemental;
         private readonly ProjectParseCache? parseCache;
+
+        private ContentMapperMatcher MapperMatcherFor(ParsedConfig project) =>
+            project.MapperMatcher ?? new ContentMapperMatcher(project.ContentMappers,
+                project.BaseDirectory.IsEmpty
+                    ? project.FileName.IsEmpty ? cwd : CompilerPath.DirectoryName(project.FileName)
+                    : project.BaseDirectory,
+                fs.CaseSensitive);
 
         private sealed record ParsedSource(
             SourceFileNode? File,
@@ -273,7 +328,7 @@ public sealed partial class CompilerProgram
             ContentMapperProject? mapperProject,
             CancellationToken cancellation,
             Utf8String globalTypingsCache, bool skipModuleResolution,
-            Func<Utf8String, ParsedConfig?>? sharedConfig, ProjectParseCache? parseCache)
+            Func<Utf8String, ParsedConfig?>? sharedConfig, ProjectParseCache? parseCache, ProgramResolverFactory? resolverFactory = null)
         {
             ArgumentOutOfRangeException.ThrowIfLessThan(concurrency, 1);
             this.fs = fs;
@@ -305,6 +360,7 @@ public sealed partial class CompilerProgram
             supplemental = new(comparer);
             this.mapperProject = mapperProject;
             this.parseCache = parseCache;
+            this.resolverFactory = resolverFactory;
             filePackages = new(comparer);
             references = new(fs, cwd, config, useSources, sharedConfig, cancellation);
             resolutionFs = references.ResolutionFileSystem();
@@ -313,6 +369,8 @@ public sealed partial class CompilerProgram
         }
 
         internal Utf8String ResolutionKind => Resolver(config).ResolutionKind;
+        internal PackageJsonCache PackageScopes => Resolver(config).Packages;
+        internal bool SkipModuleResolution => skipModuleResolution;
         internal readonly List<Diagnostic> resolutionTrace = [];
         internal ProgramFile[] explanationFiles = [];
 
@@ -323,14 +381,32 @@ public sealed partial class CompilerProgram
                 if (!resolvers.TryGetValue(project.FileName, out var resolver))
                 {
                     var packages = project == config ? new PackageJsonCache(resolutionFs, cwd) : Resolver(config).Packages;
-                    resolvers[project.FileName] = resolver = new(
-                        resolutionFs,
-                        project.Options,
-                        cwd,
-                        project.FileName,
-                        typingsLocation: GlobalTypingsCache,
-                        extraExtensions: config.ContentMappers.SelectMany(m => m.Extensions))
-                    { RedirectConfig = project == config ? default : project.FileName, TraceOverride = config.Options.TraceResolution == true, Packages = packages };
+                    if (resolverFactory is not null && ReferenceEquals(project, config))
+                    {
+                        var context = new ModuleResolverFactoryContext(resolutionFs, project.Options, cwd, project.FileName,
+                            GlobalTypingsCache, config.ContentMappers.SelectMany(m => m.Extensions).ToArray(), packages,
+                            default, config.Options.TraceResolution == true ? true : null);
+                        var (custom, release) = resolverFactory.Create(context);
+                        resolver = custom;
+                        if (release is not null) resolverCleanups.Add(release);
+                    }
+                    else
+                    {
+                        resolver = new(
+                            resolutionFs,
+                            project.Options,
+                            cwd,
+                            project.FileName,
+                            typingsLocation: GlobalTypingsCache,
+                            extraExtensions: config.ContentMappers.SelectMany(m => m.Extensions))
+                        {
+                            RedirectConfig = project == config ? default : project.FileName,
+                            TraceOverride = config.Options.TraceResolution == true,
+                            Packages = packages,
+                            ContentMapperFileMatcher = MapperMatcherFor(project)
+                        };
+                    }
+                    resolvers[project.FileName] = resolver;
                 }
                 return resolver;
             }
@@ -342,12 +418,15 @@ public sealed partial class CompilerProgram
             ContentMapperHost? ownedHost = null;
             try
             {
-                if (mapperProject is null && config.ContentMappers.Length != 0)
+                if (mapperProject is null && config.ContentMappers.Length != 0 && config.Options.RunExternalCode == true)
                 {
                     ownedHost = new(config.Options.Locale ?? Utf8String.Empty);
                     mapperProject = await ownedHost.GetProjectAsync(config, cancellation).ConfigureAwait(false);
                 }
-                return await BuildGraph().ConfigureAwait(false);
+                var result = await BuildGraph().ConfigureAwait(false);
+                foreach (var cleanup in resolverCleanups) cleanup();
+                resolverCleanups.Clear();
+                return result;
             }
             finally
             {
@@ -807,6 +886,9 @@ public sealed partial class CompilerProgram
             var options = project.Options;
             var resolver = Resolver(project);
             Utf8String resolutionFile = references.Find(path)?.Source ?? path;
+            // A content-mapped virtual file's module format is determined by its virtual name.
+            Utf8String formatFileName = parsed.Mapping?.Canonical.VirtualFileName is { IsEmpty: false } virtualName
+                ? virtualName : syntax.FileName;
             // The parse slot was released before this wait, so parsing of other files keeps
             // running while this file's lookups queue for a resolution slot.
             await resolveSlots.WaitAsync(cancellation).ConfigureAwait(false);
@@ -816,7 +898,7 @@ public sealed partial class CompilerProgram
                     foreach (var reference in syntax.TypeReferenceDirectives)
                     {
                         var mode = reference.ResolutionMode == 0
-                            ? DefaultMode(path, options, parsed.Format, parsed.PackageType)
+                            ? DefaultMode(formatFileName, options, parsed.Format, parsed.PackageType)
                             : reference.ResolutionMode;
                         prepared.TypeReferences.Add((mode,
                             await resolver.ResolveAsync(reference.FileName, resolutionFile, mode, true, cancellation).ConfigureAwait(false)));
@@ -837,7 +919,7 @@ public sealed partial class CompilerProgram
                     prepared.Imports.Add((null, jsx + (options.Jsx == JsxEmit.ReactJSXDev ? Utf8Literals.JsxDevRuntime : Utf8Literals.JsxRuntime)));
                 }
                 prepared.Imports.AddRange(syntax.Imports.Select(n => (Node: (SyntaxNode?)n,
-                    Name: SemanticSyntax.SourcePhaseImport(n) ? Utf8String.Empty : ImportText(n))));
+                    Name: SemanticSyntax.SourcePhaseImport(n.Parent) ? Utf8String.Empty : ImportText(n))));
                 // Every import of this file is looked up at once: the resolver's caches are
                 // lock-guarded and each lookup owns its request state, so they do not observe
                 // each other, and the results are consumed below in this same order. Resolution
@@ -852,7 +934,7 @@ public sealed partial class CompilerProgram
                     var import = prepared.Imports[i];
                     if (skipModuleResolution || import.Name.Length == 0)
                         continue;
-                    modes[i] = UsageMode(import.Node, path, options, parsed.Format, parsed.PackageType);
+                    modes[i] = UsageMode(import.Node, formatFileName, options, parsed.Format, parsed.PackageType);
                     // An import of an ambient module declared in this same file resolves locally
                     // without running module resolution, matching Strada.
                     bool localAmbient = false;
@@ -884,7 +966,7 @@ public sealed partial class CompilerProgram
                     prepared.Augmentations.AddRange(syntax.ModuleAugmentations.OfType<StringLiteralNode>());
                 foreach (var augmentation in prepared.Augmentations)
                 {
-                    var mode = UsageMode(augmentation, path, options, parsed.Format, parsed.PackageType);
+                    var mode = UsageMode(augmentation, formatFileName, options, parsed.Format, parsed.PackageType);
                     prepared.AugmentationResolutions.Add((mode,
                         await resolver.ResolveAsync(augmentation.Text, resolutionFile, mode, cancellation: cancellation).ConfigureAwait(false)));
                 }
@@ -918,7 +1000,8 @@ public sealed partial class CompilerProgram
             Utf8String path, ParsedConfig project, bool library)
         {
             // Parallel execution may finish in any order; publication above always follows discovery order.
-            var mapper = config.ContentMappers.FirstOrDefault(m => m.Extensions.Any(e => path.EndsWith(e, StringComparison.Ordinal)));
+            var mapperMatcher = MapperMatcherFor(project);
+            var mapper = mapperMatcher.GetMapperForFileName(path);
             if (concurrency > 1 && mapper is null)
                 await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
             cancellation.ThrowIfCancellationRequested();
@@ -938,14 +1021,19 @@ public sealed partial class CompilerProgram
                 format = ReferenceResolutionMode.Unspecified;
             var options = project.Options;
             ModuleDetectionKind detection = options.EmitModuleDetectionKind;
-            bool force = !CompilerPath.IsDeclarationFile(path) && (detection == ModuleDetectionKind.Force || detection == ModuleDetectionKind.Auto
+            bool declarationFile = CompilerPath.IsDeclarationFile(path);
+            bool force = !declarationFile && (detection == ModuleDetectionKind.Force || detection == ModuleDetectionKind.Auto
                 && (ext == ".mts"u8 || ext == ".cts"u8 || ext == ".mjs"u8 || ext == ".cjs"u8
                     || ImpliedMode(path, options, format, type) == ReferenceResolutionMode.Import));
             var supplied = (fs as ICompilerSourceProvider)?.ReadSource(path);
             var parseOptions = new ParseOptions(path, supplied?.Kind ?? ScriptKind.Unknown, ForceExternalModule: force,
-                JsxExternalModule: detection == ModuleDetectionKind.Auto && options.Jsx is JsxEmit.ReactJSX or JsxEmit.ReactJSXDev);
+                JsxExternalModule: !declarationFile && detection == ModuleDetectionKind.Auto && options.Jsx is JsxEmit.ReactJSX or JsxEmit.ReactJSXDev);
             if (supplemental.TryGetValue(path, out var mappedSource))
                 return new(mappedSource.Syntax, parseOptions, format, scope?.Directory ?? Utf8String.Empty, type);
+            if (mapperMatcher.IsUnclaimed(path))
+                return new(null, parseOptions, format, scope?.Directory ?? Utf8String.Empty, type,
+                    Diagnostics: [new(Messages.File_0_has_a_registered_content_mapper_extension_but_does_not_match_any_content_mapper_s_include, 0, 0, [path])],
+                    FailedLookup: true);
             if (options.AllowNonTsExtensions != true && !SupportedSource(path, project))
             {
                 bool js = ext == ".js"u8 || ext == ".jsx"u8 || ext == ".mjs"u8 || ext == ".cjs"u8;

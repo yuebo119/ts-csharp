@@ -46,6 +46,8 @@ public sealed class WatchManager(IWatchBackend backend, Func<Utf8String, bool> d
         var resolved = new Dictionary<Utf8String, bool>(Utf8StringComparer.Ordinal);
         foreach (var (directory, recursive) in desired)
         {
+            // Only directories on disk can be watched. Embedded library files exist in the FS but not on disk.
+            if (!CompilerPath.IsAbsolute(directory) || directory.Span.IndexOf("://"u8) >= 0 || directory.StartsWith("^/"u8)) continue;
             var target = directory;
             bool recursiveTarget = recursive;
             while (!directoryExists(target))
@@ -54,7 +56,10 @@ public sealed class WatchManager(IWatchBackend backend, Func<Utf8String, bool> d
                 if (parent == target) break;
                 target = parent; recursiveTarget = false;
             }
-            if (!directoryExists(target) || !WatchPaths.CanWatchDirectory(target)) continue;
+            // CanWatchDirectory only guards against falling back to an ancestor that is too generic to watch
+            // (/, /home, ...). A directory that exists and was asked for is watched at any depth, otherwise a
+            // project that lives near the filesystem root (say /app or /srv/app) would never be watched.
+            if (!directoryExists(target) || (target != directory && !WatchPaths.CanWatchDirectory(target))) continue;
             resolved[target] = resolved.GetValueOrDefault(target) || recursiveTarget;
         }
         return resolved;

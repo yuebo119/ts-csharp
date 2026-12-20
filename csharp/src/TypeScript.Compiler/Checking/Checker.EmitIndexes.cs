@@ -11,6 +11,9 @@ internal sealed partial class Checker
 {
     private bool ReverseMappedPlaceholder(Symbol property, TypeSyntaxContext state)
     {
+        // Reverse mapped type placeholders are for display, not declaration emit.
+        if ((state.Flags & NodeBuilderFlags.AllowAnonymousIdentifier) == 0)
+            return false;
         if ((property.CheckFlags & Binding.CheckFlags.ReverseMapped) == 0)
             return false;
         var stack = state.ReverseMappedProperties;

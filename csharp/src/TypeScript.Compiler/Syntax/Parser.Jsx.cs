@@ -83,7 +83,9 @@ public sealed partial class Parser
                     else if (Token == K.OpenBraceToken)
                         value = (await JsxExpressionCore(true).ConfigureAwait(false));
                     else if (Token == K.LessThanToken)
-                        value = (await JsxElementCore(true).ConfigureAwait(false));
+                        // An attribute value must be a single JsxAttributeValue, so don't allow the
+                        // sibling-element recovery to wrap it in a synthetic binary expression.
+                        value = (await JsxElementCore(true, mustBeUnary: true).ConfigureAwait(false));
                     else
                     {
                         Error(Messages.X_or_JSX_element_expected);
@@ -195,7 +197,8 @@ public sealed partial class Parser
         SyntaxNode next = await JsxElementCore(true, null, invalidStart).ConfigureAwait(false);
         var separator = factory.NewToken(K.CommaToken);
         separator.Pos = separator.End = next.Pos;
-        ErrorAt(Messages.JSX_expressions_must_have_one_parent_element, invalidStart, next.End - invalidStart);
+        int errorStart = new Scanner(source).SkipTriviaAt(invalidStart);
+        ErrorAt(Messages.JSX_expressions_must_have_one_parent_element, errorStart, next.End - errorStart);
         return Finish(factory.NewBinaryExpression(null, first, null, separator, next), first.Pos);
     }
 

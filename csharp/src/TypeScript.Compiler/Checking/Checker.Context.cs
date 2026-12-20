@@ -90,6 +90,8 @@ internal sealed partial class Checker : IBindingPatternHost, IExpressionContextH
         ContextFlags flags,
         CancellationToken cancellation) =>
         node.Parent is ClassExpressionNode && await Contexts.GetAsync(node.Parent, flags, cancellation) is { } parent
+            // Don't contextually type a static property by its own class, its type might still be in-progress and that would cause spurious circularities
+            && parent.Symbol != program.Symbols.Declaration(node.Parent)
             ? await ContextualProperties.GetAsync(parent, program.Symbols.Declaration(node)!.Name, cancellation: cancellation) : null;
 
     public ValueTask<Type?> ObjectElementContextAsync(SyntaxNode node, ContextFlags flags, CancellationToken cancellation)

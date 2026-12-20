@@ -250,6 +250,7 @@ internal sealed partial class Checker
                     break;
                 case ClassStaticBlockDeclarationNode block:
                     DeclarationModifiers(block);
+                    if (program.Symbols.Binding(block)?.Get(block) is { HasLocals: true }) RegisterUnused(block);
                     await CheckSourceElementAsync(block.Body, cancellation).ConfigureAwait(false);
                     break;
                 case { Kind: SyntaxKind.SemicolonClassElement }:
@@ -809,6 +810,7 @@ internal sealed partial class Checker
                 case ClassExpressionNode expression:
                     foreach (var member in expression.Members!)
                         await CheckSourceElementAsync(member, cancellation).ConfigureAwait(false);
+                    await CheckConstructorDeclaredPropertiesAsync(expression, cancellation).ConfigureAwait(false);
                     RegisterUnused(expression);
                     break;
                 case GetAccessorDeclarationNode or SetAccessorDeclarationNode:

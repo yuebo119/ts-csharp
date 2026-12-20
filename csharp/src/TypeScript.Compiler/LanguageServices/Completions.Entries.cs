@@ -92,7 +92,7 @@ public sealed partial class LanguageServiceDocument
             return kind switch
             {
                 CompletionKind.Member => default,
-                CompletionKind.ObjectProperty => (Quote(name, single: false), false),
+                CompletionKind.ObjectProperty => (Quote(name), false),
                 CompletionKind.PropertyAccess or CompletionKind.Global => name[0] == ' ' ? default : (name, true), _ => (name, false),
             };
         }
@@ -276,15 +276,10 @@ public sealed partial class LanguageServiceDocument
             return builder.ToUtf8String();
         }
 
-        private Utf8String QuoteProperty(Utf8String name) => name[0] is >= (byte)'0' and <= (byte)'9' ? name : Quote(name);
-        private Utf8String Quote(Utf8String name, bool? single = null)
-        {
-            using var buffer = new MemoryStream();
-            using (var writer = new Utf8JsonWriter(buffer, new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping })) JsonStrings.WriteString(writer, name);
-            var quoted = Utf8String.Copy(buffer.ToArray());
-            if (!(single ?? RenameQuote(File, preferences) == "'"u8)) return quoted;
-            return "'"u8 + Utf8String.FromString(quoted[1..^1].ToString().Replace("\\\"", "\"", StringComparison.Ordinal).Replace("'", "\\'", StringComparison.Ordinal)) + "'"u8;
-        }
+        private Utf8String QuoteProperty(Utf8String name) =>
+            !name.IsEmpty && name[0] is >= (byte)'0' and <= (byte)'9' && IndexSignatures.NumericName(name) ? name : Quote(name);
+        private Utf8String Quote(Utf8String name, bool? single = null) =>
+            LsText.QuoteString(name, (single ?? RenameQuote(File, preferences) == "'"u8) ? (byte)'\'' : (byte)'"');
 
         private Utf8String FilterText(Utf8String insert, Utf8String label)
         {

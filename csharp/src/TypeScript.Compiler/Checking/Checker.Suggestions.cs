@@ -30,7 +30,7 @@ internal sealed partial class Checker
         var symbol = links.SymbolNodes.TryGet(node)?.ResolvedSymbol;
         if (symbol?.Declarations.Any(declaration => (declaration is TypeParameterDeclarationNode or ClassDeclarationNode or InterfaceDeclarationNode
             or TypeAliasDeclarationNode or EnumDeclarationNode
-            || declaration is ImportClauseNode && SemanticSyntax.TypeOnly(declaration)
+            || declaration is ImportClauseNode { Name: not null } && SemanticSyntax.TypeOnly(declaration)
             || declaration is ImportSpecifierNode or ExportSpecifierNode && SemanticSyntax.TypeOnly(declaration.Parent!.Parent!))
             && program.Deprecations.Declaration(declaration)) == true)
             program.DeprecatedSuggestion(DeprecatedSuggestionNode(node), symbol.Declarations, symbol.Name);

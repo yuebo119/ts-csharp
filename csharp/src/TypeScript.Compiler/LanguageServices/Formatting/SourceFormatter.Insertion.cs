@@ -19,14 +19,7 @@ public static partial class SourceFormatter
         ArgumentOutOfRangeException.ThrowIfGreaterThan(position, target.Source.Length);
         var (text, positioned) = SyntaxPrinter.PrintAndPositionNode(node, source: context is null ? null : target,
             newLine: options.NewLineCharacter, indentSize: options.IndentSize, context: context, cancellation: cancellation);
-        var file = new SourceFileNode
-        {
-            FileName = target.FileName, ScriptKind = target.ScriptKind, IsDeclarationFile = target.IsDeclarationFile,
-            Source = new(text), Pos = 0, End = text.Length,
-            Statements = new([positioned], positioned.Pos, positioned.End),
-            EndOfFileToken = new TokenNode(SyntaxKind.EndOfFile) { Pos = text.Length, End = text.Length },
-        };
-        file.SetParents();
+        var file = CreateSyntheticFile(text, target, positioned);
         int indentation = initialIndentation ?? await SmartIndenter.GetIndentationAsync(position, target, options,
             startsNewLine || LineStart(target, position) == position, cancellation).ConfigureAwait(false);
         int delta = indentationDelta ?? (SmartIndenter.ShouldIndentChild(options, node, null, null) ? options.IndentSize : 0);
@@ -41,5 +34,21 @@ public static partial class SourceFormatter
         }
         result.Append(text.Span[end..]);
         return result.ToUtf8String();
+    }
+
+    // The fragment is formatted separately: it need not be a statement and must not be added
+    // to the source file's statement list.
+    internal static SourceFileNode CreateSyntheticFile(Utf8String text, SourceFileNode target, SyntaxNode? positioned = null)
+    {
+        var file = new SourceFileNode
+        {
+            FileName = target.FileName, ScriptKind = target.ScriptKind, IsDeclarationFile = target.IsDeclarationFile,
+            Source = new(text), Pos = 0, End = text.Length,
+            Statements = new NodeList([], 0, 0),
+            EndOfFileToken = new TokenNode(SyntaxKind.EndOfFile) { Pos = text.Length, End = text.Length },
+        };
+        file.SetParents();
+        if (positioned is not null) positioned.Parent = file;
+        return file;
     }
 }

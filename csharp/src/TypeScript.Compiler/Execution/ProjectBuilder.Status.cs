@@ -88,13 +88,14 @@ public sealed partial class ProjectBuilder
         if (info.IsIncremental)
         {
             var resolvedRoots = roots.Values.Select(root => root.Resolved).ToHashSet(comparer);
+            var rootSet = roots.Keys.ToHashSet(comparer);
             for (int index = 0; index < (info.FileInfos?.Length ?? 0); index++)
             {
                 var name = info.FileNames![index];
                 if (!CompilerPath.IsAbsolute(name) && !name.StartsWith((byte)'.')) continue;
                 var input = CompilerPath.Resolve(infoDirectory, name);
                 if (seenRoots.Contains(input) || resolvedRoots.Contains(input)) continue;
-                if (IsSupplemental(input, roots.Keys) && !fileSystem.FileExists(input)) continue;
+                if (IsSupplemental(input, rootSet) && !fileSystem.FileExists(input)) continue;
                 var time = Time(input);
                 if (time == DateTime.MinValue) return Status(ProjectBuildStatus.InputFileMissing, input);
                 if (time > task.OldestOutputTime)
@@ -144,20 +145,19 @@ public sealed partial class ProjectBuilder
             : inputTextUnchanged ? ProjectBuildStatus.UpToDateWithInputFileText : ProjectBuildStatus.UpToDate, newestInput, oldestOutput);
     }
 
-    private static bool IsSupplemental(Utf8String input, IEnumerable<Utf8String> roots)
+    private static bool IsSupplemental(Utf8String input, HashSet<Utf8String> roots)
     {
-        foreach (var root in roots)
-        {
-            var prefix = root + "."u8;
-            if (!input.StartsWith(prefix, StringComparison.Ordinal)) continue;
-            var suffix = input[prefix.Length..];
-            int dot = suffix.IndexOf((byte)'.');
-            if (dot <= 0 || !int.TryParse(suffix[..dot].Span, out _)) continue;
-            var extension = suffix[dot..];
-            if (extension == ".ts"u8 || extension == ".tsx"u8 || extension == ".mts"u8 || extension == ".cts"u8
-                || extension == ".js"u8 || extension == ".jsx"u8 || extension == ".mjs"u8 || extension == ".cjs"u8
-                || extension == ".d.ts"u8 || extension == ".d.mts"u8 || extension == ".d.cts"u8) return true;
-        }
-        return false;
+        var span = input.Span;
+        int extensionDot = span.LastIndexOf((byte)'.');
+        if (extensionDot <= 0) return false;
+        var extension = input[(extensionDot)..];
+        if (extension != ".ts"u8 && extension != ".tsx"u8 && extension != ".mts"u8 && extension != ".cts"u8
+            && extension != ".js"u8 && extension != ".jsx"u8 && extension != ".mjs"u8 && extension != ".cjs"u8
+            && extension != ".json"u8) return false;
+        int nameDot = span[..extensionDot].LastIndexOf((byte)'.');
+        if (nameDot <= 0) return false;
+        Utf8String root = input[..nameDot];
+        if (!roots.Contains(root)) return false;
+        return int.TryParse(input[(nameDot + 1)..extensionDot].Span, out _);
     }
 }

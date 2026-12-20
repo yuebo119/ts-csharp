@@ -132,23 +132,23 @@
 - [x] **M1-3** 迁移选项生成器到 `tools/scripts/tsc/options.ts` 模型；生成 167 条声明、133 个类型化字段；接入 `disableDynamicImportExtensionRewriting`、`plugins`；移除上游已删除的 watch 选项；帮助输出与 Go v7.1.2 一致
 - [x] **M1-4** 更新 AST schema 与生成节点（193 类；`CaseClause`/`DefaultClause` 拆分、`SourceKeyword`、移除 `ImmediateKeyword`）；完成 parser/binder/checker/emitter/LS 引用点迁移
 - [x] **M1-5** 重生成 LSP 协议（55 requests / 7 responses / 687 schemas）并适配新版 discriminated union 解码器
-- [ ] **M1-6** API 协议 v10、方法清单与客户端生成迁移（未开始；API/客户端域 37 条账本提交基本全在待办）
+- [x] **M1-6** API 协议 v10、方法清单与客户端生成迁移：212/212 声明方法已分派；`generate-client.mjs` 从 `TS_REFERENCE_ROOT/packages/typescript` 生成协议 v10/UTF-16 客户端并在 `built/csharp/client-deps` 管理 typescript/typescript7/tinyexec/dprint 依赖；`generate-client-enums.mjs` 走 v7.1.2 `generate-enums.ts`；`verify-generators` 通过（19 生成器、33 生成文件、497 客户端文件，两次独立生成哈希一致）；完整客户端测试 async 462/462、sync 451/451 通过（仅可执行路径适配）
 - [~] **M1-7** 数据快照与 manifest：referenceRevision 已更新、快照哈希待与 v7.1.2 源数据核对/刷新（`csharp/oracle` 删除后刷新工具待重建）
 - [x] **M2-1** 语法/绑定批次前半：已完成 AST schema 拆分、`readonly.Something`/`keyof.Other` 解析、JSX `#` TS1003、`parseDecoratedExpression` 缺失标识符、JSDoc `@augments/@implements` TypeReference 化、索引签名无类型注解改为隐式 any、source phase imports（`import source`/`import.source`，与 Go v7.1.2 基本与错误用例差分一致）、断言遮蔽的一元幂运算左操作数诊断、转义关键字前 ASI 处理；阶段 11~12 补充正则 U+FFFD 字符类扫描、参数初始化器作用域内函数声明解析（`b8cc69cf11`）、类名 `eval`/`arguments` 严格模式诊断（`fcf9a048af`）、`super<T>` 后接模板字面量的非重叠恢复（`a2287367ff`）
 - [~] **M2-2** 类型代数：已完成枚举字面量与普通字面量交集（`Enum.A & "a"`，上游用例通过）、幂运算 int64 边界、接口继承约束类型参数诊断（TS2884）、缺失 `Symbol` 的 ES2015 lib 建议、计算属性名使用非拓宽字面量类型、命名空间与枚举同名时枚举元素访问安全判断、泛型上下文类型实例化返回类型推断与 never 过滤、`getNarrowedTypeWorker` 缺失约束按 unknown 处理、`declare` 必须先于 `abstract`、非连续抽象方法 TS2516、语句位置类声明 TS1156、隔离声明交叉类型 undefined 判定（`Every`）；mapped/conditional/inference 等其余 90+ 提交待办（Checker 领域 125 条中约 106 条待办；阶段 8 已移植 `eebb8dc407` 同态映射替换约束、`056d69edb8` 持久索引访问键、`5a757e98d3` 泛型索引访问约束缓存、`58fb153dbe` 同态映射成员实例化缓存）
-- [ ] **M2-3** 流程与控制流批次（待办）
-- [~] **M2-4** 发射/变换：已完成 `--disableDynamicImportExtensionRewriting` 发射条件、`NoSubstitutionTemplateLiteral` 说明符改写、嵌套 rest 绑定递归转换为赋值目标、CommonJS 嵌套 catch 绑定变量访问、new 表达式成员链起始为未括号调用时自动加括号；阶段 8 部分移植 `838ee5de25`（递归数组/元组声明发射已与 Go 逐字节一致，错误消息递归深度仍差 1 层）与 `15dee00a1c`（循环检测，缓存键与节点拆分待补）；声明发射/CommonJS 其余/装饰器/source map 等批次待办
+- [~] **M2-3** 流程与控制流：阶段 15 已移植 `619d485a63`（静态属性自身类上下文守卫）、`d3eed5a611`（JS 继承字段 TS2565 嵌套条件）、`f00be21959`（类静态块未使用局部变量）、`a1ef42b9ea`（JS 构造器属性类型同步求值）、`04228e2806`+`69ac1647b0`（交集 never 归约仅多声明属性且稳定顺序）；其余待办
+- [~] **M2-4** 发射/变换：已完成 `--disableDynamicImportExtensionRewriting` 发射条件、`NoSubstitutionTemplateLiteral` 说明符改写、嵌套 rest 绑定递归转换为赋值目标、CommonJS 嵌套 catch 绑定变量访问、new 表达式成员链起始为未括号调用时自动加括号；阶段 8 部分移植 `838ee5de25` 与 `15dee00a1c`；阶段 15 补齐 `bf17285655`/`20448db177`（CommonJS require 嵌套/计算键/rest/模板导出名声明发射）、`65425b7a52`（export 赋值的声明映射范围）、`0681ef7fa3`（JSX 属性值 mustBeUnary 与恢复错误去 trivia）、`1188c91a18`（格式化片段不再进入 SourceFile 语句表、FormatNode 全量范围、else 前驱令牌带 parent）、`edf7da4e93`（反向映射类型按 AllowAnonymousIdentifier 门控展开并限深 100）、`65a8caeef8`（类型语法截断短路）、`21ba970871`（超限元组无位置不报诊断）；`aa23de2846`/`697b847e11` 差分验证已对齐；其余声明/CommonJS/装饰器/source map 待办
 - [~] **M2-5** 选项/CLI：已完成 es2026 target/lib 接入、选项模型迁移、`--showConfig` 配置错误输出与非零退出；模块解析/配置其余约 40 条提交待办
-- [~] **M3-1** 语言服务：已完成 document highlights 按规范化文件路径匹配；其余 LS 修复待办（语言服务域 34 条中约 33 条待办）
-- [ ] **M3-2** LSP 修复与协议批次（协议表已更新，服务行为修复待办）
-- [ ] **M3-3** API 协议与方法补齐批次（待办）
-- [ ] **M3-4** JavaScript/VS Code/WASM 客户端同步（待办）
-- [ ] **M4-1** content mapper 子系统对齐（待办）
-- [ ] **M4-2** 构建/监听/增量对齐（待办）
-- [ ] **M4-3** 宿主/路径/ATA 对齐（待办）
+- [~] **M3-1** 语言服务：已完成 document highlights 按规范化文件路径匹配；阶段 15 移植 `afd02f1486`（补全 JSDocParam 类型注解判定）、`21b260b4e7`（顶层 import 从文档符号排除）、`57ad2205c9`（对象属性补全遵循引号偏好）、`b5c34ba0c6`（JSX 导入动作标题符号名）、`0e081d6fb3`（合成模块说明符引号转义）、`f34fb210f7`/`81d3f3f5e8`（类型导入子句判定与函数/类表达式名非表达式上下文）；其余 LS 修复待办
+- [~] **M3-2** LSP 修复与协议：协议表已更新；阶段 15 补齐 LSP content mapper contribution 的 `manifest.extensions` 回退与 `outputExtensions` 解析/校验，relative selector 与其余服务行为修复待办
+- [x] **M3-3** API 协议与方法补齐批次：协议 v10 全方法分派；本次补齐并复测 snapshot filesystem kind/rebase、同步 MessagePack 嵌套回调与批量 AST 方法响应、请求文件系统回调 sentinel/kind 协议、module resolver 重建复用、build orchestrator 清理上次构建配置、动态 URI 编解码、源文件/符号/类型快照行为；完整客户端测试 async 462/462、sync 451/451
+- [x] **M3-4** JavaScript/VS Code/WASM 客户端同步：生成客户端与 v7.1.2 `packages/typescript` 对齐（enums 目录、protocol v10、transport/reactor 源码随参考快照），客户端编码/编码器测试通过；API 客户端测试仅注入可执行路径选择与环境区域适配，保留协议 v10 UTF-16 断言
+- [~] **M4-1** content mapper 子系统对齐：阶段 15 完成 `c9b2c8e29c`（LSP contribution outputExtensions 解析/校验与保留扩展校验）、`6d32887ee8`（API/SourceDefinitions resolver 注入 matcher、大小写敏感后缀剥离）、`753fc92a62`（Builder 虚拟文件名决定模块格式）、`fe4714c574`（补充源 composite/rootDir 规范路径）、`71956e9735`（声明包可达性检查前移）、`ad24728023` 部分（manifest.extensions 回退；relative selector 待办）；项目引用动态 mapper 路由、LSP relative selector、schema 类型生成等待办
+- [~] **M4-2** 构建/监听/增量对齐：阶段 15 完成 `85f9dfb992`（程序文件目录近根监视豁免与祖先回退守卫）、`98add1bbed`（虚拟文件路径 O(1) 判定）、`bb9afd2bbf`（无用户缓存禁用 ATA）；增量全局删除、选项失效、输出事件抑制、空闲清理等待办
+- [~] **M4-3** 宿主/路径/ATA 对齐：无缓存禁用 ATA 已完成；网络路径全面拦截、Windows 保留段 realpath、kqueue/fswatch 平台项待办
 - [ ] **M5-1** 冻结元数据与 corrections 重录（待办；当前 compatibility 目录仍保留旧 pin）
 - [ ] **M5-2** v7.1.2 oracle 差分套件全量通过（待办）
-- [~] **M5-3** 当前已通过：`Release` 0 警告 0 错误（强制 `--no-incremental` 复核）、14 个生成器 `--check`、架构门禁 169 edges/305 types、`--parser-safety`（修复 SameEntityName 深链栈溢出后 41 cases/1,421,851 nodes）、安全套件最新重跑 95/96（唯一失败 `--npm-process-safety` 属已知环境基线，另一轮 96/96）；逐字节夹具与客户端/API 门禁待办
+- [~] **M5-3** 当前已通过：`Release` 0 警告 0 错误、19 生成器/33 生成文件 `--check` 与 497 客户端文件独立生成一致、架构门禁 171 edges/305 types、安全套件 96/96、完整 API 客户端门禁 async 462/462 与 sync 451/451、客户端额外编码/传输测试；逐字节夹具、全量 oracle 差分与冻结元数据待收口
 - [~] **M5-4** 方案与账本已建立；报告与最终收口待完成
 
 > 提交级任务见 [.ai/v712-alignment-ledger.md](../.ai/v712-alignment-ledger.md)，执行过程中逐条更新状态。
@@ -168,4 +168,16 @@
 - 解析/JSDoc：`3195055a32`、`9286e17337`（C# 既有路径已对齐）。
 - 语言服务/LSP/API 细节：URI 规范化（`d51b64b7aa`，含 file 单斜杠/opaque/无 scheme/转义与 LSP DocumentUri 校验）、`bdec15a7b3`（签名帮助前向匹配切片）、`b7917e5e4c`（折叠结束行仅在闭合括号后跟非空白时调整）、`09642cbb1a`（LSP nodeExecutablePath 替换裸 node）、`4306a02488`（trace 仅匿名/字面量类型显示文本）。
 - 资产/生成：lib 116/116 与本地化 13/13 与参考树逐字节一致（15 个资产提交及版本提交入账）；AST schema 类提交（`10eae76e23`/`1b86397ef5`/`01f1a759d9`）已由 M1-4 覆盖；Go PGO/pprof/lint/查找表/行尾等 16 项判定无 C# 行为影响。
-- 仍待完成（重点）：M1-6 API 协议 v10 缺 56 个方法（重载/构建编排/module resolver/parseConfigFileTextToJson 等）与客户端生成路径迁移（`generate-client.mjs` 仍指向仓内已移除的 `packages/typescript` 且依赖未安装的 node_modules/dprint）；M4 content mapper（include/outputExtensions/extension 继承、项目引用、workspace 限制、相对包解析等）；M2 其余 checker/声明发射与 M3 LS/LSP 批次；M5 冻结元数据/corrections 重录与 oracle 全量差分。
+- 2026-12-20 续批：M1-6/M3-3/M3-4 已完成——212/212 API 方法分派；客户端生成器改为外部参考根与 v7.1.2 依赖（typescript@6.0.3/typescript7@7.1.2/tinyexec/dprint），`verify-generators` 通过（19 生成器、33 生成文件、497 客户端文件，两次独立生成哈希一致）；完整客户端测试 async 462/462、sync 451/451 通过；额外修复 snapshot filesystem kind/rebase、同步 MessagePack 嵌套回调、批量 AST 方法 base64 包装、module resolver 重建复用、build orchestrator 清理上次构建配置、动态 URI 编解码、内容映射器进程退出、非泛型类型别名与格式化 UTF-16 位置等。
+- 仍待完成（重点）：M4 content mapper（LSP relative selector、项目引用动态 mapper 路由、配置刷新等）；M2 其余 checker/声明发射与 M3 LS/LSP 批次；M5 冻结元数据/corrections 重录与 oracle 全量差分及账本逐项收口。
+
+## 7. 阶段 15 进度（2026-12-20）
+
+本轮继续移植并差分验证 43 项提交，判定 29 项无需 C# 改动，`ad24728023` 部分移植；账本累计 209 `[x]` + 58 `[-]` + 6 `[~]`，待办 106。
+
+- 发射/声明：`bf17285655`、`20448db177`（CommonJS require 嵌套/动态/rest/计算的声明发射与模板导出名）、`65425b7a52`、`0681ef7fa3`、`1188c91a18`、`edf7da4e93`、`65a8caeef8`、`21ba970871`；`aa23de2846`、`697b847e11` 验证对齐。
+- LS/LSP：`21b260b4e7`、`57ad2205c9`、`b5c34ba0c6`、`0e081d6fb3`、`afd02f1486`、`f34fb210f7`、`81d3f3f5e8`；LSP content mapper contributions 解析 manifest.extensions 回退与 outputExtensions。
+- Checker：`619d485a63`、`d3eed5a611`、`f00be21959`、`a1ef42b9ea`、`04228e2806`、`69ac1647b0`、`af36d532b0`；阶段 6 已移植条目补记 `[x]`（`f9b3c564c6`/`50d70a3f5f`/`ab8f714008`/`8a62bbe746`/`86cdfe586d`/`c4d731aae1`）。
+- 配置/模块解析/content mapper：`c9b2c8e29c`、`6d32887ee8`、`753fc92a62`、`fe4714c574`、`71956e9735`、`ad24728023`（部分）；`ce8b744a00`/`9bf8d16d09`/`df43aada64`/`26d0ee81ab`/`665c1eb058`/`87e2b2b5f8` 判定已具备。
+- Watch/宿主：`85f9dfb992`、`98add1bbed`、`bb9afd2bbf`；平台/Go 内部项 13 项判定 `[-]`。
+- 验证：新增 `.ai/scratch/diff_case.mjs` 差分夹具全部逐字节一致；Release 0/0；安全套件 96/96；架构 171 edges/305 types；`verify-generators` 19/33/497；安全断言按 v7.1.2 新语义更新 3 处。

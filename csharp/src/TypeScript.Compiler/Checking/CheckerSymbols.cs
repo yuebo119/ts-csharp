@@ -361,7 +361,7 @@ internal sealed class CheckerSymbols
     {
         K.TypeParameter or K.ClassDeclaration or K.InterfaceDeclaration or K.TypeAliasDeclaration or K.JSTypeAliasDeclaration
             or K.EnumDeclaration => true,
-        K.ImportClause => SemanticSyntax.TypeOnly(node),
+        K.ImportClause => node is ImportClauseNode clause && SemanticSyntax.TypeOnly(clause) && clause.Name is not null,
         K.ImportSpecifier or K.ExportSpecifier => node.Parent?.Parent is { } parent && SemanticSyntax.TypeOnly(parent),
         _ => false
     };

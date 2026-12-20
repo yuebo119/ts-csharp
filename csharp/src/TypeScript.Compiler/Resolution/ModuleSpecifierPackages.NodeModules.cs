@@ -17,6 +17,14 @@ internal sealed partial class ModuleSpecifierPackages
             return Utf8String.Empty;
         Utf8String specifier = target;
         bool packageRoot = false;
+        // Check reachability before consulting package.json exports, which can return
+        // a bare specifier directly. An exported path is only usable if the importing
+        // file can reach the package through node_modules, and packages under the
+        // global typings cache are excluded.
+        Utf8String topLevel = target[..parts.NodeModules];
+        if (!CompilerPath.DirectoryName(importingFileName.IsEmpty ? source.FileName : importingFileName).StartsWith(topLevel, Comparison)
+            || globalTypingsCache.Length != 0 && globalTypingsCache.StartsWith(topLevel, Comparison))
+            return Utf8String.Empty;
         if (!packageNameOnly)
         {
             var endings = ModuleSpecifierPaths.AllowedEndings(
@@ -38,10 +46,6 @@ internal sealed partial class ModuleSpecifierPackages
                 : ModuleSpecifierPaths.ProcessEnding(attempt.FileName, endings, options, fileSystem, currentDirectory, cancellation);
         }
         if (isRedirect && !packageRoot)
-            return Utf8String.Empty;
-        Utf8String topLevel = specifier[..parts.NodeModules];
-        if (!CompilerPath.DirectoryName(importingFileName.IsEmpty ? source.FileName : importingFileName).StartsWith(topLevel, Comparison)
-            || globalTypingsCache.Length != 0 && globalTypingsCache.StartsWith(topLevel, Comparison))
             return Utf8String.Empty;
         return PackageNameFromTypes(specifier[(parts.PackageName + 1)..]);
     }

@@ -183,6 +183,9 @@ internal static class ReferenceSyntax
                             || parent.Parent?.Kind is SyntaxKind.JSDocImplementsTag or SyntaxKind.JSDocAugmentsTag);
                 case SyntaxKind.ShorthandPropertyAssignment:
                     return ((ShorthandPropertyAssignmentNode)parent).ObjectAssignmentInitializer == node;
+                case SyntaxKind.FunctionExpression or SyntaxKind.ClassExpression:
+                    // The name of a function or class expression is a declaration name, not an expression.
+                    return ((INamedNode)parent).Name != node;
                 default:
                     node = parent;
                     break;

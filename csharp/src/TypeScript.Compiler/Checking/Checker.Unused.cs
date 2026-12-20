@@ -42,7 +42,8 @@ internal sealed partial class Checker
                     CheckUnusedClass(node);
                     CheckUnusedTypeParameters(node);
                     break;
-                case SourceFileNode or ModuleDeclarationNode or BlockNode or CaseBlockNode or ForStatementNode or ForInOrOfStatementNode:
+                case SourceFileNode or ModuleDeclarationNode or BlockNode or CaseBlockNode or ForStatementNode or ForInOrOfStatementNode
+                    or ClassStaticBlockDeclarationNode:
                     CheckUnusedLocals(node);
                     break;
                 case IFunctionSignature:
@@ -185,7 +186,7 @@ internal sealed partial class Checker
     {
         bool type = node is TypeParameterDeclarationNode or ClassDeclarationNode or InterfaceDeclarationNode or TypeAliasDeclarationNode
             or EnumDeclarationNode
-            || node is ImportClauseNode && SemanticSyntax.TypeOnly(node)
+            || node is ImportClauseNode { Name: not null } && SemanticSyntax.TypeOnly(node)
             || node is ImportSpecifierNode or ExportSpecifierNode && node.Parent?.Parent is { } parent && SemanticSyntax.TypeOnly(parent);
         ReportUnused(
             node,

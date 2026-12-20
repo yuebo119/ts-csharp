@@ -111,6 +111,6 @@ public sealed partial class LanguageServiceDocument
         private async ValueTask<bool> StringAndEmptyObjectAsync(Type type) => type is IntersectionType { Types.Count: 2 } intersection
             && ((intersection.Types[0].Flags & TypeFlags.String) != 0 && await checker.Views.EmptyAnonymousAsync(intersection.Types[1], cancellation)
                 || (intersection.Types[1].Flags & TypeFlags.String) != 0 && await checker.Views.EmptyAnonymousAsync(intersection.Types[0], cancellation));
-        private static Utf8String EscapeSnippet(Utf8String text) => Utf8String.FromString(text.ToString().Replace("$", "\\$", StringComparison.Ordinal));
+        private static Utf8String EscapeSnippet(Utf8String text) => LsText.EscapeSnippet(text);
     }
 }

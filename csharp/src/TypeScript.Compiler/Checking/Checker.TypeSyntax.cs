@@ -234,6 +234,8 @@ internal sealed partial class Checker
             ? ConfigureAwaitOptions.None : ConfigureAwaitOptions.ForceYielding);
         cancellation.ThrowIfCancellationRequested();
         context.RequireOwned(type);
+        if (type is ObjectType or TypeReference && state.Length.Truncated())
+            return ElidedTypeSyntax(state);
         expandAlias |= (state.Flags & NodeBuilderFlags.InTypeAlias) != 0;
         state.Flags &= ~NodeBuilderFlags.InTypeAlias;
         if (type is TypeParameter distributed)
@@ -552,6 +554,25 @@ internal sealed partial class Checker
                 }, cancellation);
             if (type is ObjectType objectType)
             {
+                if (type is ReverseMappedType { MappedType: MappedType { Declaration: { } mappedDeclaration } })
+                {
+                    // Growing type arguments can prevent a reverse mapped type from repeating.
+                    // Bound expansion by its mapped declaration as well as its type identity.
+                    var identity = (false, (Symbol?)null, (SyntaxNode?)mappedDeclaration);
+                    int depth = state.SymbolDepth.GetValueOrDefault(identity);
+                    if (depth >= 100)
+                    {
+                        state.Length.WasTruncated = true;
+                        return ElidedTypeSyntax(state);
+                    }
+                    state.SymbolDepth[identity] = depth + 1;
+                    try
+                    {
+                        var resolvedReverse = await Members.ResolveAsync(objectType, cancellation);
+                        return await ObjectTypeSyntaxAsync(resolvedReverse, state, cancellation);
+                    }
+                    finally { state.SymbolDepth[identity] = depth; }
+                }
                 if (type is InstantiationExpressionType { Node: TypeQueryNode query }
                     && await Nodes.FromNodeAsync(query, cancellation) == type
                     && await ReuseTypeQuerySyntaxAsync(query, state, cancellation) is { } reused)
@@ -833,7 +854,7 @@ internal sealed partial class Checker
             members.Add(await SignatureSyntaxAsync(signature, K.ConstructSignature, state, cancellation));
         foreach (var index in type.IndexInfos)
             members.AddRange(await ObjectIndexSyntaxAsync(index, (type.ObjectFlags & ObjectFlags.ReverseMapped) != 0
-                ? ElidedTypeSyntax(state) : null, state, cancellation));
+                && (state.Flags & NodeBuilderFlags.AllowAnonymousIdentifier) != 0 ? ElidedTypeSyntax(state) : null, state, cancellation));
         IReadOnlyList<Symbol> properties = state.Verbosity is null ? type.Properties ?? []
             : (type.Properties ?? []).Where(property => (property.Flags & SymbolFlags.Prototype) == 0).ToArray();
         for (int propertyIndex = 0; propertyIndex < properties.Count; propertyIndex++)

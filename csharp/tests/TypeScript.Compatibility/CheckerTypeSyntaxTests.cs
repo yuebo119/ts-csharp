@@ -300,7 +300,9 @@ internal static class CheckerTypeSyntaxTests
         };
         try
         {
-            await checker.SerializeTypeSyntaxAsync(b, source, flags, stop.Token);
+            // Truncation short-circuits before symbol resolution once the length threshold is crossed,
+            // so use the untruncated form to observe cancellation during symbol-chain lookups.
+            await checker.SerializeTypeSyntaxAsync(b, source, flags | NodeBuilderFlags.NoTruncation, stop.Token);
             throw new InvalidOperationException("Cancellation after crossing the length threshold was not observed");
         }
         catch (OperationCanceledException)

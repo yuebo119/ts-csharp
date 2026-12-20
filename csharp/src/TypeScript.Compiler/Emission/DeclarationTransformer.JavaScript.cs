@@ -3,6 +3,7 @@ using TypeScript.Compiler.Ast;
 using TypeScript.Compiler.Binding;
 using TypeScript.Compiler.Checking;
 using TypeScript.Compiler.Diagnostics;
+using TypeScript.Compiler.Semantics;
 using TypeScript.Compiler.Syntax;
 using TypeScript.Compiler.Text;
 using K = TypeScript.Compiler.Syntax.SyntaxKind;
@@ -129,29 +130,115 @@ internal sealed partial class DeclarationTransformer
                 return result;
             }
         }
+        if (node is NoSubstitutionTemplateLiteralNode template)
+            // template literals aren't valid module export names
+            return F.NewStringLiteral(template.Text, TokenFlags.None);
         return node;
     }
     private static bool RequireVariable(SyntaxNode node) => node is VariableDeclarationNode { Initializer: CallExpressionNode
         { Expression: IdentifierNode { Text: var text }, Arguments: { Count: 1 } arguments } } && text == "require"u8 && LiteralName(arguments[0]);
+    private static bool CanTransformCjsRequireToImport(VariableDeclarationNode node)
+    {
+        if (node.Name is not BindingPatternNode { Kind: K.ObjectBindingPattern } pattern) return true;
+        if (pattern.Elements is { } elements)
+            for (int i = 0; i < elements.Count; i++)
+                if (!IsCjsRequireImportableBinding(elements[i])) return false;
+        return true;
+    }
+    private static bool IsCjsRequireImportableBinding(SyntaxNode? element) =>
+        element is BindingElementNode { Name: IdentifierNode, DotDotDotToken: null } binding
+        && (binding.PropertyName is null || !IsDynamicName(binding.PropertyName));
+    private static bool IsDynamicName(SyntaxNode name)
+    {
+        SyntaxNode? expression = name switch
+        {
+            ComputedPropertyNameNode computed => computed.Expression,
+            ElementAccessExpressionNode { ArgumentExpression: { } argument } => Unwrap(argument),
+            _ => null
+        };
+        if (name is not (ComputedPropertyNameNode or ElementAccessExpressionNode)) return false;
+        return expression is null || expression is not (StringLiteralNode or NumericLiteralNode or NoSubstitutionTemplateLiteralNode)
+            && !IsSignedNumericLiteral(expression);
+    }
+    private static bool IsSignedNumericLiteral(SyntaxNode node) =>
+        node is PrefixUnaryExpressionNode { Operator: K.PlusToken or K.MinusToken, Operand: NumericLiteralNode };
+    private static Utf8String PropertyNameForNameNode(SyntaxNode name) => name switch
+    {
+        IdentifierNode identifier => identifier.Text,
+        PrivateIdentifierNode privateIdentifier => privateIdentifier.Text,
+        StringLiteralNode or NoSubstitutionTemplateLiteralNode or NumericLiteralNode => PropertyText(name),
+        BigIntLiteralNode bigint => bigint.Text,
+        ComputedPropertyNameNode { Expression: { } expression } when IsSignedNumericLiteral(expression) =>
+            ((PrefixUnaryExpressionNode)expression).Operator == K.MinusToken
+                ? Utf8String.Concat("-"u8, ((NumericLiteralNode)((PrefixUnaryExpressionNode)expression).Operand!).Text)
+                : ((NumericLiteralNode)((PrefixUnaryExpressionNode)expression).Operand!).Text,
+        ComputedPropertyNameNode { Expression: { } expression } when expression is StringLiteralNode or NumericLiteralNode or NoSubstitutionTemplateLiteralNode =>
+            PropertyText(expression),
+        _ => Symbol.InternalMissing
+    };
     private SyntaxNode? RequireImport(VariableDeclarationNode node)
     {
-        var specifier = ((CallExpressionNode)node.Initializer!).Arguments![0];
+        var specifier = RewriteModuleSpecifier(((CallExpressionNode)node.Initializer!).Arguments![0])!;
         hasModuleIndicator = true;
         if (node.Name is IdentifierNode name) return F.NewImportEqualsDeclaration(null, false, name, F.NewExternalModuleReference(specifier));
         if (node.Name is not BindingPatternNode { Kind: K.ObjectBindingPattern } pattern) return null;
-        int specifierCount = 0;
-        if (pattern.Elements is { } countElements)
-            for (int i = 0; i < countElements.Count; i++)
-                if (countElements[i] is BindingElementNode { Name: IdentifierNode }) specifierCount++;
-        var specifiers = new SyntaxNode[specifierCount];
-        if (specifierCount != 0)
+        bool importsAllBindings = CanTransformCjsRequireToImport(node);
+        var specifiers = new List<SyntaxNode>();
+        if (pattern.Elements is { } elements)
+            for (int i = 0; i < elements.Count; i++)
+            {
+                if (elements[i] is not BindingElementNode binding || binding.Name is not IdentifierNode local) continue;
+                if (!importsAllBindings && !IsCjsRequireImportableBinding(binding)) continue;
+                SyntaxNode? propertyName = binding.PropertyName;
+                if (propertyName is not null && propertyName is not (IdentifierNode or StringLiteralNode))
+                {
+                    // numeric and literal computed keys aren't valid import names, so normalize them to an identifier or string
+                    var text = PropertyNameForNameNode(propertyName);
+                    if (propertyName is ComputedPropertyNameNode { Expression: { } keyExpression } && IsSignedNumericLiteral(keyExpression))
+                        // the property key is the string form of the number, so `[-0]` names property "0"
+                        text = TokenFacts.NumberText(JsNumber.FromString(text));
+                    propertyName = TokenFacts.IsIdentifierText(text)
+                        ? F.NewIdentifier(text)
+                        : F.NewStringLiteral(text, TokenFlags.None);
+                }
+                specifiers.Add(F.NewImportSpecifier(false, propertyName, local));
+            }
+        if (!importsAllBindings && specifiers.Count == 0) return null;
+        return F.NewImportDeclaration(K.ImportDeclaration, null,
+            F.NewImportClause(K.Unknown, null, F.NewNamedImports(new(specifiers.ToArray()))), specifier, null);
+    }
+    private async ValueTask<SyntaxNode?> RecreateNonCjsRequireImportableAsync(VariableDeclarationNode node)
+    {
+        if (node.Name is not BindingPatternNode { Elements: { } elements }) return null;
+        List<SyntaxNode> filtered = [];
+        for (int i = 0; i < elements.Count; i++)
+            if (!IsCjsRequireImportableBinding(elements[i])) filtered.Add(elements[i]);
+        return await RecreateBindingElementsAsync(filtered).ConfigureAwait(false);
+    }
+    private async ValueTask<SyntaxNode?> RecreateBindingElementsAsync(IReadOnlyList<SyntaxNode> elements)
+    {
+        List<SyntaxNode> results = [];
+        foreach (var element in elements)
         {
-            int index = 0;
-            for (int i = 0; i < pattern.Elements!.Count; i++)
-                if (pattern.Elements[i] is BindingElementNode binding && binding.Name is IdentifierNode)
-                    specifiers[index++] = F.NewImportSpecifier(false, binding.PropertyName, (IdentifierNode)binding.Name);
+            if (element is not BindingElementNode binding || binding.Name is null) continue;
+            if (binding.Name is BindingPatternNode pattern)
+            {
+                if (pattern.Elements is not { } nestedElements) continue;
+                if (await RecreateBindingElementsAsync(nestedElements).ConfigureAwait(false) is { } nested)
+                {
+                    if (nested is SyntaxListNode nestedList) results.AddRange(nestedList.Children);
+                    else results.Add(nested);
+                }
+            }
+            else if (await BindingVisibleAsync(binding).ConfigureAwait(false))
+                results.Add(F.NewVariableDeclaration(binding.Name, null, await EnsureTypeAsync(binding).ConfigureAwait(false), null));
         }
-        return F.NewImportDeclaration(K.ImportDeclaration, null, F.NewImportClause(K.Unknown, null, F.NewNamedImports(new(specifiers))), specifier, null);
+        return results.Count switch
+        {
+            0 => null,
+            1 => results[0],
+            _ => F.NewSyntaxList(results.ToArray())
+        };
     }
 
     private async ValueTask<SyntaxNode?> CommonJsExportAsync(SyntaxNode node, SyntaxNode name)

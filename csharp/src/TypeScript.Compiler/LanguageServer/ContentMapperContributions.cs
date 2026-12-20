@@ -20,13 +20,17 @@ internal static class ContentMapperContributions
             var contributor = String(value, "contributorId"u8);
             if (contributor.IsEmpty) throw Error("content mapper contribution requires a contributorId");
             var identity = contributor + "["u8 + Utf8String.Format(index++) + "]"u8;
-            var extensions = Array(Get(value, "extensions"u8)).Select(String).ToArray();
-            foreach (var extension in extensions)
-                if (extension.Length <= 1 || extension[0] != '.' || CompilerPath.Extension("file"u8 + extension) != extension
-                    || new Utf8String[] { ".ts"u8, ".tsx"u8, ".mts"u8, ".cts"u8, ".js"u8, ".jsx"u8, ".mjs"u8, ".cjs"u8, ".json"u8 }
-                        .Any(native => GoUnicode.EqualFold(GoUnicode.Runes(native.Span), GoUnicode.Runes(extension.Span))))
-                    throw Error($"content mapper contribution {Quote(identity)} has invalid extension {Quote(extension)}");
             var inferred = Get(value, "inferredProjectContribution"u8);
+            var extensions = Array(Get(value, "extensions"u8)).Select(String).ToArray();
+            if (extensions.Length == 0 && inferred.ValueKind == JsonValueKind.Object)
+            {
+                var manifestExtensions = Get(Get(inferred, "manifest"u8), "extensions"u8);
+                if (manifestExtensions.ValueKind == JsonValueKind.Array)
+                    extensions = Array(manifestExtensions).Select(String).ToArray();
+            }
+            foreach (var extension in extensions)
+                if (!ConfigParser.IsValidContentMapperExtension(extension) || ConfigParser.HasReservedSourceExtension(extension))
+                    throw Error($"content mapper contribution {Quote(identity)} has invalid extension {Quote(extension)}");
             if (inferred.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null) continue;
             var manifest = Get(inferred, "manifest"u8);
             var name = String(manifest, "name"u8);
@@ -36,6 +40,25 @@ internal static class ContentMapperContributions
             foreach (var option in Array(compilerOptions).Select(String))
                 if (OptionDefinitions.Find(option) is null)
                     throw Error($"content mapper contribution {Quote(identity)} requests unknown compiler option {Quote(option)}");
+            Dictionary<Utf8String, Utf8String>? outputExtensions = null;
+            var manifestOutputExtensions = Get(manifest, "outputExtensions"u8);
+            if (manifestOutputExtensions.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null))
+            {
+                if (manifestOutputExtensions.ValueKind != JsonValueKind.Object)
+                    throw Error($"content mapper contribution {Quote(identity)} has invalid output extension mapping");
+                outputExtensions = [];
+                foreach (var property in manifestOutputExtensions.EnumerateObject())
+                {
+                    string sourceText = property.Name;
+                    string? outputText = property.Value.ValueKind == JsonValueKind.String ? property.Value.GetString() : null;
+                    Utf8String source = Utf8String.FromString(sourceText);
+                    Utf8String output = outputText is null ? default : Utf8String.FromString(outputText);
+                    if (outputText is null || !ConfigParser.IsValidContentMapperExtension(source)
+                        || !ConfigParser.IsValidContentMapperExtension(output))
+                        throw Error($"content mapper contribution {Quote(identity)} has invalid output extension mapping from {Quote(source)} to {Quote(output)}");
+                    outputExtensions[source] = output;
+                }
+            }
             foreach (var extension in extensions)
             {
                 var lower = new StringBuilder();
@@ -52,7 +75,7 @@ internal static class ContentMapperContributions
             }
             mappers.Add(new(identity, extensions, options.Clone(), String(cwd), name, String(manifest, "version"u8), exec,
                 compilerOptions.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null ? null : compilerOptions.Clone(), Boolean(manifest, "dynamicConfig"u8))
-                { ContributionId = identity });
+                { ContributionId = identity, OutputExtensions = outputExtensions, HasOwnOutputExtensions = outputExtensions is not null });
         }
         return mappers.ToArray();
     }

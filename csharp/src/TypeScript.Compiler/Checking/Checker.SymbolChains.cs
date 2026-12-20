@@ -212,7 +212,21 @@ internal sealed partial class Checker
         var target = merger.GetMergedSymbol(lookup.Symbol);
         if (lookup.Symbol != candidate && lookup.Symbol != resolved && target != merger.GetMergedSymbol(candidate)
             && target != merger.GetMergedSymbol(resolved))
-            return false;
+        {
+            bool likeSymbols = false;
+            if (resolved is not null && (resolved.Flags & SymbolFlags.Alias) != 0)
+            {
+                HashSet<Symbol> seenAliases = [];
+                var current = resolved;
+                while ((current.Flags & SymbolFlags.Alias) != 0 && seenAliases.Add(current))
+                {
+                    if (await program.Aliases.ResolveAsync(current, cancellation).ConfigureAwait(false) is not { } next) break;
+                    current = merger.GetMergedSymbol(next) ?? next;
+                    if (target == current) { likeSymbols = true; break; }
+                }
+            }
+            if (!likeSymbols) return false;
+        }
         if (candidate.Declarations.Any(d => d is ModuleDeclarationNode { Name: StringLiteralNode }
             || d is SourceFileNode && program.Symbols.Binding(d)?.IsModule == true))
             return false;

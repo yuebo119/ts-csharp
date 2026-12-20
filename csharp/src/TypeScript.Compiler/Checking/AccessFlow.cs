@@ -42,12 +42,15 @@ internal sealed class AccessFlow(TypeContext context, TypeAlgebra algebra, Symbo
         if (context.StrictNullChecks && property?.ValueDeclaration is { } declaration)
         {
             if (host.StrictPropertyInitialization && node is PropertyAccessExpressionNode or ElementAccessExpressionNode
-                && FlowReferences.Receiver(node)?.Kind == SyntaxKind.ThisKeyword && WithoutInitializer(declaration) && !SemanticSyntax.IsStatic(declaration))
+                && FlowReferences.Receiver(node)?.Kind == SyntaxKind.ThisKeyword)
             {
-                var container = IdentifierTypes.Container(node);
-                uninitialized = container is ConstructorDeclarationNode
-                    && container.Parent == declaration.Parent
-                    && (declaration.Flags & NodeFlags.Ambient) == 0;
+                if (WithoutInitializer(declaration) && !SemanticSyntax.IsStatic(declaration))
+                {
+                    var container = IdentifierTypes.Container(node);
+                    uninitialized = container is ConstructorDeclarationNode
+                        && container.Parent == declaration.Parent
+                        && (declaration.Flags & NodeFlags.Ambient) == 0;
+                }
             }
             else if (declaration is BinaryExpressionNode { Left: PropertyAccessExpressionNode }
                 && IdentifierTypes.Container(node) == IdentifierTypes.Container(declaration))

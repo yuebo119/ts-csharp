@@ -214,7 +214,7 @@ public static class SmartIndenter
         internal async ValueTask<bool> StartsWithElseAsync(SyntaxNode parent, SyntaxNode child, int line)
         {
             if (parent is not IfStatementNode conditional || conditional.ElseStatement != child) return false;
-            var keyword = await SyntaxNavigation.FindPrecedingTokenAsync(file, child.Pos, cancellation: cancellation).ConfigureAwait(false);
+            var keyword = await SyntaxNavigation.FindPrecedingTokenAsync(file, child.Pos, parent, excludeJSDoc: false, cancellation: cancellation).ConfigureAwait(false);
             return keyword is not null && StartLine(keyword) == line;
         }
 

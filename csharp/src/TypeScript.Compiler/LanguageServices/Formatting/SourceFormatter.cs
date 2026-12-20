@@ -91,8 +91,8 @@ public static partial class SourceFormatter
 
     public static ValueTask<SourceTextChange[]> FormatNodeAsync(SyntaxNode node, SourceFileNode file, int initialIndentation, int delta,
         FormatCodeSettings? options = null, CancellationToken cancellation = default) =>
-        new FormatWorker(file, options ?? new(), FormatRequestKind.Selection, new(node.Pos, node.End), node, initialIndentation, delta, cancellation, ignoreErrors: true)
-            .ExecuteAsync(new(file, node.Pos, node.End));
+        new FormatWorker(file, options ?? new(), FormatRequestKind.Selection, new(0, file.Source.Length), node, initialIndentation, delta, cancellation, ignoreErrors: true)
+            .ExecuteAsync(new(file, 0, file.Source.Length));
 
     private static int LineStart(SourceFileNode file, int position) => file.Source.LineStarts[file.Source.GetLineAndCharacter(position).Line];
     internal static int EndLine(SourceFileNode file, int line)

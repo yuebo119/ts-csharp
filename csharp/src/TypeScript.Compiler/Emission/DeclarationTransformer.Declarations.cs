@@ -59,26 +59,36 @@ internal sealed partial class DeclarationTransformer
         NodeList? declarations;
         if (checker.Symbols.Binding(source)?.CommonJSModuleIndicator is not null && sourceDeclarations is not null)
         {
-            int importCount = 0, ordinaryCount = 0;
+            var imports = new List<SyntaxNode>();
+            var partial = new List<VariableDeclarationNode>();
+            var normal = new List<SyntaxNode>();
             for (int i = 0; i < sourceDeclarations.Count; i++)
-                if (RequireVariable(sourceDeclarations[i])) importCount++;
-                else ordinaryCount++;
-            if (importCount != 0)
             {
-                var imports = new SyntaxNode[importCount];
-                var ordinary = ordinaryCount == 0 ? null : new SyntaxNode[ordinaryCount];
-                int importIndex = 0, ordinaryIndex = 0;
-                for (int i = 0; i < sourceDeclarations.Count; i++)
+                var declaration = sourceDeclarations[i];
+                if (!RequireVariable(declaration)) normal.Add(declaration);
+                else if (declaration is VariableDeclarationNode variable && CanTransformCjsRequireToImport(variable)) imports.Add(declaration);
+                else
                 {
-                    var declaration = sourceDeclarations[i];
-                    if (RequireVariable(declaration)) imports[importIndex++] = declaration;
-                    else ordinary![ordinaryIndex++] = declaration;
+                    // dynamic, nested and rest bindings are declared as variables, and static identifier bindings are imported
+                    normal.Add(declaration);
+                    if (declaration is VariableDeclarationNode partialVariable) partial.Add(partialVariable);
                 }
-                visitedImports = await VisitListAsync(new(imports));
-                declarations = await VisitListAsync(ordinary is null ? new NodeList([]) : new(ordinary));
             }
-            else
-                declarations = await VisitListAsync(sourceDeclarations);
+            var importNodes = new List<SyntaxNode>();
+            if (imports.Count != 0)
+            {
+                var visited = await VisitListAsync(new(imports.ToArray()));
+                if (visited is not null)
+                    for (int i = 0; i < visited.Count; i++) importNodes.Add(visited[i]);
+            }
+            foreach (var declaration in partial)
+            {
+                // match visitDeclarationSubtree's @internal and visibility checks
+                if (StripInternal(declaration) || await InvisibleAsync(declaration)) continue;
+                if (RequireImport(declaration) is { } import) importNodes.Add(import);
+            }
+            visitedImports = importNodes.Count == 0 ? null : new(importNodes.ToArray());
+            declarations = await VisitListAsync(normal.Count == 0 ? new NodeList([]) : new(normal.ToArray()));
         }
         else
             declarations = await VisitListAsync(sourceDeclarations);
@@ -111,7 +121,12 @@ internal sealed partial class DeclarationTransformer
 
     private async ValueTask<SyntaxNode?> VariableAsync(VariableDeclarationNode node)
     {
-        if (checker.Symbols.Binding(source)?.CommonJSModuleIndicator is not null && RequireVariable(node)) return RequireImport(node);
+        if (checker.Symbols.Binding(source)?.CommonJSModuleIndicator is not null && RequireVariable(node))
+        {
+            if (CanTransformCjsRequireToImport(node)) return RequireImport(node);
+            // Declare dynamic, nested and rest bindings with their types; the remaining bindings are imported by VariablesAsync.
+            return await RecreateNonCjsRequireImportableAsync(node).ConfigureAwait(false);
+        }
         if (node.Name is BindingPatternNode pattern)
         {
             var stack = ArrayPool<SyntaxNode>.Shared.Rent(16);
@@ -395,7 +410,19 @@ internal sealed partial class DeclarationTransformer
     private async ValueTask<SyntaxNode?> ImportEqualsAsync(ImportEqualsDeclarationNode node)
     {
         if (!await checker.IsDeclarationVisibleAsync(node, Cancellation)) return null;
-        if (node.ModuleReference is ExternalModuleReferenceNode) hasModuleIndicator = true;
+        if (node.ModuleReference is ExternalModuleReferenceNode external)
+        {
+            hasModuleIndicator = true;
+            var updatedExpression = RewriteModuleSpecifier(external.Expression);
+            if (!ReferenceEquals(updatedExpression, external.Expression))
+            {
+                var updatedReference = Context.Clone(external);
+                updatedReference.Expression = updatedExpression;
+                var updatedNode = Context.Clone(node);
+                updatedNode.ModuleReference = updatedReference;
+                return updatedNode;
+            }
+        }
         else if (node.ModuleReference is { } reference)
         {
             var saved = tracker.Diagnostic;
@@ -448,7 +475,8 @@ internal sealed partial class DeclarationTransformer
             }
         }
         hasModuleIndicator = true;
-        return F.Update(node, F.NewImportDeclaration(K.ImportDeclaration, node.Modifiers, updatedClause, node.ModuleSpecifier, node.Attributes));
+        return F.Update(node, F.NewImportDeclaration(K.ImportDeclaration, node.Modifiers, updatedClause,
+            RewriteModuleSpecifier(node.ModuleSpecifier), node.Attributes));
     }
 
     private async ValueTask<SyntaxNode?> ExportAssignmentAsync(SyntaxNode input, SyntaxNode assignment, SyntaxNode expression, bool exportEquals)
@@ -457,7 +485,11 @@ internal sealed partial class DeclarationTransformer
         if (input.Parent is SourceFileNode) hasModuleIndicator = true;
         hasScopeMarker = true;
         if (expression is IdentifierNode && input.Parent is SourceFileNode or ModuleBlockNode)
-            return Located(F.NewExportAssignment(null, exportEquals, null, expression), input);
+        {
+            var exportAssignment = Located(F.NewExportAssignment(null, exportEquals, null, expression), input);
+            Context.SetSourceMapRange(exportAssignment, new(input.Pos, input.End));
+            return exportAssignment;
+        }
         var unwrapped = Unwrap(expression);
         if (exportEquals && (source.Flags & NodeFlags.JavaScriptFile) != 0)
             while (unwrapped is BinaryExpressionNode { OperatorToken.Kind: K.EqualsToken, Right: { } assigned }) unwrapped = Unwrap(assigned);
@@ -479,6 +511,7 @@ internal sealed partial class DeclarationTransformer
             {
                 var declaration = Located(await ClassExpressionAsync(type, name, modifiers), input);
                 var export = F.NewExportAssignment(null, exportEquals, null, name);
+                Context.SetSourceMapRange(export, new(input.Pos, input.End));
                 Context.AddFlags(export, EmitFlags.NoComments);
                 return F.NewSyntaxList([export, declaration]);
             }
@@ -486,6 +519,7 @@ internal sealed partial class DeclarationTransformer
             {
                 var declaration = Located(await PromoteFunctionAsync(unwrapped, name, modifiers, (assignment as ITypedNode)?.Type), input);
                 var export = F.NewExportAssignment(null, exportEquals, null, name);
+                Context.SetSourceMapRange(export, new(input.Pos, input.End));
                 Context.AddFlags(export, EmitFlags.NoComments);
                 return F.NewSyntaxList([export, declaration]);
             }
@@ -493,7 +527,9 @@ internal sealed partial class DeclarationTransformer
             var inferredType = initializer is null ? await EnsureTypeAsync(assignment) : null;
             var statement = Located(F.NewVariableStatement(modifiers,
                 F.NewVariableDeclarationList(new([F.NewVariableDeclaration(name, null, inferredType, initializer)]), NodeFlags.Const)), input);
-            return F.NewSyntaxList([statement, F.NewExportAssignment(null, exportEquals, null, name)]);
+            var exportAssignmentResult = F.NewExportAssignment(null, exportEquals, null, name);
+            Context.SetSourceMapRange(exportAssignmentResult, new(input.Pos, input.End));
+            return F.NewSyntaxList([statement, exportAssignmentResult]);
         }
         finally { tracker.PopErrorFallbackNode(); RestoreContext(saved); }
     }

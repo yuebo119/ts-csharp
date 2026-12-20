@@ -71,6 +71,7 @@ public static partial class SyntaxLanguageService
         {
             await Task.CompletedTask.ConfigureAwait(RuntimeHelpers.TryEnsureSufficientExecutionStack() ? ConfigureAwaitOptions.None : ConfigureAwaitOptions.ForceYielding);
             cancellation.ThrowIfCancellationRequested();
+            if (node.Parent is SourceFileNode && node is ImportDeclarationNode or ImportEqualsDeclarationNode) return;
             if ((node.Flags & NodeFlags.Reparsed) == 0)
                 foreach (var doc in await file.GetDocumentationAsync(node, cancellation).ConfigureAwait(false))
                     if (doc.Tags is { } tags)

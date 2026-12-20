@@ -90,6 +90,8 @@ public sealed partial class ModuleResolver
             Utf8String ext = Extension(candidate);
             if (!IsTypeScript(ext) && !(ext == ".js"u8 || ext == ".jsx"u8 || ext == ".mjs"u8 || ext == ".cjs"u8 || ext == ".json"u8))
                 ext = Utf8String.Empty;
+            if (ext.IsEmpty && resolver.extraExtensions.Length != 0)
+                ext = ContentMapperMatcher.LongestExtension(candidate, resolver.extraExtensions, caseSensitive: resolver.fs.CaseSensitive);
             Utf8String[]? suffixes = options.ModuleSuffixes;
             foreach (Utf8String suffix in suffixes is { Length: > 0 } ? suffixes : [Utf8String.Empty])
             {
@@ -97,12 +99,31 @@ public sealed partial class ModuleResolver
                 Utf8String path = candidate[..^ext.Length] + suffix + ext;
                 locations.Add(path);
                 bool exists = resolver.FileExists(path);
+                if (exists && UnclaimedContentMapperFile(path) is { IsEmpty: false } unclaimed)
+                {
+                    Message(Messages.File_0_has_a_registered_content_mapper_extension_but_does_not_match_any_content_mapper_s_include, unclaimed);
+                    if (unclaimedCandidate.IsEmpty)
+                        unclaimedCandidate = unclaimed;
+                    exists = false;
+                }
                 Trace(Utf8Literals.File, path, exists ? Utf8Literals.Exists : Utf8Literals.Missing);
                 Message(exists ? Messages.File_0_exists_use_it_as_a_name_resolution_result : Messages.File_0_does_not_exist, path);
                 if (exists)
                     return path;
             }
             return null;
+        }
+
+        private Utf8String UnclaimedContentMapperFile(Utf8String fileName)
+        {
+            var matcher = resolver.ContentMapperFileMatcher;
+            if (matcher is null || !matcher.HasRegisteredExtension(fileName))
+                return default;
+            bool resolveSymlink = options.PreserveSymlinks != true
+                && fileName.Contains("/node_modules/"u8, StringComparison.OrdinalIgnoreCase)
+                && !Relative(name);
+            Utf8String loaded = resolveSymlink ? fs.RealPath(fileName) : fileName;
+            return matcher.IsUnclaimed(loaded) ? loaded : default;
         }
 
         private ResolvedModule? LoadDirectory(Extensions ext, Utf8String candidate, PackageJson? package)

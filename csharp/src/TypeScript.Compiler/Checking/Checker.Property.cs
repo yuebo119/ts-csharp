@@ -46,6 +46,12 @@ internal sealed partial class Checker : ITypePropertyHost, ITypeViewHost, ICompo
     public ValueTask<IReadOnlyList<Symbol>> CompositePropertiesAsync(UnionOrIntersectionType type, CancellationToken cancellation)
             => Properties.CompositePropertiesAsync(type, cancellation);
 
+    public ValueTask<IReadOnlyList<Symbol>> LayoutPropertiesAsync(Type type, CancellationToken cancellation) =>
+        Properties.GetAsync(type, cancellation);
+
+    public ValueTask<Symbol?> IntersectionPropertyAsync(UnionOrIntersectionType type, Utf8String name, CancellationToken cancellation) =>
+        Properties.PropertyAsync(type, name, skipAugment: true, cancellation: cancellation);
+
     public bool IsArray(Type type) => Instantiation.IsArrayType(type);
 
     public ValueTask<bool> UnknownLikeUnionAsync(Type type, CancellationToken cancellation) =>

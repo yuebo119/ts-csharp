@@ -215,10 +215,22 @@ public sealed class ProjectWatchSession : IAsyncDisposable
             desired.TryAdd(CompilerPath.DirectoryName(fileSystem.RealPath(path)), false);
         var coverage = new DirectoryWatchSet(fileSystem.CaseSensitive);
         foreach (var (path, recursive) in Watches.ResolveDesiredDirectories(desired)) coverage.Set(path, recursive);
+        HashSet<Utf8String>? programFiles = null;
+        if (program?.Program is { } built)
+        {
+            programFiles = new(comparer);
+            foreach (var file in built.SourceFiles) programFiles.Add(CompilerPath.Resolve(currentDirectory, file.Syntax.FileName));
+        }
+        var rootFiles = config.FileNames.Select(path => CompilerPath.Resolve(currentDirectory, path)).ToHashSet(comparer);
         foreach (var path in seen)
         {
             var directory = CompilerPath.DirectoryName(path);
-            if (!coverage.Covers(directory) && WatchPaths.CanWatchDirectory(directory)) coverage.Set(directory, false);
+            if (coverage.Covers(directory)) continue;
+            // Seen files mix program files with lookup locations. Only lookups keep the depth check, so an imported
+            // file outside the tsconfig directory (say /shared next to /app) is still watched. A root file is not in
+            // the program while it is missing, but its directory stays watched so that recreating it rebuilds.
+            if (programFiles?.Contains(path) == true || rootFiles.Contains(path) || WatchPaths.CanWatchDirectory(directory))
+                coverage.Set(directory, false);
         }
         return Watches.ResolveDesiredDirectories(coverage.Directories);
     }

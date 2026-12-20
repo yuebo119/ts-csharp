@@ -29,8 +29,18 @@ public sealed partial class LanguageServiceDocument
                 var program = project.Program!;
                 var options = new CompilerOptions(); options.Merge(program.Configuration.Options);
                 using var enabled = JsonDocument.Parse("true"); options.Set("noDtsResolution"u8, enabled.RootElement);
-                return moduleResolver = new(program.FileSystem, options, program.CurrentDirectory, program.Configuration.FileName,
-                    program.GlobalTypingsCache, program.Configuration.ContentMappers.SelectMany(mapper => mapper.Extensions));
+                var configuration = program.Configuration;
+                var matcher = configuration.ContentMappers.Length == 0 ? null : configuration.MapperMatcher
+                    ?? new ContentMapperMatcher(configuration.ContentMappers,
+                        configuration.BaseDirectory.IsEmpty
+                            ? configuration.FileName.IsEmpty ? program.CurrentDirectory : CompilerPath.DirectoryName(configuration.FileName)
+                            : configuration.BaseDirectory,
+                        program.FileSystem.CaseSensitive);
+                return moduleResolver = new(program.FileSystem, options, program.CurrentDirectory, configuration.FileName,
+                    program.GlobalTypingsCache, configuration.ContentMappers.SelectMany(mapper => mapper.Extensions))
+                {
+                    ContentMapperFileMatcher = matcher
+                };
             }
         }
 

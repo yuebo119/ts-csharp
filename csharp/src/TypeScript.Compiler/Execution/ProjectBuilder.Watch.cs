@@ -82,9 +82,10 @@ public sealed partial class ProjectBuilder
             if (task.Config is not { } config) continue;
             foreach (var path in config.ExtendedConfigFiles) desired.Set(CompilerPath.DirectoryName(fileSystem.RealPath(path)), false);
             foreach (var (path, recursive) in config.WildcardDirectories) desired.Set(fileSystem.RealPath(path), recursive);
-            foreach (var path in config.FileNames) AddDirectory(CompilerPath.DirectoryName(CompilerPath.Resolve(currentDirectory, path)));
+            foreach (var path in config.FileNames) AddProgramDirectory(CompilerPath.DirectoryName(CompilerPath.Resolve(currentDirectory, path)));
             foreach (var mapper in config.ContentMappers.Where(mapper => !mapper.PackageDirectory.IsEmpty)) AddDirectory(mapper.PackageDirectory);
-            foreach (var path in task.MapperPaths.Concat(StateFiles(task))) AddDirectory(CompilerPath.DirectoryName(fileSystem.RealPath(path)));
+            foreach (var path in task.MapperPaths) AddDirectory(CompilerPath.DirectoryName(fileSystem.RealPath(path)));
+            foreach (var path in StateFiles(task)) AddProgramDirectory(CompilerPath.DirectoryName(fileSystem.RealPath(path)));
             foreach (var path in PackageFiles(task))
             {
                 var directory = CompilerPath.DirectoryName(path);
@@ -113,6 +114,13 @@ public sealed partial class ProjectBuilder
         void AddDirectory(Utf8String directory)
         {
             if (!desired.Covers(directory) && WatchPaths.CanWatchDirectory(directory)) desired.Set(directory, false);
+        }
+
+        // Program file directories are watched at any depth, unlike lookup locations which are guarded
+        // against watching something as generic as / or /home.
+        void AddProgramDirectory(Utf8String directory)
+        {
+            if (!desired.Covers(directory)) desired.Set(directory, false);
         }
     }
 

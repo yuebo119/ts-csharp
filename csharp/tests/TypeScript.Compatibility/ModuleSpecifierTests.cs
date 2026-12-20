@@ -38,7 +38,7 @@ internal static class ModuleSpecifierTests
                 source,
                 0,
                 isRedirect: true,
-                globalTypingsCache: "/project/cache"u8) == "pkg/public"u8);
+                globalTypingsCache: "/project/cache"u8) == ""u8);
         Utf8String deep = Utf8String.Concat(Utf8String.Copy("/project/node_modules/other/"u8), Utf8String.Concat(Enumerable.Repeat(Utf8String.Copy("sub/"u8), 20_000)), "item.ts"u8);
         Check(naming.FromNodeModules(deep, source, 0) == deep["/project/node_modules/".Length..^3]);
         using var stop = new CancellationTokenSource();

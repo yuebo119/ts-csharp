@@ -36,9 +36,9 @@ internal sealed partial class CodeFixQuery
     private async ValueTask<IReadOnlyList<CodeFix>> ImportsAsync(int code, int position, Utf8String message)
     {
         List<CodeFix> result = [];
-        foreach (var fix in await ImportFixesAsync(code, position, message))
+        foreach (var (fix, includeSymbolName) in await ImportFixesAsync(code, position, message))
         {
-            var (edits, description, safe) = await fix.EditsAsync(projection, Options, preferences, cancellation);
+            var (edits, description, safe) = await fix.EditsAsync(projection, Options, preferences, cancellation, includeSymbolName);
             if (safe) result.Add(new(description, edits));
         }
         return result;
@@ -50,24 +50,26 @@ internal sealed partial class CodeFixQuery
         var adder = Imports.CreateAdder();
         foreach (var diagnostic in await SemanticDiagnosticsAsync())
             if (Matches(diagnostic, ImportErrorCodes) && (await ImportFixesAsync((int)diagnostic.Code, diagnostic.Start, default)).FirstOrDefault() is { } fix)
-                adder.Add(fix.Data);
+                adder.Add(fix.Fix.Data);
         return adder.HasFixes ? new(Messages.Add_all_missing_imports.Format(preferences.Locale), await adder.EditsAsync()) : null;
     }
 
-    private async ValueTask<IReadOnlyList<ImportFix>> ImportFixesAsync(int code, int position, Utf8String message)
+    private async ValueTask<IReadOnlyList<(ImportFix Fix, bool IncludeSymbolName)>> ImportFixesAsync(int code, int position, Utf8String message)
     {
         if (File.FileName.StartsWith("^/"u8)) return [];
         var token = await SyntaxNavigation.GetTokenAtPositionAsync(File, position, cancellation);
         bool umd = code == (int)Messages.X_0_refers_to_a_UMD_global_but_the_current_file_is_a_module_Consider_adding_an_import_instead.Code;
         if (!umd && token is not IdentifierNode) return [];
+        var errorIdentifierText = token is IdentifierNode identifierText ? identifierText.Text : default;
         if (umd)
         {
             var symbol = token is IdentifierNode ? await checker.GetSymbolAtLocationAsync(token, cancellation) : null;
             if (!IsUmd(symbol) && (QuerySyntax.JsxTag(token) || token.Parent is JsxOpeningFragmentNode))
                 symbol = Resolve(checker.JsxNamespaceName(token.Parent!), token.Parent is JsxOpeningFragmentNode ? token.Parent : token, false);
             if (!IsUmd(symbol) || await Imports.ExportForSymbolAsync(symbol!) is not { } export) return [];
+            bool include = symbol!.Name != errorIdentifierText;
             return (await Imports.FixesAsync(export, false, ReferenceSyntax.ValidTypeOnlyUse(token), null))
-                .OrderBy(fix => fix, Comparer<ImportFix>.Create(Imports.CompareSorting)).ToArray();
+                .OrderBy(fix => fix, Comparer<ImportFix>.Create(Imports.CompareSorting)).Select(fix => (fix, include)).ToArray();
         }
         var names = await ImportNamesAsync((IdentifierNode)token);
         if (code == (int)Messages.X_0_cannot_be_used_as_a_value_because_it_was_imported_using_import_type.Code)
@@ -83,7 +85,8 @@ internal sealed partial class CodeFixQuery
             }
             var filtered = promotions.Count > 1 && !message.IsEmpty
                 ? promotions.Where(item => message.Contains("'"u8 + item.Name + "'"u8)).Select(item => item.Fix).ToArray() : [];
-            return filtered.Length != 0 ? filtered : promotions.Select(item => item.Fix).ToArray();
+            var selected = filtered.Length != 0 ? filtered : promotions.Select(item => item.Fix).ToArray();
+            return selected.Select(fix => (fix, false)).ToArray();
         }
         var range = projection.ToRange(SmartIndenter.Start(token, File), SmartIndenter.Start(token, File));
         if (range.Fidelity != MappingFidelity.Exact) return [];
@@ -99,7 +102,8 @@ internal sealed partial class CodeFixQuery
                     fixes.Add((fix, name != ((IdentifierNode)token).Text));
             }
         }
-        return fixes.OrderBy(item => item.Namespace).ThenBy(item => item.Fix, Comparer<ImportFix>.Create(Imports.CompareSorting)).Select(item => item.Fix).ToArray();
+        return fixes.OrderBy(item => item.Namespace).ThenBy(item => item.Fix, Comparer<ImportFix>.Create(Imports.CompareSorting))
+            .Select(item => (item.Fix, item.Namespace)).ToArray();
     }
 
     private async ValueTask<IReadOnlyList<(Utf8String Name, bool TypeOnly)>> ImportNamesAsync(IdentifierNode token)

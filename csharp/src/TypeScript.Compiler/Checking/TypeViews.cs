@@ -12,6 +12,10 @@ internal interface ITypeViewHost
 
     ValueTask<IReadOnlyList<Symbol>> CompositePropertiesAsync(UnionOrIntersectionType type, CancellationToken cancellation);
 
+    ValueTask<IReadOnlyList<Symbol>> LayoutPropertiesAsync(Type type, CancellationToken cancellation);
+
+    ValueTask<Symbol?> IntersectionPropertyAsync(UnionOrIntersectionType type, Utf8String name, CancellationToken cancellation);
+
     ValueTask<Type> SymbolTypeAsync(Symbol symbol, CancellationToken cancellation);
 
     bool IsArray(Type type);
@@ -129,13 +133,11 @@ internal sealed class TypeViews(TypeContext context, TypeAlgebra algebra, TypeCo
                 type.ObjectFlags |= ObjectFlags.IsNeverIntersectionComputed;
                 try
                 {
-                    if (!await IsMappingOfSameObjectTypeAsync(intersection, cancellation).ConfigureAwait(false))
-                        foreach (var property in await host.CompositePropertiesAsync(intersection, cancellation).ConfigureAwait(false))
-                            if (await NeverPropertyAsync(property, cancellation).ConfigureAwait(false))
-                            {
-                                type.ObjectFlags |= ObjectFlags.IsNeverIntersection;
-                                break;
-                            }
+                    if (!await IsMappingOfSameObjectTypeAsync(intersection, cancellation).ConfigureAwait(false)
+                        && await SomePropertyReducesToNeverAsync(intersection, cancellation).ConfigureAwait(false))
+                    {
+                        type.ObjectFlags |= ObjectFlags.IsNeverIntersection;
+                    }
                     cancellation.ThrowIfCancellationRequested();
                 }
                 catch
@@ -148,6 +150,35 @@ internal sealed class TypeViews(TypeContext context, TypeAlgebra algebra, TypeCo
                 return context.NeverType;
         }
         return type;
+    }
+
+    private async ValueTask<bool> SomePropertyReducesToNeverAsync(IntersectionType intersection, CancellationToken cancellation)
+    {
+        // Collect declaration counts for each property across all constituent types of the intersection.
+        Dictionary<Utf8String, int> counts = [];
+        List<Utf8String> order = [];
+        var parts = intersection.TypesSpan;
+        for (int i = 0; i < parts.Length; i++)
+        {
+            var partProperties = await host.LayoutPropertiesAsync(parts[i], cancellation).ConfigureAwait(false);
+            for (int p = 0; p < partProperties.Count; p++)
+            {
+                var name = partProperties[p].Name;
+                if (counts.TryGetValue(name, out int count)) counts[name] = count + 1;
+                else { counts[name] = 1; order.Add(name); }
+            }
+        }
+        // Check if any property appears in more than one constituent type and reduces to 'never'.
+        // Go in the order the properties were found so the combined properties are created in the same order every time.
+        for (int i = 0; i < order.Count; i++)
+        {
+            var name = order[i];
+            if (counts[name] > 1
+                && await host.IntersectionPropertyAsync(intersection, name, cancellation).ConfigureAwait(false) is { } property
+                && await NeverPropertyAsync(property, cancellation).ConfigureAwait(false))
+                return true;
+        }
+        return false;
     }
 
     internal async ValueTask<bool> NeverPropertyAsync(Symbol property, CancellationToken cancellation = default)

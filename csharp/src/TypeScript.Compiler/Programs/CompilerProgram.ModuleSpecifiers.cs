@@ -74,7 +74,7 @@ public sealed partial class CompilerProgram
         if (GetFile(source.FileName)?.Mapping is not null && !forceDeclarations && options.Declaration != true && options.Composite != true)
             return false;
         if (forceDeclarations || forceJavaScript) return true;
-        if (ProjectReferences.Sources.ContainsKey(source.FileName)) return false;
+        if (ProjectReferences.Sources.ContainsKey(CanonicalSourceFileName(source.FileName))) return false;
         if (source.ScriptKind != ScriptKind.JSON)
             return true;
         if (options.OutDir is not { Length: > 0 } outputDirectory)

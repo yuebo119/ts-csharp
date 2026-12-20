@@ -46,19 +46,27 @@ public sealed partial class LanguageServiceDocument
                 if (importStatement is { } statement)
                 {
                     snippet = capabilities.Snippets;
-                    Utf8String tab = snippet ? "$1"u8 : default;
-                    var quoted = EscapeSnippet(Quote(data.ModuleSpecifier));
-                    var escapedName = EscapeSnippet(name);
-                    Utf8String prefix = statement.TopLevelTypeOnly ? "import type "u8 : "import "u8;
                     Utf8String suffix = await SourceFormatter.ProbablyUsesSemicolonsAsync(File, cancellation) ? ";"u8 : default;
-                    insert = autoImportView!.Kind(export, forceImport: true) switch
+                    Utf8String BuildInsert(bool asSnippet)
                     {
-                        ImportKind.CommonJS => prefix + escapedName + tab + " = require("u8 + quoted + ")"u8 + suffix,
-                        ImportKind.Default => prefix + escapedName + tab + " from "u8 + quoted + suffix,
-                        ImportKind.Namespace => prefix + "* as "u8 + escapedName + " from "u8 + quoted + suffix,
-                        _ => prefix + "{ "u8 + (statement.TypeOnlySpecifier ? (Utf8String)"type "u8 : default) + escapedName + tab + " } from "u8 + quoted + suffix,
-                    };
-                    filter = name;
+                        var quoted = Quote(data.ModuleSpecifier);
+                        var displayName = name;
+                        if (asSnippet) { quoted = EscapeSnippet(quoted); displayName = EscapeSnippet(name); }
+                        Utf8String tab = asSnippet ? "$1"u8 : default;
+                        Utf8String prefix = statement.TopLevelTypeOnly ? "import type "u8 : "import "u8;
+                        return autoImportView!.Kind(export, forceImport: true) switch
+                        {
+                            ImportKind.CommonJS => prefix + displayName + tab + " = require("u8 + quoted + ")"u8 + suffix,
+                            ImportKind.Default => prefix + displayName + tab + " from "u8 + quoted + suffix,
+                            ImportKind.Namespace => prefix + "* as "u8 + displayName + " from "u8 + quoted + suffix,
+                            _ => prefix + "{ "u8 + (statement.TypeOnlySpecifier ? (Utf8String)"type "u8 : default) + displayName + tab + " } from "u8 + quoted + suffix,
+                        };
+                    }
+                    insert = BuildInsert(snippet);
+                    // The edit range covers the whole import statement typed so far, and clients match
+                    // that text against the filter text, so it has to be the statement being inserted
+                    // (as in Strada) without any snippet syntax.
+                    filter = snippet ? BuildInsert(false) : insert;
                     edit = new(insert, statement.Replacement!.Value);
                 }
                 var item = new CompletionItem(name, SymbolClassification.CompletionKind(export.Kind), SortText: importStatement is null ? "16"u8 : "11"u8,

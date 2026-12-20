@@ -32,16 +32,16 @@ internal static partial class ProjectTests
         {
             ((Utf8String)"file:///path/to/file.ts"u8, (Utf8String)"/path/to/file.ts"u8),
             ((Utf8String)"file://server/share/file.ts"u8, (Utf8String)"//server/share/file.ts"u8),
-            ((Utf8String)"file:///D%3A/work/a%20b%23.ts"u8, (Utf8String)"d:/work/a b#.ts"u8),
+            ((Utf8String)"file:///D%3A/work/a%20b%23.ts"u8, (Utf8String)"D:/work/a b#.ts"u8),
             ((Utf8String)"file:///path/file.ts#section"u8, (Utf8String)"/path/file.ts"u8),
-            ((Utf8String)"untitled:Untitled-1#fragment"u8, (Utf8String)"^/untitled/ts-nul-authority/Untitled-1#fragment"u8),
-            ((Utf8String)"untitled://wsl%2Bubuntu/home/test.ts"u8, (Utf8String)"^/untitled/wsl%2Bubuntu/home/test.ts"u8),
+            ((Utf8String)"untitled:Untitled-1#fragment"u8, (Utf8String)"^/~ts-uri~/untitled/ts-nul-authority/~ts-uri-escape~556e7469746c65642d310023667261676d656e74~"u8),
+            ((Utf8String)"untitled://wsl%2Bubuntu/home/test.ts"u8, (Utf8String)"^/~ts-uri~/untitled/wsl%2Bubuntu/home/test.ts"u8),
             ((Utf8String)"bundled:///libs/lib.d.ts"u8, (Utf8String)"bundled:///libs/lib.d.ts"u8)
         }) Check(DocumentUris.ToFileName(uri) == path, $"Document URI {uri}");
         Check(DocumentUris.FromFileName("d:/work/a b#.ts"u8) == "file:///d%3A/work/a%20b%23.ts"u8, "File URI escaping");
         Utf8String unpaired = Utf8String.FromString("/bad-\ud800.ts");
         Check(DocumentUris.ToFileName(DocumentUris.FromFileName(unpaired)) == unpaired, "File URI retains WTF-8 bytes");
-        Check(DocumentUris.FromFileName("^/untitled/wsl%2Bubuntu/home/test.ts"u8) == "untitled://wsl%2Bubuntu/home/test.ts"u8, "Dynamic URI retains its escaped authority");
+        Check(DocumentUris.FromFileName("^/~ts-uri~/untitled/wsl%2Bubuntu/home/test.ts"u8) == "untitled://wsl%2Bubuntu/home/test.ts"u8, "Dynamic URI retains its escaped authority");
         foreach (bool sensitive in new[] { false, true })
         {
             var disk = new MemoryFileSystem(new Dictionary<Utf8String, byte[]>
@@ -53,7 +53,8 @@ internal static partial class ProjectTests
             Check(opened.Summary.Opened == "/src/f.ts"u8 && original.GetDocument("/src/f.ts"u8)!.Text == "disk"u8,
                 "Opening an overlay does not mutate its predecessor");
             var saved = opened.FileSystem.Apply([new(FileChangeKind.Save, "/src/f.ts"u8)]);
-            Check(saved.Summary.IsEmpty && saved.FileSystem.GetDocument("/src/f.ts"u8)!.MatchesDiskText, "Save only updates disk-match metadata");
+            Check(saved.Summary.Changed.Count == 0 && saved.Summary.DiskChanged.Contains("/src/f.ts"u8)
+                && saved.FileSystem.GetDocument("/src/f.ts"u8)!.MatchesDiskText, "Save only updates disk-match metadata");
             var edited = saved.FileSystem.Apply([new(FileChangeKind.Change, "/src/f.ts"u8, 2,
                 Edits: [new("X"u8, new(new(0, 1), new(0, 3)))])], PositionEncoding.Utf16);
             Check(edited.Summary.Changed.Contains("/src/f.ts"u8) && edited.FileSystem.GetDocument("/src/f.ts"u8)!.Text == "aXb"u8,

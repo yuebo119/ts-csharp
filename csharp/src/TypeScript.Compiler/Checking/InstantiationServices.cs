@@ -235,7 +235,10 @@ internal sealed class InstantiationServices : ITypeInstantiationHost, ITupleType
         var node = checker.DiagnosticNode;
         if (checker.Expressions.CurrentNode is null && node is ITypedNode { Type: { } annotation })
             node = annotation;
-        DiagnosticCode code = node is not null && QuerySyntax.PartOfType(node)
+        // Declaration emit resolves types through the emit resolver with no current node: there is
+        // no location to report against and a diagnostic raised during emit would never be shown.
+        if (node is null) return;
+        DiagnosticCode code = QuerySyntax.PartOfType(node)
             ? DiagnosticCode.TypeProducesATupleTypeThatIsTooLargeToRepresent
             : DiagnosticCode.ExpressionProducesATupleTypeThatIsTooLargeToRepresent;
         Diagnostics.Add(code);

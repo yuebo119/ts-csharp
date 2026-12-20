@@ -188,7 +188,21 @@ internal sealed partial class Checker
         {
             foreach (var member in PropertyInitialization.Members(node))
                 await CheckSourceElementAsync(member, cancellation).ConfigureAwait(false);
+            await CheckConstructorDeclaredPropertiesAsync(node, cancellation).ConfigureAwait(false);
             RegisterUnused(node);
+        }
+    }
+
+    private async ValueTask CheckConstructorDeclaredPropertiesAsync(SyntaxNode node, CancellationToken cancellation)
+    {
+        if ((SemanticSyntax.Source(node)?.Flags & NodeFlags.JavaScriptFile) == 0 || program.Symbols.Declaration(node) is not { } symbol)
+            return;
+        var classType = await Declared.GetAsync(symbol, cancellation).ConfigureAwait(false);
+        foreach (var property in await Properties.GetAsync(classType, cancellation).ConfigureAwait(false))
+        {
+            var (kind, location) = ThisAssignment(property, cancellation);
+            if (kind == ThisAssignmentKind.Constructor && location?.Parent == node)
+                await Values.GetAsync(property, cancellation).ConfigureAwait(false);
         }
     }
 

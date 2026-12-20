@@ -89,7 +89,8 @@ public sealed partial class LanguageServiceDocument
             {
                 newIdentifier = false;
                 var root = SemanticSyntax.RootDeclaration(container.Parent!);
-                bool typed = root is IInitializedNode { Initializer: not null } || root is ITypedNode { Type: not null } || root.Parent?.Parent?.Kind == K.ForOfStatement;
+                bool typed = root is IInitializedNode { Initializer: not null } || root is ITypedNode { Type: not null }
+                    || root is JSDocParameterOrPropertyTagNode { TypeExpression: not null } || root.Parent?.Parent?.Kind == K.ForOfStatement;
                 if (!typed && root is ParameterDeclarationNode && root.Parent is { } function)
                 {
                     if (function is FunctionExpressionNode or ArrowFunctionNode) typed = await checker.GetContextualTypeAsync(function, cancellation: cancellation) is not null;

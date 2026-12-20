@@ -347,7 +347,9 @@ internal sealed partial class Checker
                     DiagnosticCode.TheTypeModifierCannotBeUsedOnANamedImportWhenImportTypeIsUsedOnItsImportStatement);
         }
         else if (clause.PhaseModifier == SyntaxKind.DeferKeyword)
-            code = clause.Name is not null ? DiagnosticCode.DefaultImportsAreNotAllowedInADeferredImport : clause.NamedBindings is NamedImportsNode ? DiagnosticCode.NamedImportsAreNotAllowedInADeferredImport
+            code = clause.Name is not null ? DiagnosticCode.DefaultImportsAreNotAllowedInADeferredImport
+                : clause.NamedBindings is null ? DiagnosticCode.ADeferredImportMustSpecifyANamespaceBinding
+                : clause.NamedBindings is NamedImportsNode ? DiagnosticCode.NamedImportsAreNotAllowedInADeferredImport
                 : ModuleKind is not (99 or 200)
                     ? DiagnosticCode.DeferredImportsAreOnlySupportedWhenTheModuleFlagIsSetToEsnextOrPreserve
                     : DiagnosticCode.None;
