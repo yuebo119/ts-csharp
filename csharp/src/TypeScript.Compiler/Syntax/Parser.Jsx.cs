@@ -56,7 +56,8 @@ public sealed partial class Parser
         while (Token is not (K.GreaterThanToken or K.SlashToken or K.EndOfFile))
         {
             int before = Pos, attrStart = Pos;
-            if (Token != K.OpenBraceToken && Token != K.Identifier && Token is not (>= K.FirstKeyword and <= K.LastKeyword))
+            if (Token != K.OpenBraceToken && Token != K.Identifier && Token != K.PrivateIdentifier
+                && Token is not (>= K.FirstKeyword and <= K.LastKeyword))
             {
                 Error(Messages.Identifier_expected);
                 if (!expressionContext || StartsStatement())

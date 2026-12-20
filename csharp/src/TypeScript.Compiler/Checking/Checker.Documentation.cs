@@ -14,7 +14,9 @@ internal sealed partial class Checker
     {
         if (node is IFullSignatureNode { FullSignature: { } annotation })
         {
-            await CheckSourceElementAsync(annotation, cancellation).ConfigureAwait(false);
+            // The full signature is a type annotation, not a statement; run it through the
+            // type-node checker (v7.1.2 checkSourceElement dispatches type nodes from any site).
+            await CheckedFunctionTypeAsync(annotation, cancellation).ConfigureAwait(false);
             if (await FunctionContexts.CallAsync(
                 await Nodes.FromNodeAsync(annotation, cancellation).ConfigureAwait(false),
                 node,
@@ -26,6 +28,10 @@ internal sealed partial class Checker
     private async ValueTask<Type?> DocumentationTypeReferenceAsync(SyntaxNode node, CancellationToken cancellation)
     {
         if ((node.Flags & NodeFlags.JSDoc) == 0 || node is not TypeReferenceNode { TypeName: IdentifierNode name } reference)
+            return null;
+        // Heritage type references in @augments/@implements and class/interface heritage clauses name
+        // the declared class or interface; they are not remapped to primitive JSDoc type names.
+        if (node.Parent is JSDocAugmentsTagNode or JSDocImplementsTagNode or HeritageClauseNode)
             return null;
         var arguments = reference.TypeArguments;
         Type? result = name.Text.Span switch

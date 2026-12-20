@@ -115,53 +115,7 @@ internal sealed class CheckerSymbols
     {
         var binding = Binding(node);
         var symbol = binding?.Get(node)?.Symbol;
-        if (symbol is null)
-        {
-            if (node is ObjectLiteralExpressionNode literal)
-            {
-                symbol = SynthesizeSimpleObjectLiteral(literal, binding);
-            }
-            else if (node.Parent is ObjectLiteralExpressionNode parentLiteral)
-            {
-                SynthesizeSimpleObjectLiteral(parentLiteral, null);
-                symbol = binding?.Get(node)?.Symbol;
-            }
-        }
         return symbol is not null ? Merger.GetMergedSymbol(host.LateBoundSymbol(symbol)) : null;
-    }
-
-    private Symbol? SynthesizeSimpleObjectLiteral(ObjectLiteralExpressionNode literal, BoundSourceFile? binding)
-    {
-        if (!Binder.CanSkipSimpleObjectLiteral(literal))
-            return null;
-        binding ??= Binding(literal);
-        if (binding is null)
-            return null;
-        if (literal.BindingId == binding.Id && literal.BindingSymbol is { } existing)
-            return existing;
-        var literalSymbol = new Symbol(S.ObjectLiteral, Symbol.InternalObject) { ValueDeclaration = literal };
-        literalSymbol.DeclarationList = new SymbolDeclarations(literal);
-        var table = literalSymbol.MemberTable;
-        foreach (var member in literal.Properties!)
-        {
-            var property = (PropertyAssignmentNode)member;
-            var name = ((IdentifierNode)property.Name!).Text;
-            if (!table.TryGetValue(name, out var propertySymbol))
-            {
-                propertySymbol = new Symbol(S.Property, name)
-                {
-                    Parent = literalSymbol,
-                    ValueDeclaration = property
-                };
-                propertySymbol.DeclarationList = new SymbolDeclarations(property);
-                table[name] = propertySymbol;
-            }
-            else
-                propertySymbol.DeclarationList = propertySymbol.DeclarationList.Add(property);
-            binding.Data(property).Symbol = propertySymbol;
-        }
-        binding.Data(literal).Symbol = literalSymbol;
-        return literalSymbol;
     }
 
     internal Symbol? Parent(Symbol symbol)

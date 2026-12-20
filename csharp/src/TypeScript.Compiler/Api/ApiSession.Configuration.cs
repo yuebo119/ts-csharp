@@ -76,9 +76,9 @@ public sealed partial class ApiSession
             var jsonFileName = host.FileName(ApiJson.String(parameters, "fileName"u8));
             var jsonText = ApiJson.String(parameters, "jsonText"u8);
             var jsonSource = new SourceText(jsonText);
-            var parseErrors = new List<Diagnostic>();
-            var jsonSyntax = new ConfigSyntax(jsonFileName, jsonSource, parseErrors, cancellation);
-            Diagnostic? parseError = parseErrors.Count == 0 ? null : parseErrors[0];
+            var jsonSyntax = new ConfigSyntax(jsonFileName, jsonSource, cancellation);
+            Diagnostic? parseError = jsonSyntax.ParseDiagnostics.Count != 0 ? jsonSyntax.ParseDiagnostics[0]
+                : jsonSyntax.ConversionDiagnostics.Count != 0 ? jsonSyntax.ConversionDiagnostics[0] : null;
             return RpcResponse.Json(writer =>
             {
                 writer.WriteStartObject();
@@ -134,18 +134,23 @@ public sealed partial class ApiSession
             var config = new ConfigParser(fileSystem, CurrentDirectory).ParseForApi(fileName, cancellation);
             return RpcResponse.Json(writer => WriteConfiguration(writer, config));
         }
-        var errors = new List<Diagnostic>();
         ConfigSyntax? syntax = null;
-        if (text is { } source) syntax = new(fileName, new SourceText(source), errors, cancellation);
-        else errors.Add(new(Messages.Cannot_read_file_0, -1, 0, [fileName]));
+        Diagnostic? error = null;
+        if (text is { } source)
+        {
+            syntax = new(fileName, new SourceText(source), cancellation);
+            error = syntax.ParseDiagnostics.Count != 0 ? syntax.ParseDiagnostics[0]
+                : syntax.ConversionDiagnostics.Count != 0 ? syntax.ConversionDiagnostics[0] : null;
+        }
+        else error = new(Messages.Cannot_read_file_0, -1, 0, [fileName]);
         return RpcResponse.Json(writer =>
         {
             writer.WriteStartObject(); writer.WritePropertyName("config"u8);
             if (syntax is null) { writer.WriteStartObject(); writer.WriteEndObject(); }
             else ApiJson.Write(writer, syntax.Root);
-            if (errors.Count != 0)
+            if (error is not null)
             {
-                writer.WritePropertyName("error"u8); WriteDiagnostic(writer, errors[0],
+                writer.WritePropertyName("error"u8); WriteDiagnostic(writer, error,
                     name => syntax?.Source.FileName == name ? syntax.Source.Source : null);
             }
             writer.WriteEndObject();

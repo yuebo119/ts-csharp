@@ -860,9 +860,7 @@ public sealed partial class Parser
                         expression = await MemberExpressionCore(missing, true).ConfigureAwait(false);
                     }
                     else
-                        expression = await MemberExpressionCore(
-                            await PrimaryExpressionCore().ConfigureAwait(false),
-                            true).ConfigureAwait(false);
+                        expression = await LeftHandSideExpressionCore().ConfigureAwait(false);
                     context = saved;
                     var decorator = Finish(factory.NewDecorator(expression), at);
                     if (first is null)

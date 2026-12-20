@@ -592,6 +592,12 @@ public sealed partial class CaseClauseNode : SyntaxNode
     }
     public SyntaxNode? Expression { get; set; }
     public NodeList? Statements { get; set; }
+    internal override FlowNode? BindingEndFlow { get; set; }
+    internal override void ClearBindingState()
+    {
+        base.ClearBindingState();
+        BindingEndFlow = null;
+    }
     internal override void SetChildParents()
     {
         if (Expression is { } childExpression) childExpression.Parent = this;
@@ -627,6 +633,12 @@ public sealed partial class DefaultClauseNode : SyntaxNode
     {
     }
     public NodeList? Statements { get; set; }
+    internal override FlowNode? BindingEndFlow { get; set; }
+    internal override void ClearBindingState()
+    {
+        base.ClearBindingState();
+        BindingEndFlow = null;
+    }
     internal override void SetChildParents()
     {
         if (Statements is { } listStatements)

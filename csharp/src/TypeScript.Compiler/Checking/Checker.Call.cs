@@ -334,14 +334,14 @@ internal sealed partial class Checker : ICallArgumentHost, ICallSignatureHost, I
         }
     }
 
-    public ValueTask CallGrammarAsync(SyntaxNode node, CancellationToken cancellation)
+    public async ValueTask CallGrammarAsync(SyntaxNode node, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
         if (node is TaggedTemplateExpressionNode tag && (tag.QuestionDotToken is not null || (tag.Flags & NodeFlags.OptionalChain) != 0))
         {
             if (SemanticSyntax.Source(node)?.ParseDiagnostics.Count == 0)
                 Error(tag.Template!, DiagnosticCode.TaggedTemplateExpressionsAreNotPermittedInAnOptionalChain);
-            return ValueTask.CompletedTask;
+            return;
         }
         if (SemanticSyntax.Source(node)?.ParseDiagnostics.Count == 0 && Checking.CallArguments.TypeNodes(node) is { } types)
         {
@@ -356,8 +356,7 @@ internal sealed partial class Checker : ICallArgumentHost, ICallSignatureHost, I
             && compilerOptions.DisableDynamicImportExtensionRewriting != true
             && SemanticSyntax.RequireCall(call)
             && arguments[0] is not (StringLiteralNode or NoSubstitutionTemplateLiteralNode))
-            CheckDynamicImportExtensionRewriting(node);
-        return ValueTask.CompletedTask;
+            await CheckDynamicImportExtensionRewritingAsync(node, cancellation).ConfigureAwait(false);
     }
 
     public async ValueTask<Type?> SpecialCallResultAsync(SyntaxNode node, Type result, CancellationToken cancellation)

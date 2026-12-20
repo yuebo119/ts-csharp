@@ -76,7 +76,7 @@ internal static class ProjectDiagnostics
             foreach (var reference in program.ProjectReferences.Projects.Values)
                 if (reference.SourceFile is { } source && source.FileName.Equals(fileName, comparison)) return new(source, null, encoding);
             return program.FileSystem is SnapshotFileSystem fs && fs.TryGetCachedDocument(fileName, out var document) && document is not null
-                ? new(new ConfigSyntax(fileName, new SourceText(document.Text), [], default).Source, null, encoding) : null;
+                ? new(new ConfigSyntax(fileName, new SourceText(document.Text), default).Source, null, encoding) : null;
         }
     }
 }

@@ -80,6 +80,13 @@ public sealed partial class ModuleResolver
                 return true;
         return false;
     }
+    internal bool IsContentMapperExtension(Utf8String extension)
+    {
+        foreach (Utf8String ext in AllContentMapperExtensions)
+            if (ext == extension)
+                return true;
+        return false;
+    }
     internal bool IsProjectReferenceExtension(Utf8String extension)
     {
         foreach (Utf8String reference in ProjectReferenceExtensions)

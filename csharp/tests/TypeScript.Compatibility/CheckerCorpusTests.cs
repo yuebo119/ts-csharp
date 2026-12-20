@@ -59,28 +59,41 @@ internal static class CheckerCorpusTests
                 options.Set(JsonStrings.GetName(option), option.Value);
             var roots = input.GetProperty("roots"u8) is { ValueKind: JsonValueKind.Array } rootNames
                 ? rootNames.EnumerateArray().Select(p => JsonStrings.GetString(p)!).ToArray() : [];
-            var config = new ParsedConfig(JsonStrings.GetString(input.GetProperty("configFileName"u8))!, options, roots, [], [], []);
+            var configFileName = JsonStrings.GetString(input.GetProperty("configFileName"u8))!;
+            var config = new ParsedConfig(configFileName, options, roots, [], [], []);
             stage = "create-program"u8;
-            if (input.GetProperty("contentMappers"u8).GetInt32() != 0)
+            // The reference harness parses the root config file (when present in the virtual
+            // filesystem) and keeps its project references and content mappers; project
+            // reference resolution and content-mapper rewrites depend on them.
+            if (configFileName.Length != 0 && files.ContainsKey(configFileName))
             {
-                Utf8String fixture = Utf8String.FromString(Environment.GetEnvironmentVariable("CSHARP_CONTENT_MAPPER_FIXTURE")
-                    ?? throw new InvalidOperationException("Missing content-mapper fixture executable"));
-                if (!Path.IsPathFullyQualified(fixture.ToString()) || !File.Exists(fixture.ToString()))
-                    throw new InvalidOperationException("Invalid content-mapper fixture executable");
-                var configured = new ConfigParser(fs, cwd).Parse(config.FileName, options);
-                if (configured.ContentMappers.Length != input.GetProperty("contentMappers"u8).GetInt32())
-                    throw new InvalidDataException("Content-mapper configuration count differs from the reference input");
-                config = configured with
+                var configured = new ConfigParser(fs, cwd).Parse(configFileName);
+                var mapperCount = input.GetProperty("contentMappers"u8).GetInt32();
+                if (mapperCount != 0)
                 {
-                    Options = options,
-                    FileNames = roots,
-                    ContentMappers = configured.ContentMappers.Select(mapper => mapper with
+                    Utf8String fixture = Utf8String.FromString(Environment.GetEnvironmentVariable("CSHARP_CONTENT_MAPPER_FIXTURE")
+                        ?? throw new InvalidOperationException("Missing content-mapper fixture executable"));
+                    if (!Path.IsPathFullyQualified(fixture.ToString()) || !File.Exists(fixture.ToString()))
+                        throw new InvalidOperationException("Invalid content-mapper fixture executable");
+                    if (configured.ContentMappers.Length != mapperCount)
+                        throw new InvalidDataException("Content-mapper configuration count differs from the reference input");
+                    config = configured with
                     {
-                        // Test package directories exist in the virtual filesystem only.
-                        PackageDirectory = Utf8String.FromString(Path.GetDirectoryName(fixture.ToString())!),
-                        Exec = [fixture, .. mapper.Exec]
-                    }).ToArray()
-                };
+                        Options = options,
+                        FileNames = roots,
+                        // Replacing mapper instances invalidates the parser-built matcher, which holds
+                        // references to the original instances; let the program rebuild it.
+                        MapperMatcher = null,
+                        ContentMappers = configured.ContentMappers.Select(mapper => mapper with
+                        {
+                            // Test package directories exist in the virtual filesystem only.
+                            PackageDirectory = Utf8String.FromString(Path.GetDirectoryName(fixture.ToString())!),
+                            Exec = [fixture, .. mapper.Exec]
+                        }).ToArray()
+                    };
+                }
+                else
+                    config = configured with { Options = options, FileNames = roots };
             }
             program = await CompilerProgram.CreateAsync(fs, cwd, config, previous,
                 concurrency: input.GetProperty("singleThreaded"u8).GetBoolean() ? 1 : Environment.ProcessorCount,

@@ -8,7 +8,12 @@ internal enum TypeMapperKind
     Unknown,
     Simple,
     Array,
-    Merged
+    ArrayToSingle,
+    Deferred,
+    Function,
+    Merged,
+    Composite,
+    Inference
 }
 
 // Port of checker/mapper.go. Merged/composite mapper chains are input-shaped;
@@ -195,6 +200,7 @@ internal abstract class TypeMapper
 
     private sealed class SingleTarget(Type[] sources, Type target) : TypeMapper
     {
+        internal override TypeMapperKind Kind => TypeMapperKind.ArrayToSingle;
         internal override bool MapsThisOnly => sources is [TypeParameter { IsThisType: true }];
 
         private protected override Type MapLeaf(Type type) => Array.IndexOf(sources, type) < 0 ? type : target;
@@ -202,6 +208,7 @@ internal abstract class TypeMapper
 
     private sealed class DeferredTargets(Type[] sources, Func<Type>[] targets) : TypeMapper
     {
+        internal override TypeMapperKind Kind => TypeMapperKind.Deferred;
         internal override bool MapsThisOnly => sources is [TypeParameter { IsThisType: true }];
 
         private protected override Type MapLeaf(Type type)
@@ -213,11 +220,13 @@ internal abstract class TypeMapper
 
     private sealed class FunctionMapper(Func<Type, Type> map) : TypeMapper
     {
+        internal override TypeMapperKind Kind => TypeMapperKind.Function;
         private protected override Type MapLeaf(Type type) => map(type);
     }
 
     private sealed class AsyncFunctionMapper(Func<Type, CancellationToken, ValueTask<Type>> map) : TypeMapper
     {
+        internal override TypeMapperKind Kind => TypeMapperKind.Function;
         internal Func<Type, CancellationToken, ValueTask<Type>> Callback => map;
 
         private protected override Type MapLeaf(Type type) =>
@@ -236,6 +245,7 @@ internal abstract class TypeMapper
     private sealed class Composite(TypeMapper first, TypeMapper second,
         Func<Type, TypeMapper, CancellationToken, ValueTask<Type>> instantiate) : TypeMapper
     {
+        internal override TypeMapperKind Kind => TypeMapperKind.Composite;
         internal TypeMapper First => first;
         internal TypeMapper Second => second;
         internal Func<Type, TypeMapper, CancellationToken, ValueTask<Type>> Instantiate => instantiate;

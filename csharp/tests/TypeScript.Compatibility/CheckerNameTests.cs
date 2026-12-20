@@ -269,7 +269,7 @@ internal static class CheckerNameTests
         {
             Globals = binding.IsModule ? null : binding.Locals,
             RequireSymbol = new(SymbolFlags.Property, "require"u8),
-            Error = (n, m, args) => events.Add(new object[] { 0, Node(n), m.Code, args }),
+            Error = (n, m, args) => events.Add(new object[] { 0, Node(n), (int)m.Code, args }),
             SymbolReferenced = (s, m) => events.Add(new object[] { 1, Symbol(s), (uint)m }),
             GetRequiresScopeChangeCache = n => cache.TryGetValue(n, out bool value) ? value : null,
             SetRequiresScopeChangeCache = (n, value) =>
@@ -277,7 +277,7 @@ internal static class CheckerNameTests
                 cache[n] = value;
                 events.Add(new object[] { 5, Node(n), value ? 1 : 0 });
             },
-            OnFailedToResolveSymbol = (n, name, m, message) => events.Add(new object[] { 3, name, (uint)m, message.Code }),
+            OnFailedToResolveSymbol = (n, name, m, message) => events.Add(new object[] { 3, name, (uint)m, (int)message.Code }),
             OnSuccessfullyResolvedSymbol = (n, s, m, last, associated, deferred) => events.Add(
                 new object[] { 2, Symbol(s), (uint)m, Node(last), Node(associated), deferred ? 1 : 0 }),
             OnPropertyWithInvalidInitializer = (n, name, declaration, s) =>

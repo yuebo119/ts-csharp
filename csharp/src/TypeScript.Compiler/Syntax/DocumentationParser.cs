@@ -557,11 +557,12 @@ internal sealed class DocumentationParser(
         {
             cancellation.ThrowIfCancellationRequested();
             Utf8String? name = tag is JSDocParameterOrPropertyTagNode property ? SyntaxNameText.Get(property.Name, false) : (Utf8String?)null;
+            // A tag with a missing name still belongs to the enclosing object type literal,
+            // matching parseNestedTypeLiteral's missing-name acceptance in the Go reference.
             while (parents.TryPeek(out var parent)
                 && (tag.Kind != parent.Tag.Kind
-                    || name is null
-                    || !name.Value.Span.StartsWith(parent.Prefix, StringComparison.Ordinal)
-                    || name.Value.Span.Slice(parent.Prefix.Length).Contains((byte)'.')))
+                    || name is { Length: > 0 } && (!name.Value.Span.StartsWith(parent.Prefix, StringComparison.Ordinal)
+                        || name.Value.Span.Slice(parent.Prefix.Length).Contains((byte)'.'))))
                 Complete();
             (parents.TryPeek(out var current) ? current.Children : result).Add(tag);
             if (tag is JSDocParameterOrPropertyTagNode { TypeExpression: JSDocTypeExpressionNode { Type: { } declaredType } } parentTag

@@ -173,8 +173,6 @@ public sealed partial class Binder
             switch (node.Kind)
             {
                 case K.Identifier when node is IdentifierNode identifier:
-                    if (identifier.Parent is PropertyAssignmentNode property && ReferenceEquals(property.Name, identifier))
-                        break;
                     Data(node).Flow = currentFlow;
                     CheckIdentifier(node);
                     break;
@@ -201,11 +199,6 @@ public sealed partial class Binder
         if (node is TypeLiteralNode simpleLiteral && SemanticSyntax.IsSimpleKeywordTypeLiteral(simpleLiteral))
             return default;
         if (node is VariableStatementNode exportedStatement && TryFastExportedVariableStatement(exportedStatement))
-            return default;
-        // Object literals whose members are all identifier:literal assignments have no flow
-        // effect and no symbol consumer unless the checker falls back from its direct
-        // contextual-shape path; CheckerSymbols synthesizes the same symbol shape on demand.
-        if (node is ObjectLiteralExpressionNode simpleObject && CanSkipSimpleObjectLiteral(simpleObject))
             return default;
         DeclareNode(node);
         bool hasError = (node.Flags & NodeFlags.ThisNodeHasError) != 0;
@@ -286,32 +279,6 @@ public sealed partial class Binder
         or K.EnumDeclaration or K.ObjectLiteralExpression or K.TypeLiteral or K.JsxAttributes or K.InterfaceDeclaration
         or K.ModuleDeclaration or K.TypeAliasDeclaration or K.JSTypeAliasDeclaration or K.MappedType or K.ClassStaticBlockDeclaration or K.IndexSignature;
 
-    internal static bool CanSkipSimpleObjectLiteral(ObjectLiteralExpressionNode literal)
-    {
-        if ((literal.Flags & (NodeFlags.ThisNodeHasError | NodeFlags.ThisNodeOrAnySubNodesHasError)) != 0)
-            return false;
-        if (literal.Properties is not { Count: > 0 } properties)
-            return false;
-        for (int i = 0; i < properties.Count; i++)
-        {
-            if (properties[i] is not PropertyAssignmentNode
-                {
-                    Name: IdentifierNode name,
-                    Modifiers: null,
-                    PostfixToken: null,
-                    Type: null,
-                    Initializer: { } initializer
-                } property)
-                return false;
-            if (initializer is not (NumericLiteralNode or StringLiteralNode or BigIntLiteralNode)
-                && initializer.Kind is not (K.TrueKeyword or K.FalseKeyword or K.NullKeyword))
-                return false;
-            if (((property.Flags | name.Flags | initializer.Flags)
-                & (NodeFlags.ThisNodeHasError | NodeFlags.ThisNodeOrAnySubNodesHasError)) != 0)
-                return false;
-        }
-        return true;
-    }
 
     private static bool BlockScope(SyntaxNode n) => n.Kind is K.CatchClause or K.ForStatement or K.ForInStatement or K.ForOfStatement
         or K.CaseBlock

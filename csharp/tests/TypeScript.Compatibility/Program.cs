@@ -1,3 +1,4 @@
+using System.Text;
 using TypeScript.Compiler.Text;
 
 namespace TypeScript.Compatibility;
@@ -6,6 +7,8 @@ internal static class Program
 {
     public static int Main(string[] commandLine)
     {
+        Console.InputEncoding = new UTF8Encoding(false);
+        Console.OutputEncoding = new UTF8Encoding(false);
         Utf8String[] args = commandLine.Select(Utf8String.FromString).ToArray();
         try
         {

@@ -724,9 +724,17 @@ internal sealed class ObjectLiterals(TypeContext context, CheckerLinks links, Ch
                         text = ((NoSubstitutionTemplateLiteralNode)name).Text;
                         break;
                     case SyntaxKind.NumericLiteral:
+                        text = ((NumericLiteralNode)name).Text;
+                        break;
                     case SyntaxKind.BigIntLiteral:
+                        text = ((BigIntLiteralNode)name).Text;
+                        break;
                     case SyntaxKind.PrivateIdentifier:
-                        text = null;
+                        text = ((PrivateIdentifierNode)name).Text;
+                        break;
+                    case SyntaxKind.JsxNamespacedName:
+                        text = Utf8String.Concat(((JsxNamespacedNameNode)name).Namespace!.Text, ":"u8,
+                            ((JsxNamespacedNameNode)name).Name!.Text);
                         break;
                     default:
                         if (!effectiveNames.TryGetValue(name, out text))

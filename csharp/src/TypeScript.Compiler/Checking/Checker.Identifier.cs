@@ -68,9 +68,20 @@ internal sealed partial class Checker : IIdentifierTypeHost, IReferenceTypeNarro
     public ValueTask<Type?> ContextualReferenceAsync(SyntaxNode node, bool skipBindingPatterns, CancellationToken cancellation) =>
         Contexts.GetAsync(node, skipBindingPatterns ? ContextFlags.SkipBindingPatterns : 0, cancellation);
 
-    public async ValueTask<Type?> OtherContextAsync(SyntaxNode node, ContextFlags flags, CancellationToken cancellation)
+    // Go createPromiseLikeType: unwraps an Awaited<T> to T to improve inference before building
+    // PromiseLike<T>; falls back to unknown when the global PromiseLike type is absent.
+    private async ValueTask<Type> PromiseLikeAsync(Type promisedType, CancellationToken cancellation)
     {
-        if (node is JsxAttributesNode || node.Parent is JsxExpressionNode or JsxAttributeNode or JsxSpreadAttributeNode or JsxElementNode
+        var target = await program.Globals.GetAsync(Utf8Literals.PromiseLike, 1, false, cancellation);
+        if (target == context.EmptyGenericType)
+            return context.UnknownType;
+        var awaited = await Awaited.GetAsync(await Awaited.UnwrapAsync(promisedType, cancellation).ConfigureAwait(false),
+            false, cancellation: cancellation).ConfigureAwait(false);
+        return context.CreateTypeReference((InterfaceType)target, [awaited ?? context.UnknownType]);
+    }
+
+    public async ValueTask<Type?> OtherContextAsync(SyntaxNode node, ContextFlags flags, CancellationToken cancellation)
+    {        if (node is JsxAttributesNode || node.Parent is JsxExpressionNode or JsxAttributeNode or JsxSpreadAttributeNode or JsxElementNode
             or JsxOpeningElementNode or JsxSelfClosingElementNode)
             return await JsxContextAsync(node, flags, cancellation);
         while (node.Parent is ParenthesizedExpressionNode or NonNullExpressionNode)
@@ -112,9 +123,7 @@ internal sealed partial class Checker : IIdentifierTypeHost, IReferenceTypeNarro
             var awaited = await Awaited.GetAsync(contextual, false, cancellation: cancellation);
             if (awaited is null)
                 return null;
-            var promise = await program.Globals.GetAsync(Utf8Literals.PromiseLike, 1, false, cancellation);
-            return await Algebra.UnionAsync([awaited, promise == context.EmptyGenericType ? context.UnknownType
-                : context.CreateTypeReference((InterfaceType)promise, [awaited])], cancellation: cancellation);
+            return await Algebra.UnionAsync([awaited, await PromiseLikeAsync(awaited, cancellation)], cancellation: cancellation);
         }
         if (node.Parent is YieldExpressionNode yield)
             return await Generators.OperandContextAsync(yield, flags, cancellation);
@@ -140,9 +149,7 @@ internal sealed partial class Checker : IIdentifierTypeHost, IReferenceTypeNarro
                 var awaited = await Awaited.GetAsync(contextual, false, cancellation: cancellation);
                 if (awaited is null)
                     return null;
-                var promise = await program.Globals.GetAsync(Utf8Literals.PromiseLike, 1, false, cancellation);
-                return await Algebra.UnionAsync([awaited, promise == context.EmptyGenericType ? context.UnknownType
-                    : context.CreateTypeReference((InterfaceType)promise, [awaited])], cancellation: cancellation);
+                return await Algebra.UnionAsync([awaited, await PromiseLikeAsync(awaited, cancellation)], cancellation: cancellation);
             }
             return contextual;
         }

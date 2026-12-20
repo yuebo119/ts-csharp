@@ -149,7 +149,7 @@ internal static class HostTests
                     writer.WriteEndArray();
                     writer.WritePropertyName("diagnostics"u8);
                     writer.WriteStartArray();
-                    foreach (var diagnostic in result.Diagnostics)
+                    foreach (var diagnostic in result.Errors)
                         writer.WriteNumberValue((int)diagnostic.Code);
                     writer.WriteEndArray();
                     writer.WriteEndObject();
@@ -157,7 +157,7 @@ internal static class HostTests
                 }
                 options = result.Options;
                 names = result.FileNames;
-                diagnostics = result.Diagnostics;
+                diagnostics = result.Errors;
                 writer.WritePropertyName("references"u8);
                 writer.WriteStartArray();
                 foreach (var reference in result.References)
@@ -225,7 +225,7 @@ internal static class HostTests
                 throw new InvalidDataException(message.ToString());
         }
         var changingOptions = new CompilerOptions();
-        Check(changingOptions.EmitTargetYear == 2025, "Unset target uses the default year"u8);
+        Check(changingOptions.EmitTargetYear == 2026, "Unset target uses the default year"u8);
         Check(changingOptions.EmitModuleKind == 7, "Unset module follows the default target year"u8);
         changingOptions.SetRaw("target"u8, "\"es2015\""u8);
         Check(changingOptions.EmitTargetYear == 2015 && changingOptions.String("target"u8) == "es2015"u8,
@@ -250,12 +250,12 @@ internal static class HostTests
         changingOptions.SetRaw("module"u8, "null"u8);
         Check(changingOptions.EmitModuleKind == 99, "Null module values use the target-derived default"u8);
         changingOptions.SetRaw("target"u8, "null"u8);
-        Check(changingOptions.EmitTargetYear == 2025 && changingOptions.String("target"u8) is null,
+        Check(changingOptions.EmitTargetYear == 2026 && changingOptions.String("target"u8) is null,
             "Null option values clear string access"u8);
         int optionReadFailures = 0;
         Parallel.For(0, 128, _ =>
         {
-            if (changingOptions.EmitTargetYear != 2025 || changingOptions.EmitModuleKind != 7
+            if (changingOptions.EmitTargetYear != 2026 || changingOptions.EmitModuleKind != 7
                 || changingOptions.StrictOption("noImplicitAny"u8))
                 Interlocked.Increment(ref optionReadFailures);
         });
@@ -330,7 +330,7 @@ internal static class HostTests
             fs,
             "/app"u8).Parse(
                 ["--composite"u8, "true"u8, "--plugins"u8, "false"u8, "--checkers"u8, "-1"u8, "--lib"u8, "es6,invalid"u8, "--typeRoots"u8, "types"u8, "x.ts"u8]);
-        Check(cli.FileNames.SequenceEqual([Utf8String.Copy("x.ts"u8)]), "Invalid options consume their arguments"u8);
+        Check(cli.FileNames.SequenceEqual([Utf8String.Copy("/app/x.ts"u8)]), "Invalid options consume their arguments"u8);
         Check(
             cli.Diagnostics.Select(d => d.Code).SequenceEqual(
                 [
@@ -482,9 +482,8 @@ internal static class HostTests
                 "{\"watchOptions\":{\"watchFile\":\"useFsEvents\",\"excludeDirectories\":[\"${configDir}/cache\"]},\"include\":[\"./src/**/*.ts\"],\"exclude\":[\"**/.*/\"]}"));
         var watch = new ConfigParser(fs, "/app"u8).Parse("watch.json"u8);
         Check(
-            watch.WatchOptions.String("watchFile"u8) == "usefsevents"u8
-                && watch.WatchOptions.Get("excludeDirectories"u8)?[0].GetString() == "/app/cache",
-            "Watch configuration and template substitution"u8);
+            watch.Diagnostics.Length == 0 && watch.WatchOptions.Values.Count == 0,
+            "Removed watch options are ignored in configuration"u8);
         Check(
             watch.WildcardDirectories.Count == 1 && watch.WildcardDirectories["/app/src"u8],
             "Wildcard watch directories normalize dot prefixes"u8);

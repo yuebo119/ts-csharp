@@ -17,15 +17,29 @@ public sealed partial class Parser
             int start = node.Pos == node.End ? node.Pos : trivia.TokenStart;
             diagnostics.Add(new(message, start, node.End - start, []));
         }
-        var work = new Stack<(SyntaxNode Node, bool PropertyName)>();
-        work.Push((root, false));
+        // Mode 0: value; 1: property name; 2: object member.
+        var work = new Stack<(SyntaxNode Node, byte Mode)>();
+        work.Push((root, 0));
         while (work.TryPop(out var item))
         {
             var node = item.Node;
-            if (item.PropertyName)
+            if (item.Mode == 1)
             {
                 if (node is not StringLiteralNode text || (text.TokenFlags & TokenFlags.SingleQuote) != 0)
                     NodeError(node, Messages.String_literal_with_double_quotes_expected);
+                continue;
+            }
+            if (item.Mode == 2)
+            {
+                if (node is not PropertyAssignmentNode property)
+                {
+                    NodeError(node, Messages.Property_assignment_expected);
+                    continue;
+                }
+                if (property.Initializer is not null)
+                    work.Push((property.Initializer, 0));
+                if (property.Name is not null)
+                    work.Push((property.Name, 1));
                 continue;
             }
             switch (node)
@@ -41,21 +55,11 @@ public sealed partial class Parser
                     break;
                 case ObjectLiteralExpressionNode { Properties: { } properties }:
                     for (int i = properties.Count - 1; i >= 0; i--)
-                    {
-                        if (properties[i] is not PropertyAssignmentNode property)
-                        {
-                            NodeError(properties[i], Messages.Property_assignment_expected);
-                            continue;
-                        }
-                        if (property.Initializer is not null)
-                            work.Push((property.Initializer, false));
-                        if (property.Name is not null)
-                            work.Push((property.Name, true));
-                    }
+                        work.Push((properties[i], 2));
                     break;
                 case ArrayLiteralExpressionNode { Elements: { } elements }:
                     for (int i = elements.Count - 1; i >= 0; i--)
-                        work.Push((elements[i], false));
+                        work.Push((elements[i], 0));
                     break;
                 default:
                     NodeError(

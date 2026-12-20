@@ -227,7 +227,7 @@ internal static class FoundationTests
         Check(parsed.Diagnostics is [{ Code: DiagnosticCode.UnknownCompilerOption0 }], "CLI unknown option"u8);
         Check(parsed.Options.Boolean("strict"u8) == false && parsed.Options.Boolean("noEmit"u8) == true, "CLI boolean values"u8);
         Check(parsed.Options.String("outDir"u8) == "/project/output"u8 && parsed.Options.String("target"u8) == "esnext"u8, "CLI paths and enums"u8);
-        Check(parsed.FileNames.SequenceEqual([Utf8String.Copy("space name.ts"u8)]), "Response file cycles and quoted filename"u8);
+        Check(parsed.FileNames.SequenceEqual([Utf8String.Copy("/project/space name.ts"u8)]), "Response file cycles and quoted filename"u8);
         var configParser = new ConfigParser(fs, "/project"u8);
         Check(configParser.FindConfig("/project/src/nested"u8) == "/project/tsconfig.json"u8, "Find parent config"u8);
         ParsedConfig config = configParser.Parse("tsconfig.json"u8);

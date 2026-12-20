@@ -209,9 +209,7 @@ public sealed partial class Binder
         if (child.Kind <= K.LastToken)
             return child.Kind is not (K.Identifier or K.PrivateIdentifier or K.ThisKeyword or K.SuperKeyword)
                 && (child.Flags & NodeFlags.ThisNodeHasError) == 0;
-        if (child is TypeLiteralNode simpleLiteral && SemanticSyntax.IsSimpleKeywordTypeLiteral(simpleLiteral))
-            return true;
-        return child is ObjectLiteralExpressionNode simpleObject && CanSkipSimpleObjectLiteral(simpleObject);
+        return child is TypeLiteralNode simpleLiteral && SemanticSyntax.IsSimpleKeywordTypeLiteral(simpleLiteral);
     }
 
     private ValueTask EachChild(SyntaxNode node)

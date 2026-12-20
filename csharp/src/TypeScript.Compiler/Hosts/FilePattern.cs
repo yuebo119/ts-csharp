@@ -23,7 +23,7 @@ internal sealed class FilePattern
         Utf8String last = CompilerPath.BaseName(pattern);
         bool implicitDirectory = !last.AsSpan().ContainsAny((byte)'.', (byte)'*', (byte)'?');
         SearchRoot = wildcard >= 0
-            ? CompilerPath.DirectoryName(pattern[..wildcard])
+            ? pattern[..Math.Max(CompilerPath.RootLength(pattern), pattern[..wildcard].LastIndexOf((byte)'/'))]
             : implicitDirectory ? pattern : CompilerPath.DirectoryName(pattern);
         if (implicitDirectory)
             pattern = CompilerPath.Combine(pattern, Utf8Literals.RecursiveGlob);

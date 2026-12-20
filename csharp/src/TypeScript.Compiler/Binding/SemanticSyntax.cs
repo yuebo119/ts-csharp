@@ -27,24 +27,28 @@ internal static class SemanticSyntax
     // and the checker can share one canonical ObjectType per shape across identical annotations.
     internal static bool IsSimpleKeywordTypeLiteral(TypeLiteralNode node)
     {
-        if ((node.Flags & (NodeFlags.ThisNodeHasError | NodeFlags.HasJSDoc | NodeFlags.PossiblyContainsDeprecatedTag)) != 0
+        // JSDoc/Reparsed type literals come from reparsed documentation types; binding must keep
+        // their members so JSDoc parameter/property types resolve like the Go reference.
+        const NodeFlags excluded = NodeFlags.ThisNodeHasError | NodeFlags.HasJSDoc | NodeFlags.PossiblyContainsDeprecatedTag
+            | NodeFlags.JSDoc | NodeFlags.Reparsed;
+        if ((node.Flags & excluded) != 0
             || node.Members is not { Count: > 0 } members)
             return false;
         for (int i = 0; i < members.Count; i++)
         {
             if (members[i] is not PropertySignatureDeclarationNode property
-                || (property.Flags & (NodeFlags.ThisNodeHasError | NodeFlags.HasJSDoc | NodeFlags.PossiblyContainsDeprecatedTag)) != 0
+                || (property.Flags & excluded) != 0
                 || property.Modifiers is { Count: > 0 }
                 || property.Initializer is not null
                 || property.PostfixToken is not null
                 || property.Type is not KeywordTypeNode keyword
-                || (keyword.Flags & (NodeFlags.ThisNodeHasError | NodeFlags.HasJSDoc)) != 0
+                || (keyword.Flags & excluded) != 0
                 || !IsSimpleKeywordKind(keyword.Kind))
                 return false;
             var name = property.Name;
             if (name is not IdentifierNode and not StringLiteralNode)
                 return false;
-            if ((name.Flags & (NodeFlags.ThisNodeHasError | NodeFlags.HasJSDoc)) != 0)
+            if ((name.Flags & excluded) != 0)
                 return false;
             var text = name is IdentifierNode identifier ? identifier.Text : ((StringLiteralNode)name).Text;
             for (int j = 0; j < i; j++)

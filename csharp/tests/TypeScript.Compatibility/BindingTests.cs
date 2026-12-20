@@ -159,7 +159,7 @@ internal static class BindingTests
             ];
     }
 
-    private static object[] DiagnosticValue(Diagnostic diagnostic) => [diagnostic.Code, diagnostic.Start, diagnostic.Length,
+    private static object[] DiagnosticValue(Diagnostic diagnostic) => [(int)diagnostic.Code, diagnostic.Start, diagnostic.Length,
         diagnostic.Arguments.Select(a => Convert.ToBase64String(a.Span.ToArray())).ToArray(),
         diagnostic.RelatedInformation.Select(DiagnosticValue).ToArray()];
 
@@ -186,7 +186,7 @@ internal static class BindingTests
                 writer.WriteEndArray();
                 break;
             default:
-                throw new InvalidOperationException("Unsupported binding probe value");
+                throw new InvalidOperationException($"Unsupported binding probe value: {value?.GetType().FullName ?? "null"}");
         }
     }
 }

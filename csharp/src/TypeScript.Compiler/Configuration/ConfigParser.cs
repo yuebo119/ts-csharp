@@ -16,6 +16,8 @@ public readonly record struct ProjectReference(Utf8String Path, bool Prepend = f
 public sealed record ParsedConfig(Utf8String FileName, CompilerOptions Options, Utf8String[] FileNames,
     ProjectReference[] References, Diagnostic[] Diagnostics, Utf8String[] ExtendedConfigFiles)
 {
+    /// <summary>Config conversion and validation errors, excluding the root config's own parse diagnostics.</summary>
+    public Diagnostic[] Errors { get; init; } = [];
     public CompilerOptions WatchOptions { get; init; } = new();
     public CompilerOptions TypeAcquisition { get; init; } = new();
     public bool CompileOnSave { get; init; }
@@ -109,6 +111,7 @@ public sealed partial class ConfigParser(IFileSystem fileSystem, Utf8String curr
                 if (activeChain[i].Identity == identity) { activeChain.RemoveAt(i); break; }
         }
         var errors = new List<Diagnostic>();
+        IReadOnlyList<Diagnostic> rootParseDiagnostics = [];
         var extended = new List<Utf8String>();
         var work = new Stack<(Utf8String Path, bool Finish)>();
         work.Push((fileName, false));
@@ -158,7 +161,17 @@ public sealed partial class ConfigParser(IFileSystem fileSystem, Utf8String curr
                     Deactivate(identity);
                     continue;
                 }
-                var syntax = new ConfigSyntax(item.Path, text, errors, cancellation, includeSyntaxDiagnostics);
+                var syntax = new ConfigSyntax(item.Path, text, cancellation, item.Path != fileName);
+                if (item.Path != fileName && syntax.ParseDiagnostics.Count != 0)
+                {
+                    errors.AddRange(syntax.ParseDiagnostics.Select(d => d with { FileName = item.Path }));
+                    extended.Add(item.Path);
+                    Deactivate(identity);
+                    continue;
+                }
+                if (item.Path == fileName)
+                    rootParseDiagnostics = syntax.ParseDiagnostics.Select(d => d with { FileName = item.Path }).ToArray();
+                errors.AddRange(syntax.ConversionDiagnostics);
                 JsonElement root = syntax.Root;
                 var parents = new List<Utf8String>();
                 if (root.TryGetProperty("extends"u8, out var extends))
@@ -372,7 +385,7 @@ public sealed partial class ConfigParser(IFileSystem fileSystem, Utf8String curr
                 }
             }
             ReadOptions(Utf8Literals.CompilerOptions, OptionGroup.Compiler, options);
-            ReadOptions(Utf8Literals.WatchOptions, OptionGroup.Watch, watch);
+            // v7.1.2 removed the watch option declarations; watchOptions in tsconfig is ignored.
             ReadOptions(Utf8Literals.TypeAcquisition, OptionGroup.TypeAcquisition, acquisition);
             if (!currentRoot.TryGetProperty("compilerOptions"u8, out _))
                 foreach (var property in currentRoot.EnumerateObject())
@@ -419,6 +432,11 @@ public sealed partial class ConfigParser(IFileSystem fileSystem, Utf8String curr
                         continue;
                     }
                     Utf8String text = JsonStrings.GetString(element);
+                    if (key != Utf8Literals.Files && CompilerPath.Resolve(directory, text).StartsWith("//"u8, StringComparison.Ordinal))
+                    {
+                        Error(Messages.Network_path_0_is_not_supported, node, text);
+                        continue;
+                    }
                     if (key != Utf8Literals.Files && OptionValues.SpecError(text, key == Utf8Literals.Include) is { } error)
                     {
                         Error(error, node, text);
@@ -456,7 +474,10 @@ public sealed partial class ConfigParser(IFileSystem fileSystem, Utf8String curr
             Deactivate(current.Identity);
         }
         if (!values.TryGetValue(fileName, out var result))
-            return new(fileName, existing ?? new(), [], [], errors.ToArray(), extended.ToArray());
+            return new(fileName, existing ?? new(), [], [], rootParseDiagnostics.Concat(errors).ToArray(), extended.ToArray())
+            {
+                Errors = errors.ToArray()
+            };
         Utf8String rootDirectory = CompilerPath.DirectoryName(fileName);
         Utf8String Substitute(Utf8String value) =>
             OptionValues.IsTemplate(value) ? OptionValues.PathValue(Utf8Literals.CurrentDirectoryPrefix + value["${configDir}".Length..], rootDirectory) : value;
@@ -639,9 +660,10 @@ public sealed partial class ConfigParser(IFileSystem fileSystem, Utf8String curr
             result.Options,
             filesSelected,
             references.ToArray(),
-            errors.ToArray(),
+            rootParseDiagnostics.Concat(errors).ToArray(),
             extended.Distinct(comparer).Where(path => !comparer.Equals(path, fileName)).ToArray())
         {
+            Errors = errors.ToArray(),
             ApiOptions = apiOptions,
             WatchOptions = result.Watch,
             TypeAcquisition = result.Acquisition,

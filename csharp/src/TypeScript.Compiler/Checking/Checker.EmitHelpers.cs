@@ -52,9 +52,11 @@ internal sealed partial class Checker
                 cancellation: cancellation);
             if (symbol is null)
                 code = DiagnosticCode.ThisSyntaxRequiresAnImportedHelperNamed1WhichDoesNotExistIn0ConsiderUpgradingYourVersionOf0;
-            else if (name.Span.SequenceEqual("__classPrivateFieldGet"u8) || name.Span.SequenceEqual("__classPrivateFieldSet"u8))
+            else if (name.Span.SequenceEqual("__classPrivateFieldGet"u8) || name.Span.SequenceEqual("__classPrivateFieldSet"u8)
+                || name.Span.SequenceEqual("__rewriteRelativeImportExtension"u8)
+                    && program.Symbols.Program.ContentMapperExtensionRewrites.Any(r => r.Runtime && r.Source != r.Target))
             {
-                int minimum = name == Utf8Literals.ClassPrivateFieldGet ? 4 : 5;
+                int minimum = name == Utf8Literals.ClassPrivateFieldGet ? 4 : name == Utf8Literals.ClassPrivateFieldSet ? 5 : 4;
                 bool compatible = false;
                 foreach (var signature in await SignaturesAsync(await Values.GetAsync(symbol, cancellation), false, cancellation))
                     if (await Parameters.CountAsync(signature, cancellation) >= minimum)
@@ -74,7 +76,7 @@ internal sealed partial class Checker
                     node,
                     code,
                     code == DiagnosticCode.ThisSyntaxRequiresAnImportedHelperNamed1With2ParametersWhichIsNotCompatibleWithTheOneIn0ConsiderUpgradingYourVersionOf0
-                    ? [Utf8Literals.Tslib, name, name == Utf8Literals.ClassPrivateFieldGet ? Utf8Literals.Four : Utf8Literals.Five] : [Utf8Literals.Tslib, name]);
+                    ? [Utf8Literals.Tslib, name, name == Utf8Literals.ClassPrivateFieldSet ? Utf8Literals.Five : Utf8Literals.Four] : [Utf8Literals.Tslib, name]);
             }
             checkedExternalHelpers.Add((file, name));
         }

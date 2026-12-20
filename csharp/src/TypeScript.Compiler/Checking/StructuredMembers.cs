@@ -349,30 +349,16 @@ internal sealed class StructuredMembers(TypeContext context, CheckerSymbols symb
                         AddMember(symbol, baseIndex);
             }
         }
-        // Preserve the established member order: declared members first, then inherited members,
-        // each segment sorted by the checker's symbol order.
-        var declared = new List<Symbol>();
-        var inherited = new List<Symbol>();
-        foreach (var info in members.Values)
-            (info.BaseIndex < 0 ? declared : inherited).Add(info.Symbol);
-        order.SortSymbols(declared);
-        order.SortSymbols(inherited);
-        var infos = new MemberInfo[declared.Count + inherited.Count];
+        // Keep the insertion order used by the Go checker's member layout: declared members
+        // first, then inherited members, each in symbol-table order without re-sorting.
+        var infos = new MemberInfo[members.Count];
         var map = new Dictionary<Utf8String, MemberInfo>(infos.Length, Utf8StringComparer.Ordinal);
         int slot = 0;
-        foreach (var symbol in declared)
+        foreach (var info in members.Values)
         {
-            var info = members[symbol.Name];
             info.SlotIndex = slot;
             infos[slot++] = info;
-            map[symbol.Name] = info;
-        }
-        foreach (var symbol in inherited)
-        {
-            var info = members[symbol.Name];
-            info.SlotIndex = slot;
-            infos[slot++] = info;
-            map[symbol.Name] = info;
+            map[info.Symbol.Name] = info;
         }
         return new MemberLayout
         {
@@ -672,8 +658,7 @@ internal sealed class StructuredMembers(TypeContext context, CheckerSymbols symb
             else
                 properties = [];
         }
-        order.SortSymbols(properties.AsSpan(0, declaredCount));
-        order.SortSymbols(properties.AsSpan(declaredCount, inheritedCount));
+        order.SortSymbols(properties.AsSpan(0, total));
         cancellation.ThrowIfCancellationRequested();
         type.Properties = properties;
         type.CallSignatures = calls;

@@ -41,7 +41,7 @@ internal sealed partial class Checker
             var compilerOptions = program.Symbols.Program.Configuration.Options;
             if (compilerOptions.RewriteRelativeImportExtensions == true && compilerOptions.DisableDynamicImportExtensionRewriting != true
                 && specifier is not (StringLiteralNode or NoSubstitutionTemplateLiteralNode))
-                CheckDynamicImportExtensionRewriting(node);
+                await CheckDynamicImportExtensionRewritingAsync(node, cancellation).ConfigureAwait(false);
             var specifierType = await CachedExpressionAsync(specifier, 0, cancellation);
             Type? options = arguments.Count > 1 ? await CachedExpressionAsync(arguments[1], 0, cancellation) : null;
             for (int i = 2; i < arguments.Count; i++)
@@ -103,7 +103,7 @@ internal sealed partial class Checker
         return promise;
     }
 
-    private void CheckDynamicImportExtensionRewriting(SyntaxNode node)
+    private async ValueTask CheckDynamicImportExtensionRewritingAsync(SyntaxNode node, CancellationToken cancellation)
     {
         foreach (var rewrite in program.Symbols.Program.ContentMapperExtensionRewrites)
             if (!rewrite.Runtime && rewrite.Source != rewrite.Target)
@@ -111,6 +111,7 @@ internal sealed partial class Checker
                 Error(node, DiagnosticCode.NonLiteralImportPathsCannotBeRewrittenWhenAContentMapperUsesBothIncludeAndAnOutputExtensionsMappingSetDisableDynamicImportExtensionRewritingToDisableRewritingOfNonLiteralImportPaths);
                 return;
             }
+        await ExternalHelpersAsync(node, [Utf8Literals.RewriteRelativeImportExtension], cancellation).ConfigureAwait(false);
     }
 
     private void ImportCallGrammar(CallExpressionNode node)

@@ -612,7 +612,7 @@ public sealed partial class Parser
     {
         await ParseStack;
         int start = Pos;
-        SyntaxNode expression = await MemberExpressionCore(await PrimaryExpressionCore().ConfigureAwait(false), true).ConfigureAwait(false);
+        SyntaxNode expression = await LeftHandSideExpressionCore().ConfigureAwait(false);
         var heritage = expression as ExpressionWithTypeArgumentsNode
             ?? Finish(factory.NewExpressionWithTypeArguments(expression, await TypeArgumentsCore(false).ConfigureAwait(false)), start);
         if (!typeReference || heritage.Expression is null)

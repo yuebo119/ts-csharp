@@ -445,6 +445,7 @@ internal static class Utf8Literals
     internal static readonly Utf8String Result = "result"u8;
     internal static readonly Utf8String RetainedCompilerOwners = "Retained compiler owners"u8;
     internal static readonly Utf8String Return = "return"u8;
+    internal static readonly Utf8String RewriteRelativeImportExtension = "__rewriteRelativeImportExtension"u8;
     internal static readonly Utf8String RuRU = "ru-RU"u8;
     internal static readonly Utf8String RunInitializers = "__runInitializers"u8;
     internal static readonly Utf8String RuntimeAndOtherProcessWorkOutside = "Runtime and other process work (outside scopes)"u8;

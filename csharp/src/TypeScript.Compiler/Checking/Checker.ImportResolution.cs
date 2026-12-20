@@ -221,6 +221,30 @@ internal sealed partial class Checker
         return Utf8String.Empty;
     }
 
+    private static bool IsLiteralImportType(SyntaxNode node) =>
+        node is ImportTypeNode { Argument: LiteralTypeNode { Literal: StringLiteralNode } };
+
+    private static bool IsPartOfTypeOnlyImportOrExport(SyntaxNode node)
+    {
+        for (SyntaxNode? current = node; current is not null; current = current.Parent)
+            if (current switch
+            {
+                ImportSpecifierNode specifier => specifier.IsTypeOnly
+                    || specifier.Parent?.Parent is ImportClauseNode { PhaseModifier: SyntaxKind.TypeKeyword },
+                NamespaceImportNode ns => ns.Parent is ImportClauseNode { PhaseModifier: SyntaxKind.TypeKeyword },
+                ImportClauseNode clause => clause.PhaseModifier == SyntaxKind.TypeKeyword,
+                ImportEqualsDeclarationNode declaration => declaration.IsTypeOnly,
+                ExportSpecifierNode specifier => specifier.IsTypeOnly
+                    || specifier.Parent?.Parent is ExportDeclarationNode { IsTypeOnly: true },
+                ExportDeclarationNode declaration => declaration.IsTypeOnly
+                    && declaration.ModuleSpecifier is not null && declaration.ExportClause is null,
+                NamespaceExportNode ns => ns.Parent is ExportDeclarationNode { IsTypeOnly: true },
+                _ => false
+            })
+                return true;
+        return false;
+    }
+
     private void CheckResolvedImport(SyntaxNode location, SyntaxNode specifier, Utf8String name, SourceFileNode source,
         Programs.ModuleReference reference)
     {
@@ -285,9 +309,7 @@ internal sealed partial class Checker
             if (target.Mapping is not null)
                 ContentMapperRewrites.RewriteFileName(target.Syntax.FileName, resolvedRewrites, caseSensitive, out mappedSource);
         }
-        bool typeOnlyImport = import is ImportTypeNode
-            || import is ImportDeclarationNode { ImportClause: { } importClause } && SemanticSyntax.TypeOnly(importClause)
-            || import is ExportDeclarationNode { IsTypeOnly: true };
+        bool typeOnlyImport = IsLiteralImportType(location) || IsPartOfTypeOnlyImportOrExport(location);
         bool checkDeclarationRewrite = (options.Declaration == true || options.Composite == true)
             && (mappedSpecifier || mappedSource) && RelativeModulePath(name) && !source.IsDeclarationFile;
         if (target is not null && options.RewriteRelativeImportExtensions == true && !declarationExtension

@@ -203,6 +203,9 @@ public sealed partial class ConfigParser
         }
 
         var resolved = new List<MapperResolution>();
+        // Definitions whose package manifest failed still participate in extension validation,
+        // matching v7.1.2: their Name stays empty and they are dropped after validation.
+        var unresolved = new List<MapperDefinition>();
         foreach (var definition in definitions)
         {
             SyntaxNode? packageSyntaxNode = MapperProperty(definition.Index, "package"u8);
@@ -211,6 +214,7 @@ public sealed partial class ConfigParser
             if (packageResolution is null || packageResolution.FileName.IsEmpty)
             {
                 ErrorAt(packageSyntaxNode, Messages.The_content_mapper_package_0_could_not_be_resolved, definition.Package);
+                unresolved.Add(definition);
                 continue;
             }
             Utf8String logicalPackageDirectory = packageResolution.OriginalPath.IsEmpty
@@ -219,6 +223,7 @@ public sealed partial class ConfigParser
             {
                 ErrorAt(packageSyntaxNode, Messages.The_content_mapper_package_0_is_outside_the_open_workspace_and_will_not_be_loaded,
                     definition.Package);
+                unresolved.Add(definition);
                 continue;
             }
             Utf8String packageDirectory = packageResolution.FileName;
@@ -226,6 +231,7 @@ public sealed partial class ConfigParser
             if (packageBytes is null)
             {
                 ErrorAt(packageSyntaxNode, Messages.The_content_mapper_package_0_could_not_be_resolved, definition.Package);
+                unresolved.Add(definition);
                 continue;
             }
             JsonElement package;
@@ -239,6 +245,7 @@ public sealed partial class ConfigParser
             catch (JsonException)
             {
                 ErrorAt(packageSyntaxNode, Messages.The_package_json_of_the_content_mapper_package_0_could_not_be_parsed, definition.Package);
+                unresolved.Add(definition);
                 continue;
             }
             if (package.ValueKind != JsonValueKind.Object
@@ -247,6 +254,7 @@ public sealed partial class ConfigParser
                 || JsonStrings.GetString(name) == Utf8String.Empty)
             {
                 ErrorAt(packageSyntaxNode, Messages.The_package_json_of_the_content_mapper_package_0_does_not_specify_a_name, definition.Package);
+                unresolved.Add(definition);
                 continue;
             }
             if (!package.TryGetProperty("typescript"u8, out var typescript)
@@ -257,6 +265,7 @@ public sealed partial class ConfigParser
                 ErrorAt(packageSyntaxNode,
                     Messages.The_package_json_of_the_content_mapper_package_0_does_not_declare_a_typescript_contentMapper_object,
                     definition.Package);
+                unresolved.Add(definition);
                 continue;
             }
             if (!mapper.TryGetProperty("exec"u8, out var exec)
@@ -267,6 +276,7 @@ public sealed partial class ConfigParser
                 ErrorAt(packageSyntaxNode,
                     Messages.The_typescript_contentMapper_exec_of_the_content_mapper_package_0_must_be_a_non_empty_array_of_strings,
                     definition.Package);
+                unresolved.Add(definition);
                 continue;
             }
             Utf8String version = package.TryGetProperty("version"u8, out var versionValue) && versionValue.ValueKind == JsonValueKind.String
@@ -281,6 +291,7 @@ public sealed partial class ConfigParser
                 {
                     ErrorAt(packageSyntaxNode, Messages.Compiler_option_0_requires_a_value_of_type_1,
                         "typescript.contentMapper.extensions"u8, Utf8Literals.StringArray);
+                    unresolved.Add(definition);
                     continue;
                 }
             }
@@ -292,6 +303,7 @@ public sealed partial class ConfigParser
                     ErrorAt(packageSyntaxNode,
                         Messages.The_typescript_contentMapper_outputExtensions_of_the_content_mapper_package_0_must_be_an_object_with_string_values,
                         definition.Package);
+                    unresolved.Add(definition);
                     continue;
                 }
                 bool invalid = false;
@@ -319,7 +331,10 @@ public sealed partial class ConfigParser
                     }
                 }
                 if (invalid)
+                {
+                    unresolved.Add(definition);
                     continue;
+                }
             }
             resolved.Add(new(
                 definition,
@@ -332,6 +347,8 @@ public sealed partial class ConfigParser
                 manifestExtensions,
                 manifestOutputExtensions));
         }
+        foreach (var definition in unresolved)
+            resolved.Add(new(definition, Utf8String.Empty, Utf8String.Empty, Utf8String.Empty, [], null, false, null, null));
 
         bool ignoreCase = !fileSystem.CaseSensitive;
         Utf8String CanonicalExtension(Utf8String extension) => ignoreCase ? extension.ToLowerInvariant() : extension;
@@ -344,8 +361,9 @@ public sealed partial class ConfigParser
             Utf8String[]? extensions = definition.Extensions ?? resolution.ManifestExtensions;
             if (extensions is null)
             {
-                ErrorAt(MapperProperty(definition.Index, "package"u8),
-                    Messages.Content_mapper_0_must_specify_extensions_in_tsconfig_or_its_package_manifest, definition.Package);
+                if (!resolution.Name.IsEmpty)
+                    ErrorAt(MapperProperty(definition.Index, "package"u8),
+                        Messages.Content_mapper_0_must_specify_extensions_in_tsconfig_or_its_package_manifest, definition.Package);
                 continue;
             }
             var outputExtensions = definition.OutputExtensionsDeclared
@@ -437,6 +455,8 @@ public sealed partial class ConfigParser
         for (int i = 0; i < entries.Count; i++)
         {
             var entry = entries[i];
+            if (entry.Resolution.Name.IsEmpty)
+                continue;
             var definition = entry.Resolution.Definition;
             var extensions = validExtensionsByEntry[i];
             foreach (Utf8String sourceExtension in extensions)

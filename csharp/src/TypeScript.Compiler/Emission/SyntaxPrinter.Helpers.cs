@@ -65,8 +65,15 @@ public sealed partial class SyntaxPrinter
 
     private static int CompareHelperPriority(EmitHelper left, EmitHelper right)
     {
-        int rank = (left.Priority is null ? 0 : 1).CompareTo(right.Priority is null ? 0 : 1);
-        return rank != 0 ? rank : Nullable.Compare(left.Priority, right.Priority);
+        if (ReferenceEquals(left, right))
+            return 0;
+        if (left.Priority == right.Priority)
+            return 0;
+        if (left.Priority is null)
+            return 1;
+        if (right.Priority is null)
+            return -1;
+        return left.Priority.Value.CompareTo(right.Priority.Value);
     }
 
     private void WriteLines(Utf8String text)

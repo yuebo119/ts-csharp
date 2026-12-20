@@ -69,7 +69,7 @@ internal sealed partial class Checker : ITypePropertyHost, ITypeViewHost, ICompo
     }
 
     public ValueTask<Symbol?> IntersectionPropertyAsync(UnionOrIntersectionType type, Utf8String name, CancellationToken cancellation) =>
-        Properties.PropertyAsync(type, name, skipAugment: true, cancellation: cancellation);
+        Properties.CompositePropertyAsync(type, name, skipAugment: true, cancellation: cancellation);
 
     public bool IsArray(Type type) => Instantiation.IsArrayType(type);
 

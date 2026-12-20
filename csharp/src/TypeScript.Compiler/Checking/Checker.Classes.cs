@@ -30,6 +30,10 @@ internal sealed partial class Checker
         CheckDeclarationName(node);
         MarkPrivateIdentifierScopes(node);
         ExportedDeclaration(node, true);
+        if (LegacyDecorators && (node as IModifiedNode)?.Modifiers?.OfType<DecoratorNode>().FirstOrDefault() is { } firstDecorator
+            && PropertyInitialization.Members(node).Any(m => SemanticSyntax.IsStatic(m) && SemanticSyntax.Name(m) is PrivateIdentifierNode))
+            Error(firstDecorator,
+                DiagnosticCode.ClassDecoratorsCanTBeUsedWithStaticPrivateIdentifierConsiderRemovingTheExperimentalDecorator);
         await CheckDecoratorsAsync(node, cancellation).ConfigureAwait(false);
         if (!expression)
             await CheckMergedExportsAsync(node, cancellation).ConfigureAwait(false);
@@ -380,7 +384,7 @@ internal sealed partial class Checker
         var type = (InterfaceType)await Declared.GetAsync(program.Symbols.Declaration(node.Parent!)!, cancellation).ConfigureAwait(false);
         if (ClassBases.BaseNode(type) is not { } baseNode)
             return;
-        bool extendsNull = baseNode.Expression?.Kind == SyntaxKind.NullKeyword;
+        bool extendsNull = await ClassBases.ConstructorAsync(type, cancellation).ConfigureAwait(false) == context.NullWideningType;
         var super = ImmediateNodes(
             node.Body,
             false).OfType<CallExpressionNode>().FirstOrDefault(c => c.Expression?.Kind == SyntaxKind.SuperKeyword);

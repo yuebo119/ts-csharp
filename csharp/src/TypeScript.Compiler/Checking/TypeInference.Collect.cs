@@ -15,7 +15,7 @@ internal sealed partial class TypeInference
         internal bool Bivariant { get; set; }
         internal Type? PropagationType { get; set; }
         internal ExpandingFlags Expanding { get; set; }
-        internal Dictionary<(uint Source, uint Target), InferencePriority> Visited { get; } = [];
+        internal Dictionary<(uint Source, uint Target, InferencePriority Priority, bool Contravariant, bool Bivariant), InferencePriority> Visited { get; } = [];
         internal List<Type> Sources { get; } = [];
         internal List<Type> Targets { get; } = [];
     }
@@ -60,10 +60,7 @@ internal sealed partial class TypeInference
         if (source.Alias is { } sourceAlias && target.Alias is { } targetAlias && sourceAlias.Symbol == targetAlias.Symbol)
         {
             if (sourceAlias.TypeArguments.Count != 0 || targetAlias.TypeArguments.Count != 0)
-            {
-                var args = await host.AliasInferenceArgumentsAsync(sourceAlias, targetAlias, cancellation).ConfigureAwait(false);
-                await ArgumentsAsync(state, args.Source, args.Target, args.Variances, cancellation).ConfigureAwait(false);
-            }
+                await OnceAliasAsync(state, source, target, cancellation).ConfigureAwait(false);
             return;
         }
         if (source == target && source is UnionOrIntersectionType same)
@@ -169,10 +166,7 @@ internal sealed partial class TypeInference
             && (source.ObjectFlags & target.ObjectFlags & ObjectFlags.Reference) != 0
             && (sourceReference.Target == targetReference.Target || host.IsArray(source) && host.IsArray(target))
             && !(sourceReference.Node is not null && targetReference.Node is not null))
-            await ArgumentsAsync(state, await host.TypeArgumentsAsync(sourceReference, cancellation).ConfigureAwait(false),
-                await host.TypeArgumentsAsync(targetReference, cancellation).ConfigureAwait(false),
-                await host.InferenceVariancesAsync((TypeReference)sourceReference.Target!, cancellation).ConfigureAwait(false),
-                cancellation).ConfigureAwait(false);
+            await OnceReferenceAsync(state, source, target, cancellation).ConfigureAwait(false);
         else if (source is IndexType sourceIndex && target is IndexType targetIndex)
             await ContraAsync(state, sourceIndex.Target, targetIndex.Target, cancellation).ConfigureAwait(false);
         else if ((Literal(source) || (source.Flags & TypeFlags.String) != 0) && target is IndexType targetKeys)
@@ -245,17 +239,25 @@ internal sealed partial class TypeInference
     private ValueTask OnceObjectsAsync(State state, Type source, Type target, CancellationToken cancellation)
         => OnceCoreAsync(state, source, target, OnceKind.Objects, null, null, null, cancellation);
 
+    private ValueTask OnceAliasAsync(State state, Type source, Type target, CancellationToken cancellation)
+        => OnceCoreAsync(state, source, target, OnceKind.Alias, null, null, null, cancellation);
+
+    private ValueTask OnceReferenceAsync(State state, Type source, Type target, CancellationToken cancellation)
+        => OnceCoreAsync(state, source, target, OnceKind.Reference, null, null, null, cancellation);
+
     private enum OnceKind : byte
     {
         Conditional,
         GenericMapped,
         Objects,
+        Alias,
+        Reference,
     }
 
     private async ValueTask OnceCoreAsync(State state, Type source, Type target, OnceKind kind, ConditionalType? conditional,
         MappedType? sourceMap, MappedType? targetMap, CancellationToken cancellation)
     {
-        var key = (source.Id, target.Id);
+        var key = (source.Id, target.Id, state.Priority, state.Contravariant, state.Bivariant);
         if (state.Visited.TryGetValue(key, out var previous))
         {
             state.InferencePriority = Min(state.InferencePriority, previous);
@@ -282,6 +284,18 @@ internal sealed partial class TypeInference
                         break;
                     case OnceKind.GenericMapped:
                         await GenericMappedAsync(state, sourceMap!, targetMap!, cancellation).ConfigureAwait(false);
+                        break;
+                    case OnceKind.Alias:
+                    {
+                        var args = await host.AliasInferenceArgumentsAsync(source.Alias!, target.Alias!, cancellation).ConfigureAwait(false);
+                        await ArgumentsAsync(state, args.Source, args.Target, args.Variances, cancellation).ConfigureAwait(false);
+                        break;
+                    }
+                    case OnceKind.Reference:
+                        await ArgumentsAsync(state, await host.TypeArgumentsAsync((TypeReference)source, cancellation).ConfigureAwait(false),
+                            await host.TypeArgumentsAsync((TypeReference)target, cancellation).ConfigureAwait(false),
+                            await host.InferenceVariancesAsync((TypeReference)((TypeReference)source).Target!, cancellation).ConfigureAwait(false),
+                            cancellation).ConfigureAwait(false);
                         break;
                     default:
                         await ObjectsAsync(state, source, target, cancellation).ConfigureAwait(false);

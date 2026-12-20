@@ -12,29 +12,44 @@ internal sealed class ConfigSyntax
 {
     public SourceFileNode Source { get; }
     public JsonElement Root { get; }
+    public IReadOnlyList<Diagnostic> ParseDiagnostics => Source.ParseDiagnostics;
+    public IReadOnlyList<Diagnostic> ConversionDiagnostics { get; }
     internal bool HasObjectRoot => root is ObjectLiteralExpressionNode;
     private readonly SyntaxNode? root;
+    private static readonly JsonElement EmptyRoot = CreateEmptyRoot();
+    private static JsonElement CreateEmptyRoot()
+    {
+        using var document = JsonDocument.Parse("{}");
+        return document.RootElement.Clone();
+    }
 
-    public ConfigSyntax(Utf8String fileName, byte[] bytes, List<Diagnostic> errors, CancellationToken cancellation)
-        : this(fileName, new SourceText(SourceEncoding.DecodeBytes(bytes)), errors, cancellation) { }
+    public ConfigSyntax(Utf8String fileName, byte[] bytes, CancellationToken cancellation, bool extended = false)
+        : this(fileName, new SourceText(SourceEncoding.DecodeBytes(bytes)), cancellation, extended) { }
 
-    public ConfigSyntax(Utf8String fileName, SourceText sourceText, List<Diagnostic> errors, CancellationToken cancellation,
-        bool includeSyntaxDiagnostics = true)
+    public ConfigSyntax(Utf8String fileName, SourceText sourceText, CancellationToken cancellation, bool extended = false)
     {
         Source = Parser.ParseSourceFile(new(fileName, ScriptKind.JSON), sourceText, cancellation);
-        if (includeSyntaxDiagnostics) errors.AddRange(Source.ParseDiagnostics.Select(d => d with { FileName = fileName }));
+        // Extended configs with syntax errors stop before conversion, matching ParseExtendedConfig.
+        if (extended && Source.ParseDiagnostics.Count != 0)
+        {
+            ConversionDiagnostics = [];
+            Root = EmptyRoot;
+            root = null;
+            return;
+        }
+        var conversion = new List<(int Pos, Diagnostic Diagnostic)>();
         void ConversionError(DiagnosticMessage message, SyntaxNode? node)
         {
-            // Parser recovery already explains malformed syntax. Report conversion-only
-            // errors on otherwise parsed JSON rather than cascading at synthetic nodes.
-            if (!includeSyntaxDiagnostics || Source.ParseDiagnostics.Count == 0)
-                errors.Add(node is not null && !includeSyntaxDiagnostics
-                    ? new(message, node.Pos, node.End - node.Pos, []) { FileName = fileName } : Diagnostic(message, node));
+            // Conversion errors mirror convertConfigFileToObject: they keep the recovered
+            // node span even when the JSON parser reported syntax diagnostics.
+            conversion.Add((node?.Pos ?? 0, node is not null
+                ? new(message, node.Pos, node.End - node.Pos, []) { FileName = fileName } : Diagnostic(message, node)));
         }
         root = Source.Statements?.FirstOrDefault() is ExpressionStatementNode statement ? statement.Expression : null;
         if (root is not null && root is not ObjectLiteralExpressionNode)
         {
-            errors.Add(Diagnostic(Messages.The_root_value_of_a_0_file_must_be_an_object, root, ["tsconfig.json"u8]));
+            var baseName = CompilerPath.BaseName(fileName) == Utf8Literals.JsconfigJson ? Utf8Literals.JsconfigJson : Utf8String.Copy("tsconfig.json"u8);
+            conversion.Add((root.Pos, Diagnostic(Messages.The_root_value_of_a_0_file_must_be_an_object, root, [baseName])));
             root = null;
         }
         using var buffer = new MemoryStream();
@@ -84,7 +99,6 @@ internal sealed class ConfigSyntax
                                         ConversionError(Messages.Property_assignment_expected, property);
                                         continue;
                                     }
-                                    CheckDoubleQuoted(property.Name);
                                     pending.Push((property.Initializer, name, 0));
                                 }
                                 else
@@ -164,9 +178,11 @@ internal sealed class ConfigSyntax
             }
         }
         Root = JsonStrings.Parse(buffer);
+        // The writer stack emits nodes in reverse, so restore source order for conversion errors.
+        ConversionDiagnostics = conversion.OrderBy(entry => entry.Pos).Select(entry => entry.Diagnostic).ToArray();
         void CheckDoubleQuoted(SyntaxNode? node)
         {
-            if (node is null || !includeSyntaxDiagnostics)
+            if (node is null)
                 return;
             int start = Start(node);
             if (start >= Source.Source.Bytes.Length || Source.Source.Bytes.Span[start] != '"')

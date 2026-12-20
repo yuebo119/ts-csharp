@@ -102,8 +102,6 @@ public static class CompilerPath
     public static Utf8String Normalize(Utf8String path)
     {
         path = NormalizeSlashes(path);
-        if (path.Length == 2 && IsAsciiLetter(path[0]) && path[1] == ':')
-            return path;
         int root = RootLength(path);
         // Normalization cannot grow the path except to add a separator to a bare root.
         int capacity = checked(path.Length + 1);

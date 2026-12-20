@@ -79,6 +79,10 @@ public static partial class OptionDefinitions
     private static readonly Lazy<FrozenDictionary<Utf8String, OptionDefinition>> WatchNames = new(() => Names(OptionGroup.Watch));
     private static readonly Lazy<FrozenDictionary<Utf8String, OptionDefinition>> AcquisitionNames =
         new(() => Names(OptionGroup.TypeAcquisition));
+    private static readonly Lazy<FrozenDictionary<Utf8String, OptionDefinition>> CompilerFullNames = new(() => FullNames(OptionGroup.Compiler));
+    private static readonly Lazy<FrozenDictionary<Utf8String, OptionDefinition>> BuildFullNames = new(() => FullNames(OptionGroup.Build));
+    private static readonly Lazy<FrozenDictionary<Utf8String, OptionDefinition>> WatchFullNames = new(() => FullNames(OptionGroup.Watch));
+    private static readonly Lazy<FrozenDictionary<Utf8String, OptionDefinition>> AcquisitionFullNames = new(() => FullNames(OptionGroup.TypeAcquisition));
 
     private static FrozenDictionary<Utf8String, OptionDefinition> Names(OptionGroup group)
     {
@@ -98,6 +102,21 @@ public static partial class OptionDefinitions
                 : group == OptionGroup.Watch
                     ? WatchNames
                     : group == OptionGroup.TypeAcquisition ? AcquisitionNames : CompilerNames).Value.GetValueOrDefault(name);
+
+    public static OptionDefinition? FindFullName(Utf8String name, OptionGroup group) =>
+            group == OptionGroup.Build
+                ? BuildFullNames.Value.GetValueOrDefault(name)
+                : group == OptionGroup.Watch
+                    ? WatchFullNames.Value.GetValueOrDefault(name)
+                    : group == OptionGroup.TypeAcquisition ? AcquisitionFullNames.Value.GetValueOrDefault(name) : CompilerFullNames.Value.GetValueOrDefault(name);
+
+    private static FrozenDictionary<Utf8String, OptionDefinition> FullNames(OptionGroup group)
+    {
+        var names = new Dictionary<Utf8String, OptionDefinition>(Utf8StringComparer.OrdinalIgnoreCase);
+        foreach (var option in All.Where(o => o.Group == group))
+            names[option.Name] = option;
+        return names.ToFrozenDictionary(Utf8StringComparer.OrdinalIgnoreCase);
+    }
 
     public static OptionDefinition? Suggest(Utf8String name, OptionGroup group)
     {
@@ -374,7 +393,7 @@ internal static class OptionValues
             if (element ? definition.ElementIsFilePath : definition.IsFilePath)
             {
                 Utf8String path = PathValue(text, directory);
-                if (CompilerPath.IsNetworkPath(path) || CompilerPath.IsNetworkPath(CompilerPath.NormalizeSlashes(text)))
+                if (CompilerPath.IsNetworkPath(path))
                 {
                     error(Messages.Network_path_0_is_not_supported, [text]);
                     return null;
@@ -429,7 +448,9 @@ public sealed class CommandLineParser(IFileSystem fileSystem, Utf8String current
                 }
                 if (arg[0] != '-')
                 {
-                    files.Add(arg);
+                    // v7.1.2: ParseCommandLine roots file names, while ParseBuildCommandLine
+                    // (build: true) keeps project paths as written.
+                    files.Add(resolvePaths && !build ? CompilerPath.Resolve(currentDirectory, arg) : arg);
                     continue;
                 }
                 Utf8String name = arg[(arg.StartsWith("--"u8, StringComparison.Ordinal) ? 2 : 1)..];
@@ -438,7 +459,7 @@ public sealed class CommandLineParser(IFileSystem fileSystem, Utf8String current
                     build ? OptionGroup.Build : OptionGroup.Compiler) ?? OptionDefinitions.Find(name, OptionGroup.Watch);
                 if (definition is null)
                 {
-                    var alternate = OptionDefinitions.Find(name, build ? OptionGroup.Compiler : OptionGroup.Build);
+                    var alternate = OptionDefinitions.FindFullName(name, build ? OptionGroup.Compiler : OptionGroup.Build);
                     if (alternate is null
                         && OptionDefinitions.Suggest(name, build ? OptionGroup.Build : OptionGroup.Compiler) is { } suggestion)
                     {

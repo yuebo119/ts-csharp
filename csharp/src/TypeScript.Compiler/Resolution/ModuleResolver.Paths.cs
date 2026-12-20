@@ -84,7 +84,7 @@ public sealed partial class ModuleResolver
             if (candidates.Length == 0)
             {
                 if ((ext & Extensions.TypeScript) != 0 && resolver.IsOwnExtension(original)
-                    && TryFile(stem + original) is { } extra)
+                    && TryFile(stem + original, original) is { } extra)
                     return new(extra, original, UsingExtraExtension: true);
                 if ((ext & Extensions.Declaration) != 0 && !CompilerPath.IsDeclarationFile(stem + original))
                 {
@@ -115,13 +115,24 @@ public sealed partial class ModuleResolver
             : (extension == ".ts"u8 || extension == ".tsx"u8 || extension == ".mts"u8 || extension == ".cts"u8) ? Extensions.TypeScript
             : extension == Utf8Literals.Json ? Extensions.Json : Extensions.JavaScript;
 
-        private Utf8String? TryFile(Utf8String candidate)
+        // Go TryGetExtensionFromPath: only a known TS/JS/JSON extension counts as an explicit
+        // extension in a paths substitution; foreign extensions (content-mapper registrations)
+        // resolve through the extra-extension lookup instead.
+        private static Utf8String KnownExtension(Utf8String path)
         {
-            Utf8String ext = Extension(candidate);
-            if (!IsTypeScript(ext) && !(ext == ".js"u8 || ext == ".jsx"u8 || ext == ".mjs"u8 || ext == ".cjs"u8 || ext == ".json"u8))
-                ext = Utf8String.Empty;
-            if (ext.IsEmpty && resolver.AllContentMapperExtensions.Length != 0)
-                ext = ContentMapperMatcher.LongestExtension(candidate, resolver.AllContentMapperExtensions, caseSensitive: resolver.fs.CaseSensitive);
+            foreach (Utf8String ext in new Utf8String[] { Utf8Literals.DTs, Utf8Literals.DMts, Utf8Literals.DCts, Utf8Literals.Mjs, Utf8Literals.Mts, Utf8Literals.Cjs, Utf8Literals.Cts, Utf8Literals.Ts, Utf8Literals.Js, Utf8Literals.Tsx, Utf8Literals.Jsx, Utf8Literals.Json })
+                if (path.Length > ext.Length && path.EndsWith(ext, StringComparison.Ordinal))
+                    return ext;
+            return Utf8String.Empty;
+        }
+
+        private Utf8String? TryFile(Utf8String candidate, Utf8String extension = default)
+        {
+            // Go tryFile: an explicitly supplied extension only survives when it is a content
+            // mapper registration; otherwise the known extension of the candidate path is used.
+            Utf8String ext = extension;
+            if (ext.IsEmpty || !resolver.IsContentMapperExtension(ext))
+                ext = KnownExtension(candidate);
             Utf8String[]? suffixes = options.ModuleSuffixes;
             foreach (Utf8String suffix in suffixes is { Length: > 0 } ? suffixes : [Utf8String.Empty])
             {
@@ -303,7 +314,7 @@ public sealed partial class ModuleResolver
                 Utf8String candidate = CompilerPath.Resolve(
                     directory,
                     index < 0 ? substitution : substitution[..index] + star + substitution[(index + 1)..]);
-                Utf8String extension = Extension(substitution);
+                Utf8String extension = KnownExtension(substitution);
                 Trace(Utf8Literals.Substitution, candidate, substitution);
                 Message(Messages.Trying_substitution_0_candidate_module_location_Colon_1, substitution,
                     index < 0 ? substitution : substitution[..index] + star + substitution[(index + 1)..]);

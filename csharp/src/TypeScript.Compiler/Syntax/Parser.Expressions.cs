@@ -190,6 +190,8 @@ public sealed partial class Parser
             left = (await ArrowCore(allowArrowReturnType).ConfigureAwait(false));
         else
             left = (await UnaryExpressionCore(minimum <= 2).ConfigureAwait(false));
+        if (!assignmentComplete && minimum <= 2 && left is IdentifierNode recovered && Token == K.EqualsGreaterThanToken)
+            return await SimpleArrowCore(start, recovered, allowArrowReturnType).ConfigureAwait(false);
         int lastBinaryPrecedence = int.MaxValue;
         SyntaxNode lastOperand = left;
         while (true)
@@ -431,9 +433,27 @@ public sealed partial class Parser
         }
     }
 
-    private async ValueTask<SyntaxNode> ArrowCore(bool allowReturnType = true)
+    private async ValueTask<SyntaxNode> SimpleArrowCore(int start, IdentifierNode parameter, bool allowReturnType)
     {
-        await ParseStack;
+        // Go parseSimpleArrowFunctionExpression: a bare identifier followed by `=>` becomes a
+        // parameter declaration whose position is the identifier's own position.
+        int parameterStart = parameter.Pos;
+        var declaration = Finish(factory.NewParameterDeclaration(null, null, parameter, null, null, null), parameterStart);
+        var parameters = new NodeList([declaration], parameterStart, Pos);
+        TokenNode arrow = ExpectedToken(K.EqualsGreaterThanToken);
+        NodeFlags old = context;
+        context = old & ~(NodeFlags.YieldContext | NodeFlags.AwaitContext);
+        bool missingBlock = Token is not (K.SemicolonToken or K.FunctionKeyword or K.ClassKeyword)
+            && StartsStatement() && (Token == K.AtToken || !StartsExpression());
+        SyntaxNode body = Token == K.OpenBraceToken || missingBlock
+            ? (await BlockCore(missingBlock).ConfigureAwait(false))
+            : (await ExpressionCore(2, allowReturnType).ConfigureAwait(false));
+        context = old;
+        return Finish(factory.NewArrowFunction(null, null, parameters, null, null, arrow, body), start);
+    }
+
+    private async ValueTask<SyntaxNode> ArrowCore(bool allowReturnType = true)
+    {        await ParseStack;
         int start = Pos;
         TokenFlags trivia = scanner.Flags;
         allowReturnType |= ArrowCertainty() > 0;
@@ -487,7 +507,7 @@ public sealed partial class Parser
             case K.MinusMinusToken:
                 Next();
                 SyntaxNode operand = kind is K.PlusPlusToken or K.MinusMinusToken
-                    ? await MemberExpressionCore(await PrimaryExpressionCore().ConfigureAwait(false), true).ConfigureAwait(false)
+                    ? await LeftHandSideExpressionCore().ConfigureAwait(false)
                     : await UnaryExpressionCore(simple: true).ConfigureAwait(false);
                 return Finish(factory.NewPrefixUnaryExpression(kind, operand), start);
             case K.DeleteKeyword:
@@ -540,7 +560,7 @@ public sealed partial class Parser
                 return await JsxElementCore(true, mustBeUnary: simple).ConfigureAwait(false);
         }
 
-        SyntaxNode left = await MemberExpressionCore(await PrimaryExpressionCore().ConfigureAwait(false), true).ConfigureAwait(false);
+        SyntaxNode left = await LeftHandSideExpressionCore().ConfigureAwait(false);
         if (!LineBreak && Token is K.PlusPlusToken or K.MinusMinusToken)
         {
             K op = Token;
@@ -549,6 +569,41 @@ public sealed partial class Parser
         }
 
         return left;
+    }
+
+    // Go parseLeftHandSideExpressionOrHigher: `import` is only recognised as a call or
+    // meta-property at this level, never as a primary expression (so `new import.source(...)`
+    // reports Expression expected and recovers with a missing identifier).
+    private async ValueTask<SyntaxNode> LeftHandSideExpressionCore()
+    {
+        if (Token == K.ImportKeyword)
+        {
+            if (Peek(static parser => parser.Next() is K.OpenParenToken or K.LessThanToken))
+            {
+                int keywordStart = Pos;
+                sourceFlags |= NodeFlags.PossiblyContainsDynamicImport;
+                var keyword = factory.NewKeywordExpression(K.ImportKeyword);
+                Next();
+                return await MemberExpressionCore(Finish(keyword, keywordStart), true).ConfigureAwait(false);
+            }
+            if (Peek(static parser => parser.Next() is K.DotToken))
+            {
+                int metaStart = Pos;
+                Next();
+                Next();
+                var metaName = ParseImportMetaPropertyName();
+                var meta = Finish(factory.NewMetaProperty(K.ImportKeyword, metaName), metaStart);
+                if (metaName.Text.Span.SequenceEqual("defer"u8) || metaName.Text.Span.SequenceEqual("source"u8))
+                {
+                    if (Token is K.OpenParenToken or K.LessThanToken)
+                        sourceFlags |= NodeFlags.PossiblyContainsDynamicImport;
+                }
+                else
+                    sourceFlags |= NodeFlags.PossiblyContainsImportMeta;
+                return await MemberExpressionCore(meta, true).ConfigureAwait(false);
+            }
+        }
+        return await MemberExpressionCore(await PrimaryExpressionCore().ConfigureAwait(false), true).ConfigureAwait(false);
     }
 
     private async ValueTask<SyntaxNode> PrimaryExpressionCore()
@@ -603,7 +658,7 @@ public sealed partial class Parser
                 var modifiers = await ModifiersCore().ConfigureAwait(false);
                 if (Token == K.ClassKeyword)
                     return await ClassCore(true, modifiers, start).ConfigureAwait(false);
-                Error(Messages.Expression_expected);
+                ErrorAt(Messages.Expression_expected, Pos, 0);
                 return Finish(factory.NewIdentifier(Utf8String.Empty), Pos, Pos);
             case K.NewKeyword:
                 Next();
@@ -623,25 +678,6 @@ public sealed partial class Parser
                         source.Text[construct.Pos..construct.End].Trim());
                 NodeList? args = Token == K.OpenParenToken ? (await ArgumentsCore().ConfigureAwait(false)) : null;
                 return Finish(factory.NewNewExpression(construct, types, args), start);
-            case K.ImportKeyword when Peek(static parser => parser.Next() is K.OpenParenToken or K.LessThanToken or K.DotToken):
-                if (!Peek(static parser => parser.Next() is K.OpenParenToken or K.DotToken or K.LessThanToken))
-                {
-                    Error(Messages.Expression_expected);
-                    return Finish(factory.NewIdentifier(Utf8String.Empty), Pos, Pos);
-                }
-                Next();
-                if (Take(K.DotToken))
-                {
-                    var metaName = Identifier(true);
-                    if (metaName.Text != Utf8Literals.Defer)
-                        sourceFlags |= NodeFlags.PossiblyContainsImportMeta;
-                    else if (Token is K.OpenParenToken or K.LessThanToken)
-                        sourceFlags |= NodeFlags.PossiblyContainsDynamicImport;
-                    return Finish(factory.NewMetaProperty(K.ImportKeyword, metaName), start);
-                }
-
-                sourceFlags |= NodeFlags.PossiblyContainsDynamicImport;
-                return Finish(factory.NewKeywordExpression(K.ImportKeyword), start);
             case K.OpenParenToken:
                 TokenFlags trivia = scanner.Flags;
                 Next();
