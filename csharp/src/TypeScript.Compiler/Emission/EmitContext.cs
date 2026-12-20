@@ -39,6 +39,7 @@ public sealed partial class EmitContext
 
     private readonly RefMap<SyntaxNode, SyntaxNode> originals = new();
     private readonly RefMap<SyntaxNode, NodeData> nodes = new();
+    private RefMap<SyntaxNode, NodeList>? displayTypeArguments;
     private RefMap<SyntaxNode, NodeList>? modifiersOverrides;
     private OverrideEntry[]? overrideTable;
     private int overrideCount;
@@ -97,8 +98,19 @@ public sealed partial class EmitContext
         }
         else if (nodes.TryGet(original) is { } data)
             nodes.Set(node, data.Clone());
+        if (displayTypeArguments?.TryGet(original) is { } display)
+            (displayTypeArguments ??= new()).Set(node, display);
         originals.Set(node, original);
     }
+
+    // Display type arguments are printed with an identifier or signature node without
+    // becoming part of the type syntax (for example, C<string>.x in hover text).
+    public NodeList? DisplayTypeArguments(SyntaxNode node) => displayTypeArguments?.TryGet(node);
+
+    public void SetDisplayTypeArguments(SyntaxNode node, NodeList typeArguments) =>
+        (displayTypeArguments ??= new()).Set(node, typeArguments);
+
+    public void ClearDisplayTypeArguments() => displayTypeArguments = null;
 
     // Transform-phase allocation attribution frames (diagnostics only).
     private readonly List<long> transformAllocationStack = [];

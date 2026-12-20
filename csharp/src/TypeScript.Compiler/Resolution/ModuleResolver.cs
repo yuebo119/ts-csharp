@@ -24,6 +24,7 @@ public sealed record ResolvedModule(Utf8String FileName = default, Utf8String Ex
     internal bool IsArbitraryExtension => IsResolved && !UsingExtraExtension
         && !(Extension == ".ts"u8 || Extension == ".tsx"u8 || Extension == ".d.ts"u8 || Extension == ".mts"u8 || Extension == ".d.mts"u8 || Extension == ".cts"u8 || Extension == ".d.cts"u8 || Extension == ".js"u8 || Extension == ".jsx"u8 || Extension == ".mjs"u8 || Extension == ".cjs"u8 || Extension == ".json"u8);
     public bool Primary { get; init; }
+    public bool IsCustomResolution { get; init; }
     public Utf8String UnclaimedContentMapperFile { get; init; } = Utf8String.Empty;
     public Utf8String AlternateResult { get; init; } = Utf8String.Empty;
     public IReadOnlyList<Diagnostic> Diagnostics { get; init; } = [];
@@ -53,6 +54,40 @@ public sealed partial class ModuleResolver
     public Utf8String ResolutionKind { get; }
     internal Utf8String RedirectConfig { get; init; }
     internal ContentMapperMatcher? ContentMapperFileMatcher { get; init; }
+    internal IReadOnlySet<Utf8String>? ProjectReferenceSources { get; init; }
+    internal Utf8String[] ProjectReferenceExtensions { get; init; } = [];
+    private Utf8String[]? allContentMapperExtensions;
+    internal Utf8String[] AllContentMapperExtensions
+    {
+        get
+        {
+            if (allContentMapperExtensions is not null)
+                return allContentMapperExtensions;
+            if (ProjectReferenceExtensions.Length == 0)
+                return allContentMapperExtensions = extraExtensions;
+            var list = new List<Utf8String>(extraExtensions);
+            var seen = new HashSet<Utf8String>(extraExtensions, Utf8StringComparer.Ordinal);
+            foreach (Utf8String extension in ProjectReferenceExtensions)
+                if (seen.Add(extension))
+                    list.Add(extension);
+            return allContentMapperExtensions = list.ToArray();
+        }
+    }
+    internal bool IsOwnExtension(Utf8String extension)
+    {
+        foreach (Utf8String own in extraExtensions)
+            if (own == extension)
+                return true;
+        return false;
+    }
+    internal bool IsProjectReferenceExtension(Utf8String extension)
+    {
+        foreach (Utf8String reference in ProjectReferenceExtensions)
+            if (reference == extension)
+                return true;
+        return false;
+    }
+    internal bool IsProjectReferenceSource(Utf8String path) => ProjectReferenceSources?.Contains(path) == true;
     internal bool? TraceOverride { get; init; }
     internal Func<Utf8String, Utf8String, ReferenceResolutionMode, (bool Found, ResolvedModule? Result)>? StaticModuleLookup { get; init; }
     internal bool StaticModuleFallback { get; init; } = true;
@@ -132,7 +167,7 @@ public sealed partial class ModuleResolver
         if (!typeReference && HasModuleOverride)
         {
             var (handled, overrideResult) = await ResolveModuleOverrideAsync(name, directory, mode, cancellation).ConfigureAwait(false);
-            if (handled) return overrideResult;
+            if (handled) return overrideResult with { IsCustomResolution = true };
         }
         bool inferred = typeReference && containingFile.EndsWith("__inferred type names__.ts"u8, StringComparison.Ordinal);
         var key = (name, fs.CaseSensitive ? directory : directory.ToLowerInvariant(), mode, typeReference, inferred);
@@ -174,7 +209,7 @@ public sealed partial class ModuleResolver
         if (HasModuleOverride)
         {
             var (handled, overrideResult) = await ResolveModuleOverrideAsync(name, directory, mode, cancellation).ConfigureAwait(false);
-            if (handled) return overrideResult;
+            if (handled) return overrideResult with { IsCustomResolution = true };
         }
         var key = (name, fs.CaseSensitive ? directory : directory.ToLowerInvariant(), mode, false, false);
         long version;

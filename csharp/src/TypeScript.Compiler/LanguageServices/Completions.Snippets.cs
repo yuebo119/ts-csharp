@@ -29,7 +29,7 @@ public sealed partial class LanguageServiceDocument
             var (present, decorators, erase) = await PresentMemberModifiersAsync();
             bool abstractMember = (present & ModifierFlags.Abstract) != 0 && SemanticSyntax.HasModifier(owner, K.AbstractKeyword);
             var settings = await SourceFormatter.ForWritingAsync(preferences.FormatCodeSettings, File, cancellation);
-            var printer = new SnippetPrinter(settings, options.EmitTargetYear);
+            var printer = new SnippetPrinter(settings, options.EmitTargetYear, escapeText: capabilities.Snippets);
             var imports = CreateImportAdder();
             var generator = new MissingMemberGenerator(checker, printer.Context, RenameQuote(File, preferences) == "'"u8, options.NoImplicitOverride == true, imports);
             var nodes = await generator.CreateAsync(symbol, owner, printer.Body(capabilities.Snippets), PreserveOptional.Property, abstractMember, cancellation);
@@ -94,7 +94,7 @@ public sealed partial class LanguageServiceDocument
             var flags = NodeBuilderFlags.OmitThisParameter;
             if (RenameQuote(File, preferences) == "'"u8) flags |= NodeBuilderFlags.UseSingleQuotesForStringLiteralType;
             if (await checker.TypeToTypeNodeAsync(type, container, flags, cancellation) is not FunctionTypeNode signature) return null;
-            var printer = new SnippetPrinter(preferences.FormatCodeSettings, options.EmitTargetYear);
+            var printer = new SnippetPrinter(preferences.FormatCodeSettings, options.EmitTargetYear, escapeText: capabilities.Snippets);
             var factory = printer.Factory;
             List<SyntaxNode> parameters = [];
             foreach (var parameter in signature.Parameters ?? new([]))

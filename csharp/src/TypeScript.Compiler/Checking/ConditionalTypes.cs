@@ -19,6 +19,25 @@ internal sealed class ConditionalTypes(TypeContext context, TypeAlgebra algebra,
     TypeConstraints constraints, MappedTypes mapped, TypeViews views, TypeRelations relations,
     Func<TypeReference, CancellationToken, ValueTask<IReadOnlyList<Type>>> arguments, IConditionalTypeHost host)
 {
+    private readonly Dictionary<uint, ConditionalType> nonDistributedConditionals = [];
+
+    // Returns the conditional type with references to the distributed form of its check type
+    // parameter mapped back to the non-distributed form. Used to normalize both sides of
+    // conditional type relationships and inference.
+    internal async ValueTask<ConditionalType> NonDistributedAsync(ConditionalType type, CancellationToken cancellation)
+    {
+        if (type.CheckType is not TypeParameter { IsDistributed: true } parameter || parameter.Constraint is not { } constraint)
+            return type;
+        if (nonDistributedConditionals.TryGetValue(type.Id, out var cached))
+            return cached;
+        var mapper = TypeMapper.Create([constraint], [constraint]);
+        var result = await InstantiateAsync(type, mapper, cancellation: cancellation).ConfigureAwait(false);
+        if (result is not ConditionalType conditional)
+            throw new InvalidOperationException("Identity instantiation of a conditional type should remain deferred");
+        nonDistributedConditionals[type.Id] = conditional;
+        return conditional;
+    }
+
     internal async ValueTask<Type> EvaluateAsync(ConditionalRoot root, TypeMapper? mapper = null, bool forConstraint = false,
         TypeAlias? alias = null, CancellationToken cancellation = default)
     {

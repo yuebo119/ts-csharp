@@ -122,7 +122,7 @@ internal sealed partial class Checker : ITypeNodeHost, IDeclaredTypeHost, ITypeR
             Instantiation.Members, Instantiation.Engine, Variances, Views, Bases, ArrayTarget);
         Conditionals = new(context, Algebra, Instantiation.Engine, Instantiation.Constraints,
             Instantiation.Mapped, Views, Relations, References.TypeArgumentsAsync, this);
-        ConditionalRelations = new(context, Instantiation.Engine, Instantiation.Constraints, Instantiation.Objects, Relations,
+        ConditionalRelations = new(context, Instantiation.Engine, Instantiation.Constraints, Instantiation.Objects, Conditionals, Relations,
             new TypeRecursion(async (type, token) => await Instantiation.Members.ModifiersTypeAsync(type, token)), this);
         InferredConstraints = new(context, Algebra, Instantiation.Constraints, Instantiation.Engine, Instantiation.Tuples, this);
         Widening = new(context, Algebra, Views, links, this);
@@ -134,7 +134,7 @@ internal sealed partial class Checker : ITypeNodeHost, IDeclaredTypeHost, ITypeR
             Members,
             program.Symbols,
             Relations);
-        Inference = new(context, Algebra, Instantiation.Constraints, Instantiation.Engine, Relations,
+        Inference = new(context, Algebra, Instantiation.Constraints, Instantiation.Engine, Conditionals, Relations,
             new TypeVariables(References.TypeArgumentsAsync),
             new TypeRecursion(async (type, token) => await Instantiation.Members.ModifiersTypeAsync(type, token)),
             Views, Instantiation.Mapped, Indexed, Keys, Instantiation.Tuples, IndexSignatures, Values, Parameters,
@@ -462,6 +462,10 @@ internal sealed partial class Checker : ITypeNodeHost, IDeclaredTypeHost, ITypeR
 
     private void Error(SyntaxNode node, DiagnosticCode code, params Utf8String[] arguments)
     {
+#if DEBUG
+        System.Diagnostics.Debug.Assert(DiagnosticLocalization.GetMessage(code).Category != DiagnosticCategory.Message,
+            "Cannot report a Message-category diagnostic as an error.");
+#endif
         if (reported.Add((node, code)))
         {
             if (code == DiagnosticCode.DuplicateIdentifier0 && arguments.Length == 0)
@@ -474,6 +478,10 @@ internal sealed partial class Checker : ITypeNodeHost, IDeclaredTypeHost, ITypeR
 
     private void Error(SyntaxNode node, Diagnostic diagnostic)
     {
+#if DEBUG
+        System.Diagnostics.Debug.Assert(diagnostic.Message.Category != DiagnosticCategory.Message,
+            "Cannot report a Message-category diagnostic as an error.");
+#endif
         if (reported.Add((node, diagnostic.Code)))
         {
             Diagnostics.Add(diagnostic.Code);

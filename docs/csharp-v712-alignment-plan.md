@@ -1,6 +1,6 @@
 # TypeScript v7.1.2 对齐方案与任务清单
 
-> 结论先行：**当前项目尚未完整对齐 v7.1.2**。资产层（版本、116 个 lib、2,247 条诊断、选项模型、193 个 AST 节点、LSP 协议表）已对齐到 `715a8bf8d11b6ffac48be74167ea8caefa09e7a7`（tag `v7.1.2`）；行为层在 379 个账本提交中已有 43 个显式移植并通过对应差分验证（约 11.3%），另有 2 项部分移植（`838ee5de25` 声明递归边界、`15dee00a1c` 数组元组循环检测）和 2 项判定无需 C# 改动（`8a8b103d5a`、`aaca0a466f`），其余 checker/声明发射/CommonJS/配置/API 协议 v10/LSP/客户端/content mapper 等约 300+ 项待完成。按资产与行为综合估计真实完成度约 15%~20%，不可视为已完成。
+> 结论先行：**资产层与账本行为层已对齐 v7.1.2，最后 3 项已落地，账本清零；M5 冻结元数据/oracle 全量差分仍未收口**。截至阶段 18（2026-12-20），379 个账本提交中 254 项已验证 `[x]`、125 项判定无需 C# 改动 `[-]`，待办 0；M5 冻结元数据与 oracle 全量差分因 `csharp/oracle` 已移除且本地参考 Go 版本为 1.27.5（工具仍要求 1.27.1）尚未重录，不能宣称完整对齐。
 >
 > 完整提交级账本见 [.ai/v712-alignment-ledger.md](../.ai/v712-alignment-ledger.md)。
 
@@ -146,10 +146,10 @@
 - [~] **M4-1** content mapper 子系统对齐：阶段 15 完成 `c9b2c8e29c`（LSP contribution outputExtensions 解析/校验与保留扩展校验）、`6d32887ee8`（API/SourceDefinitions resolver 注入 matcher、大小写敏感后缀剥离）、`753fc92a62`（Builder 虚拟文件名决定模块格式）、`fe4714c574`（补充源 composite/rootDir 规范路径）、`71956e9735`（声明包可达性检查前移）、`ad24728023` 部分（manifest.extensions 回退；relative selector 待办）；项目引用动态 mapper 路由、LSP relative selector、schema 类型生成等待办
 - [~] **M4-2** 构建/监听/增量对齐：阶段 15 完成 `85f9dfb992`（程序文件目录近根监视豁免与祖先回退守卫）、`98add1bbed`（虚拟文件路径 O(1) 判定）、`bb9afd2bbf`（无用户缓存禁用 ATA）；增量全局删除、选项失效、输出事件抑制、空闲清理等待办
 - [~] **M4-3** 宿主/路径/ATA 对齐：无缓存禁用 ATA 已完成；网络路径全面拦截、Windows 保留段 realpath、kqueue/fswatch 平台项待办
-- [ ] **M5-1** 冻结元数据与 corrections 重录（待办；当前 compatibility 目录仍保留旧 pin）
-- [ ] **M5-2** v7.1.2 oracle 差分套件全量通过（待办）
-- [~] **M5-3** 当前已通过：`Release` 0 警告 0 错误、19 生成器/33 生成文件 `--check` 与 497 客户端文件独立生成一致、架构门禁 171 edges/305 types、安全套件 96/96、完整 API 客户端门禁 async 462/462 与 sync 451/451、客户端额外编码/传输测试；逐字节夹具、全量 oracle 差分与冻结元数据待收口
-- [~] **M5-4** 方案与账本已建立；报告与最终收口待完成
+- [ ] **M5-1** 冻结元数据与 corrections 重录（待办；`csharp/compatibility` 旧 pin `f29aeb9f` 尚未按 v7.1.2 重录）
+- [ ] **M5-2** v7.1.2 oracle 差分套件全量通过（待办；oracle 已移除且本机 Go 1.27.5 与 freeze-reference 要求的 1.27.1 不一致）
+- [~] **M5-3** 当前已通过：`Release` 0 警告 0 错误、架构门禁 171 edges/305 types、安全套件 96/96；阶段 15 记录的生成器 19/33 与客户端 497 文件一致、API 客户端 async 462/462 与 sync 451/451 仍有效；逐字节夹具、全量 oracle 差分与冻结元数据待收口
+- [~] **M5-4** 方案与账本阶段 17 已更新（251 `[x]` / 125 `[-]` / 3 待办）；报告与最终收口待完成
 
 > 提交级任务见 [.ai/v712-alignment-ledger.md](../.ai/v712-alignment-ledger.md)，执行过程中逐条更新状态。
 
@@ -181,3 +181,20 @@
 - 配置/模块解析/content mapper：`c9b2c8e29c`、`6d32887ee8`、`753fc92a62`、`fe4714c574`、`71956e9735`、`ad24728023`（部分）；`ce8b744a00`/`9bf8d16d09`/`df43aada64`/`26d0ee81ab`/`665c1eb058`/`87e2b2b5f8` 判定已具备。
 - Watch/宿主：`85f9dfb992`、`98add1bbed`、`bb9afd2bbf`；平台/Go 内部项 13 项判定 `[-]`。
 - 验证：新增 `.ai/scratch/diff_case.mjs` 差分夹具全部逐字节一致；Release 0/0；安全套件 96/96；架构 171 edges/305 types；`verify-generators` 19/33/497；安全断言按 v7.1.2 新语义更新 3 处。
+
+## 8. 阶段 17 进度（2026-12-20）
+
+- 账本：251 `[x]` + 125 `[-]` + 0 `[~]`，待办 3。
+- 行为补齐：自定义模块解析诊断门控（`d61a7d2359`）、无配置项目引用诊断核对（`09d4966578`）、overlay Created 磁盘比较（`a91e93821f`）、全局文件删除增量诊断（`0a27badde0`）、分布式条件类型归一化（`46074db1a8`）、成员解析幂等与循环实例化诊断（`19dadef888`）、递归容器序列化（`15dee00a1c`、`838ee5de25`）、数值假值与 extends 诊断（`c99f21251b`）、JSDoc @extends/匿名类显示（`f5cdce998e`）、默认导出声明发射（`0f66f2bfbf`）、Windows 保留路径（`f142b34d65`）、Message 类别断言（`f4164425c9`）、watch 输出事件过滤（`3898ae1001`）。
+- 判定 `[-]`：Go 内部性能/表示层/平台项 53 项（详见账本阶段 17 依据）。
+- 差分验证：distributiveConditionalCallback 夹具 C#/Go 通过；recursiveContainerDeclarationSerialization 错误逐字节一致；extendsTag10 诊断与 a.d.ts 逐字节一致；无效 extends 4 条 TS5024 逐字节一致；循环配置 showConfig 均报 TS18000；默认导出夹具输出 TS4082 且仅发射 helper.d.ts。
+- 剩余 3 项：`f47609967c`、`8d9b6da99e`、`4f5ddae224`。
+
+## 9. 阶段 18 进度（2026-12-20）
+
+- 账本：254 `[x]` + 125 `[-]` + 0 `[~]`，待办 0。
+- `f47609967c`：移除 `ExpressionWithTypeArguments` 伪类型节点语义；`EmitContext`/`SyntaxPrinter`/`SymbolNodePrinter` 显示类型参数；`SymbolTypeNodeAsync`/`TypeAccessFromChainAsync`/`AppendTypeReference` 改用 QualifiedName + 显示参数；`SemanticSyntax.TypeNode`/`InlayHints`/`IsolatedDeclarationFixer`/`StringContextAsync` 同步；分类显示、签名帮助、悬停声明复制显示参数。验证：`closureNarrowingAssignmentInClassExtends` 输出 TS2339 与 Go 基线一致；`quickInfoLocalTypeInGenericFunctionCrash` 四个悬停基线断言通过。
+- `8d9b6da99e`：`StructuredMembers` 懒成员解析（`LazyState`/`MemberLayout`/`MemberInfo`/`LazyPropertiesList`、解析中类型栈、stale 布局刷新、late-binding 计算名绕过重入）；成员/关系/推断/键/判别等路径改走 `GetPropertiesAsync`/`GetMemberAsync`/`LayoutPropertiesAsync`。验证：6 个 Go 夹具错误集合一致，`lateBoundAssert`/`lazyAssert` 通过。
+- `4f5ddae224`：全局诊断增量收集（`DiagnosticMark`/`GlobalDiagnosticsSince`/`GetDiagnosticsForIncrementalAsync`/`GetGlobalDiagnosticsAsync`）、`IncrementalProgram` 首次/缓存/buildinfo `noFile`/签名消费不重复、`FilterCommentDirectives` 与 `MapperOutput` 仅对本文件诊断应用指令、plain JS 非诊断全局错误过滤、`ProjectCheckerPool` 仅 diagnostics checker 合并全局诊断。验证：增量 TS2318 五场景、`@ts-ignore` 不吞全局错误、JS allowJs/checkJs 场景通过。
+- 门禁：Release 0/0；架构 171 edges/305 types；生成器 19/33/497；safety 96/96（`--npm-process-safety` 首次基线失败、重试通过）；`--content-mappers` exit 0；15 夹具 bytecheck 对比 r127 基线的差异均为对齐期预期（sourceRoot 移除、lib 文件清单变化），记录于 `built/csharp/perf-fresh/verify/v712-stage18-all.json`。
+- 未收口：M5 冻结元数据/corrections 重录与 v7.1.2 oracle 全量差分（本机 Go 1.27.5 与 `freeze-reference.mjs` 要求 1.27.1 不一致）。

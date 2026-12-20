@@ -5,7 +5,7 @@ using TypeScript.Compiler.Text;
 
 namespace TypeScript.Compiler.LanguageServices;
 
-internal sealed class SnippetPrinter(FormatCodeSettings settings, int targetYear, EmitContext? emitContext = null)
+internal sealed class SnippetPrinter(FormatCodeSettings settings, int targetYear, EmitContext? emitContext = null, bool escapeText = true)
 {
     internal EmitContext Context { get; } = emitContext ?? new();
     internal NodeFactory Factory => Context.Factory;
@@ -32,8 +32,9 @@ internal sealed class SnippetPrinter(FormatCodeSettings settings, int targetYear
                 for (int i = pair.Printed.Pos; i < pair.Printed.End; i++) if (text[i] == '$') tabStops.Add(i);
             for (int i = 0; i < pair.Original.ChildCount; i++) pending.Push((pair.Original.GetChild(i), pair.Printed.GetChild(i)));
         }
-        for (int i = 0; i < text.Length; i++)
-            if (text[i] == '$' && !tabStops.Contains(i)) changes.Add(new(i, i, "\\"u8));
+        if (escapeText)
+            for (int i = 0; i < text.Length; i++)
+                if ((text[i] == '$' || text[i] == '\\') && !tabStops.Contains(i)) changes.Add(new(i, i, "\\"u8));
         var result = new Utf8StringBuilder();
         int end = 0;
         foreach (var change in changes.OrderBy(change => change.Start).ThenBy(change => change.End))

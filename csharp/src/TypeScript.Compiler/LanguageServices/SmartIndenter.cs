@@ -88,8 +88,8 @@ public static class SmartIndenter
         {
             int ch = Wtf8.Decode(file.Source.Text.Span[pos..], out int width);
             if (!TokenFacts.IsWhiteSpace(ch)) break;
-            // Keep the reference's column arithmetic, including non-aligned tabs.
-            if (ch == '\t') { if (options.TabSize > 0) column += options.TabSize + column % options.TabSize; }
+            // Advance to the next tab stop; non-aligned tabs preserve alignment.
+            if (ch == '\t') { if (options.TabSize > 0) column += options.TabSize - column % options.TabSize; }
             else column++;
             pos += width;
         }

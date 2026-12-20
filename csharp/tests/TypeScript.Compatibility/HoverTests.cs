@@ -40,6 +40,31 @@ internal static class HoverTests
         var expanded = await new LanguageServiceDocument(project.Program, aliasFile).GetHoverAsync(project, new(1, 0),
             new() { Markdown = true, VerbosityLevel = 1, SupportsVerbosity = true }, timeout.Token);
         Check(expanded?.Value.Contains("export { value as alias };"u8) == true, "Namespace alias expansion completes while holding the checker query lease");
+
+        Utf8String genericHover = "function foo<A>() {\n    class X {\n        m<B, C>() {\n            return (function <D>() {\n                class Y<E> {\n                }\n                return new Y<string>();\n            })<Date>();\n        }\n    }\n    var x = new X();\n    return x.m<number, boolean>();\n}\nvar x = foo<void>();\ninterface Date {}\n"u8;
+        var hoverFs = new MemoryFileSystem(new Dictionary<Utf8String, byte[]> { ["/generic-hover.ts"u8] = genericHover.Span.ToArray() }, true);
+        using var hoverRaw = JsonDocument.Parse("{\"noLib\":true,\"strict\":true}");
+        await using var hoverHost = new ProjectSnapshotHost(hoverFs, new() { CurrentDirectory = "/"u8 });
+        await using var hoverSnapshot = await hoverHost.CreateAsync(new() { CreatePrograms = [new(["/generic-hover.ts"u8], ApiJson.CompilerOptions(hoverRaw.RootElement))] });
+        var hoverProject = hoverSnapshot.CreatedPrograms[0];
+        var hoverFile = hoverProject.Program!.GetFile("/generic-hover.ts"u8)!;
+        var hoverService = new LanguageServiceDocument(hoverProject.Program, hoverFile);
+        var hoverMap = new DocumentLineMap(genericHover);
+        async ValueTask<Utf8String> HoverAtAsync(Utf8String marker)
+        {
+            var position = hoverMap.ToPosition(genericHover.IndexOf(marker), PositionEncoding.Utf8);
+            return (await hoverService.GetHoverAsync(hoverProject, position, new() { Markdown = true }, timeout.Token))?.Value ?? default;
+        }
+        Check(await HoverAtAsync("foo<A>"u8) == "```typescript\nfunction foo<A>(): X.m<number, boolean>.(Anonymous function)<Date>.Y<string>\n```\n"u8,
+            "Hover signature return type keeps display type arguments in qualified names");
+        Check(await HoverAtAsync("m<B, C>"u8) == "```typescript\n(method) X.m<B, C>(): (Anonymous function)<Date>.Y<string>\n```\n"u8,
+            "Hover keeps instantiated outer type arguments on a function expression chain");
+        Check(await HoverAtAsync("m<number, boolean>"u8) == "```typescript\n(method) X<A>.m<number, boolean>(): X.m<number, boolean>.(Anonymous function)<Date>.Y<string>\n```\n"u8,
+            "Hover displays mapped type arguments on qualified generic signatures");
+        Check(await HoverAtAsync("foo<void>"u8) == "```typescript\nfunction foo<void>(): foo<void>.X.m<number, boolean>.(Anonymous function)<Date>.Y<string>\n```\n"u8,
+            "Hover signature displays instantiated type arguments in place of type parameters");
+        Check(await HoverAtAsync("x = foo<void>"u8) == "```typescript\nvar x: foo<void>.X.m<number, boolean>.(Anonymous function)<Date>.Y<string>\n```\n"u8,
+            "Hover type display keeps type arguments on qualified names");
         return checks;
     }
 }

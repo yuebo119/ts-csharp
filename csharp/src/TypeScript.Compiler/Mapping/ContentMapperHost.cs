@@ -72,30 +72,80 @@ public sealed class ContentMapperHost : IAsyncDisposable
             ObjectDisposedException.ThrowIf(closed, this);
             if (config.ContentMappers.Length > 0 && config.Options.RunExternalCode != true)
                 throw new InvalidOperationException("Content mappers require runExternalCode");
-            if (projects.TryGetValue(config, out var existing))
-            {
-                existing.References++;
-                return new(this, existing);
-            }
-            var options = new CompilerOptions();
-            options.Merge(config.Options);
-            var entries = new List<ProjectEntry>();
-            foreach (var mapper in config.ContentMappers)
-            {
-                Utf8String identity = Identity(mapper);
-                if (!processes.TryGetValue(identity, out var process))
-                    processes[identity] = process = new(mapper);
-                process.References++;
-                entries.Add(new(mapper, options, config.FileName, identity + Utf8Literals.Colon + nextProject++, process));
-            }
-            var lease = new ProjectLease(config, entries.ToArray());
-            projects.Add(config, lease);
-            return new(this, lease);
+            return new(this, AcquireLeaseLocked(config));
         }
         finally
         {
             gate.Release();
         }
+    }
+
+    // GetProjectsAsync acquires a mapper project for root and each transitively referenced
+    // config that declares content mappers. Editor programs load referenced projects' sources
+    // directly, so each config's mappers must be available to transform its own files.
+    public async ValueTask<ContentMapperProject?> GetProjectsAsync(ParsedConfig root,
+        Func<Utf8String, ParsedConfig?>? getReference, CancellationToken cancellation = default)
+    {
+        var configs = new List<ParsedConfig>();
+        var seen = new HashSet<Utf8String>(Utf8StringComparer.Ordinal);
+        void Add(ParsedConfig? config)
+        {
+            if (config is null || !seen.Add(config.FileName))
+                return;
+            if (config.ContentMappers.Length > 0)
+                configs.Add(config);
+            foreach (var reference in config.References)
+            {
+                Utf8String path = reference.Path;
+                if (!path.EndsWith(".json"u8, StringComparison.OrdinalIgnoreCase))
+                    path = CompilerPath.Combine(path, Utf8Literals.TsconfigJson);
+                Add(getReference?.Invoke(path));
+            }
+        }
+        Add(root);
+        if (configs.Count == 0)
+            return null;
+        await gate.WaitAsync(cancellation).ConfigureAwait(false);
+        try
+        {
+            if (closed)
+                return null;
+            var leases = new List<ProjectLease>(configs.Count);
+            foreach (var config in configs)
+            {
+                if (config.Options.RunExternalCode != true)
+                    throw new InvalidOperationException("Content mappers require runExternalCode");
+                leases.Add(AcquireLeaseLocked(config));
+            }
+            return new(this, leases.ToArray());
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private ProjectLease AcquireLeaseLocked(ParsedConfig config)
+    {
+        if (projects.TryGetValue(config, out var existing))
+        {
+            existing.References++;
+            return existing;
+        }
+        var options = new CompilerOptions();
+        options.Merge(config.Options);
+        var entries = new List<ProjectEntry>();
+        foreach (var mapper in config.ContentMappers)
+        {
+            Utf8String identity = Identity(mapper);
+            if (!processes.TryGetValue(identity, out var process))
+                processes[identity] = process = new(mapper);
+            process.References++;
+            entries.Add(new(mapper, options, config.FileName, identity + Utf8Literals.Colon + nextProject++, process));
+        }
+        var lease = new ProjectLease(config, entries.ToArray());
+        projects.Add(config, lease);
+        return lease;
     }
 
     public static Utf8String Identity(ContentMapper mapper)
@@ -228,6 +278,34 @@ public sealed class ContentMapperHost : IAsyncDisposable
                 text.AppendCodePoint(c);
         }
         return text.Append((byte)'"').WrittenSpan.ToArray();
+    }
+
+    internal static Utf8String TransformIdentity(ContentMapper mapper, CompilerOptions options)
+    {
+        using var stream = new MemoryStream();
+        Utf8String identity = Identity(mapper);
+        ReadOnlySpan<byte> rawOptions = mapper.Options is { } mapperOptions ? JsonStrings.Raw(mapperOptions).Span : [];
+        stream.Write(identity.Span);
+        stream.WriteByte(0);
+        stream.Write(rawOptions);
+        stream.WriteByte(0);
+        stream.Write(DeclaredOptions(mapper, options));
+        byte[] outputExtensions = IdentityOutputExtensions(mapper);
+        if (outputExtensions.Length != 0)
+        {
+            stream.WriteByte(0);
+            stream.Write(outputExtensions);
+        }
+        byte[] include = IdentityInclude(mapper);
+        if (include.Length != 0)
+        {
+            stream.WriteByte(0);
+            stream.Write(include);
+        }
+        byte[] hash = XxHash128.Hash(stream.GetBuffer().AsSpan(0, (int)stream.Length));
+        Span<byte> hexadecimal = stackalloc byte[hash.Length * 2];
+        Convert.TryToHexStringLower(hash, hexadecimal, out _);
+        return Utf8String.Concat(identity, ":"u8, hexadecimal);
     }
 
     internal static Utf8String TransformIdentity(ProjectEntry entry)
@@ -689,21 +767,30 @@ public sealed class ContentMapperHost : IAsyncDisposable
 public sealed class ContentMapperProject : IAsyncDisposable
 {
     private readonly ContentMapperHost host;
-    private readonly ContentMapperHost.ProjectLease lease;
+    private readonly ContentMapperHost.ProjectLease[] leases;
     private int disposed;
 
     internal ContentMapperProject(ContentMapperHost host, ContentMapperHost.ProjectLease lease)
+        : this(host, [lease])
+    {
+    }
+
+    internal ContentMapperProject(ContentMapperHost host, ContentMapperHost.ProjectLease[] leases)
     {
         this.host = host;
-        this.lease = lease;
+        this.leases = leases;
     }
+
+    private IEnumerable<ContentMapperHost.ProjectEntry> Entries => leases.SelectMany(lease => lease.Entries);
 
     private ContentMapperHost.ProjectEntry Entry(ContentMapper mapper)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
-        return lease.Entries.FirstOrDefault(e => ReferenceEquals(
-            e.Mapper,
-            mapper)) ?? throw new ArgumentException("Mapper is not in this project", nameof(mapper));
+        foreach (var lease in leases)
+            foreach (var entry in lease.Entries)
+                if (ReferenceEquals(entry.Mapper, mapper))
+                    return entry;
+        throw new ArgumentException("Mapper is not in this project", nameof(mapper));
     }
 
     public async ValueTask<Utf8String> IdentityAsync(ContentMapper mapper, CancellationToken cancellation = default)
@@ -725,7 +812,7 @@ public sealed class ContentMapperProject : IAsyncDisposable
     public async ValueTask<IReadOnlyList<Utf8String>> IdentitiesAsync(CancellationToken cancellation = default)
     {
         var values = new List<Utf8String>();
-        foreach (var entry in lease.Entries)
+        foreach (var entry in Entries)
             values.Add(await IdentityAsync(entry.Mapper, cancellation).ConfigureAwait(false));
         return values;
     }
@@ -733,7 +820,7 @@ public sealed class ContentMapperProject : IAsyncDisposable
     public async ValueTask<IReadOnlyList<Utf8String>> WatchedFilesAsync(CancellationToken cancellation = default)
     {
         var files = new SortedSet<Utf8String>(Utf8StringComparer.Ordinal);
-        foreach (var entry in lease.Entries)
+        foreach (var entry in Entries)
             if (entry.Mapper.DynamicConfig)
             {
                 await host.Enter(entry, cancellation).ConfigureAwait(false);
@@ -749,9 +836,27 @@ public sealed class ContentMapperProject : IAsyncDisposable
         return files.ToArray();
     }
 
-    public IReadOnlyList<MapperOptionDiagnostic> Diagnostics => lease.Entries.Where(e => e.Opened).SelectMany(e => e.Diagnostics).ToArray();
+    public IReadOnlyList<MapperOptionDiagnostic> Diagnostics => Entries.Where(e => e.Opened).SelectMany(e => e.Diagnostics).ToArray();
 
-    public ValueTask RefreshAsync(CancellationToken cancellation = default) => host.Refresh(lease, cancellation);
+    public async ValueTask RefreshAsync(CancellationToken cancellation = default)
+    {
+        List<Exception>? errors = null;
+        foreach (var lease in leases)
+        {
+            try
+            {
+                await host.Refresh(lease, cancellation).ConfigureAwait(false);
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                (errors ??= []).Add(error);
+            }
+        }
+        if (errors is { Count: 1 })
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(errors[0]);
+        if (errors is { Count: > 1 })
+            throw new AggregateException(errors);
+    }
 
     public async ValueTask<MapperResult> TransformAsync(
         ContentMapper mapper,
@@ -778,7 +883,23 @@ public sealed class ContentMapperProject : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        if (Interlocked.Exchange(ref disposed, 1) == 0)
-            await host.Release(lease).ConfigureAwait(false);
+        if (Interlocked.Exchange(ref disposed, 1) != 0)
+            return;
+        List<Exception>? errors = null;
+        foreach (var lease in leases)
+        {
+            try
+            {
+                await host.Release(lease).ConfigureAwait(false);
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                (errors ??= []).Add(error);
+            }
+        }
+        if (errors is { Count: 1 })
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(errors[0]);
+        if (errors is { Count: > 1 })
+            throw new AggregateException(errors);
     }
 }

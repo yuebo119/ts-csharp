@@ -78,6 +78,25 @@ internal static class IncrementalTests
             "{\"version\":\"7.1.0-dev\",\"fileNames\":[\"../source/a.ts\",\"../source/a.ts\"],\"fileInfos\":[\"x\",\"x\"]}"u8);
         var corrupt = await Create();
         Check((await corrupt.GetDiagnosticsAsync()).Count == 0 && corrupt.CheckedFiles.Count != 0);
+        var globalFiles = new Dictionary<Utf8String, byte[]>
+        {
+            ["/global/tsconfig.json"u8] = "{\"compilerOptions\":{\"noEmit\":true,\"incremental\":true,\"lib\":[\"es5\"]}}"u8.ToArray(),
+            ["/global/index.ts"u8] = "export function* values() { yield 1; }"u8.ToArray()
+        };
+        IFileSystem globalFs = new LibraryFileSystem(new MemoryFileSystem(globalFiles, currentDirectory: "/global"u8));
+        async Task<IncrementalProgram> CreateGlobal(IncrementalProgram? previous = null)
+        {
+            var config = new ConfigParser(globalFs, "/global"u8).Parse("/global/tsconfig.json"u8);
+            return await IncrementalProgram.CreateAsync(await CompilerProgram.CreateAsync(globalFs, "/global"u8, config, previous?.Program), globalFs, previous);
+        }
+        var globalFirst = await CreateGlobal();
+        Check((await globalFirst.GetDiagnosticsAsync()).Any(d => d.Code == DiagnosticCode.CannotFindGlobalType0 && d.FileName is null));
+        var globalSecond = await CreateGlobal(globalFirst);
+        Check((await globalSecond.GetDiagnosticsAsync()).Any(d => d.Code == DiagnosticCode.CannotFindGlobalType0 && d.FileName is null)
+            && globalSecond.CheckedFiles.Count == 0);
+        globalFs.WriteFile("/global/index.ts"u8, "export function* values() { yield 1; }\n// comment\n"u8);
+        var globalThird = await CreateGlobal(globalSecond);
+        Check((await globalThird.GetDiagnosticsAsync()).Count == 0);
         return count;
     }
 

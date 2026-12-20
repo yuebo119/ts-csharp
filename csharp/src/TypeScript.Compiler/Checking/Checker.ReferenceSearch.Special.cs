@@ -187,10 +187,13 @@ internal sealed partial class Checker
             else type = await checker.Contexts.GetAsync(node, cancellation: cancellation);
             if (type is not null) return type;
             SyntaxNode? last = null;
+            // A heritage clause element such as Base<T> is an ExpressionWithTypeArguments,
+            // and its type arguments are written in a type position.
+            bool IsTypeNode(SyntaxNode node) => SemanticSyntax.TypeNode(node) || node is ExpressionWithTypeArgumentsNode;
             for (var current = node; current is not null; current = current.Parent)
             {
-                if (SemanticSyntax.TypeNode(current)) last = current;
-                if (current.Parent is not QualifiedNameNode && (current.Parent is null || !SemanticSyntax.TypeNode(current.Parent) && !TypeElement(current.Parent))) break;
+                if (IsTypeNode(current)) last = current;
+                if (current.Parent is not QualifiedNameNode && (current.Parent is null || !IsTypeNode(current.Parent) && !TypeElement(current.Parent))) break;
             }
             return last is null ? null : await TypeAsync(last);
         }

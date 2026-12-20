@@ -72,7 +72,7 @@ internal static class SemanticSyntax
     internal static bool TypeNode(SyntaxNode node) => node.Kind is >= K.FirstTypeNode and <= K.LastTypeNode
             or K.AnyKeyword or K.UnknownKeyword or K.NumberKeyword or K.BigIntKeyword or K.ObjectKeyword or K.BooleanKeyword
             or K.StringKeyword or K.SymbolKeyword or K.VoidKeyword or K.UndefinedKeyword or K.NeverKeyword or K.IntrinsicKeyword
-            or K.ExpressionWithTypeArguments or K.JSDocAllType or K.JSDocNullableType or K.JSDocNonNullableType
+            or K.JSDocAllType or K.JSDocNullableType or K.JSDocNonNullableType
             or K.JSDocOptionalType or K.JSDocVariadicType;
 
     internal static SyntaxNode? Body(SyntaxNode node) => node switch

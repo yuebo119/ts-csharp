@@ -84,7 +84,7 @@ internal sealed partial class Checker
         var attributes = declaration is ImportTypeNode importType ? importType.Attributes : AliasTargets.Attributes(declaration);
         var module = await ResolveImportModuleAsync(specifier, specifier,
             attributes is null ? null : await ImportAttributesExpressionAsync(attributes, cancellation), cancellation,
-            reportUnresolved: false);
+            ignoreErrors: true, reportUnresolved: false);
         return module?.Declarations.OfType<SourceFileNode>().FirstOrDefault();
     }
 

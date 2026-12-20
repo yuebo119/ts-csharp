@@ -268,7 +268,7 @@ public static partial class SourceFormatter
             return node.Kind switch
             {
                 K.ClassDeclaration => K.ClassKeyword, K.InterfaceDeclaration => K.InterfaceKeyword, K.FunctionDeclaration => K.FunctionKeyword,
-                K.EnumDeclaration => K.EnumDeclaration, K.GetAccessor => K.GetKeyword, K.SetAccessor => K.SetKeyword,
+                K.EnumDeclaration => K.EnumKeyword, K.GetAccessor => K.GetKeyword, K.SetAccessor => K.SetKeyword,
                 K.MethodDeclaration when ((MethodDeclarationNode)node).AsteriskToken is not null => K.AsteriskToken,
                 K.MethodDeclaration or K.PropertyDeclaration or K.Parameter => node.DeclarationName?.Kind ?? K.Unknown, _ => K.Unknown,
             };

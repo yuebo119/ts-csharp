@@ -39,7 +39,7 @@ public sealed record MappedSourceFile(SourceFileNode Syntax, SourceText Original
         foreach (var diagnostic in diagnostics)
         {
             bool suppressed = false;
-            if (diagnostic.Source is null)
+            if (diagnostic.FileName is { } fileName && fileName == Syntax.FileName && diagnostic.Source is null)
                 for (int i = 0; i < Directives.Count; i++)
                     if (diagnostic.Start >= Directives[i].VirtualStart && diagnostic.Start < Directives[i].VirtualEnd)
                     {

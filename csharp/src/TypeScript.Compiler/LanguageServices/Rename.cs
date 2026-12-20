@@ -55,14 +55,36 @@ public sealed partial class LanguageServiceDocument
             || await RenameInfoAsync(project.Program!, checker, original, newName, preferences, capabilities, cancellation) is not { CanRename: true }) return null;
         var program = project.Program!;
         var maps = new DeclarationMaps(program, cancellation);
-        var quote = RenameQuote(SemanticSyntax.Source(original)!, preferences);
+        byte quoteChar = LsText.QuotePreferenceChar(SemanticSyntax.Source(original)!, preferences);
+        bool renameToNonIdentifier = preferences.UseAliasesForRename && !TokenFacts.IsIdentifierText(newName);
+        var entries = new List<ReferenceEntry>();
+        foreach (var group in data.SelectMany(query => query.Groups))
+        {
+            // A non-identifier name cannot be bound as a local, so `import { foo }` becomes
+            // `import { "new-name" as foo }` and uses of the local `foo` are left alone.
+            if (renameToNonIdentifier && group.Symbol is { } symbol
+                && symbol.Declarations.OfType<ImportSpecifierNode>().FirstOrDefault(spec => spec.PropertyName is null) is { } specifier
+                && !await IsRenamingImportSpecifierLocalAsync(original, specifier, checker, cancellation))
+            {
+                foreach (var entry in group.Entries)
+                    if (entry.Kind != ReferenceEntryKind.Range && entry.Node is not null
+                        && QuerySyntax.Reparsed(entry.Node) == specifier.Name)
+                        entries.Add(entry);
+                continue;
+            }
+            entries.AddRange(group.Entries);
+        }
         Dictionary<(Utf8String, DocumentRange), Utf8String> texts = [];
         Dictionary<Utf8String, List<DocumentTextEdit>> changes = [];
-        foreach (var entry in data.SelectMany(query => query.Groups).SelectMany(group => group.Entries))
+        foreach (var entry in entries)
         {
             cancellation.ThrowIfCancellationRequested();
             if (!preferences.AllowRenameOfImportPath && RenameImport(entry.Node)) continue;
-            var (file, start, end) = await ReferenceRangeAsync(entry, cancellation);
+            var current = entry;
+            Utf8String? jsxAttributeText = null;
+            if (current.Kind != ReferenceEntryKind.Range && current.Node is StringLiteralNode { Parent: JsxAttributeNode })
+                (current, jsxAttributeText) = await GetJsxAttributeTextForRenameAsync(current, newName, preferences, cancellation);
+            var (file, start, end) = await ReferenceRangeAsync(current, cancellation);
             var projection = ProjectionForFile(program, file);
             var mapped = projection.ToRange(start, end);
             var uri = DocumentUris.FromFileName(projection.OriginalFileName);
@@ -72,13 +94,26 @@ public sealed partial class LanguageServiceDocument
                 mapped = (reference.Range, reference.Fidelity); uri = reference.Uri;
             }
             if (mapped.Fidelity != MappingFidelity.Exact) continue;
-            var text = await RenameTextAsync(checker, original, entry, newName, quote, preferences.UseAliasesForRename, cancellation);
+            var text = jsxAttributeText ?? await RenameTextAsync(checker, original, current, newName, quoteChar, preferences.UseAliasesForRename, cancellation);
             if (texts.TryGetValue((uri, mapped.Range), out var previous)) { if (previous != text) return null; continue; }
             texts.Add((uri, mapped.Range), text);
             if (!changes.TryGetValue(uri, out var edits)) changes.Add(uri, edits = []);
             edits.Add(new(mapped.Range, text));
         }
         return changes.Count == 0 ? null : new(changes.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<DocumentTextEdit>)pair.Value));
+    }
+
+    private static async ValueTask<(ReferenceEntry Entry, Utf8String Text)> GetJsxAttributeTextForRenameAsync(ReferenceEntry entry,
+        Utf8String newName, UserPreferences preferences, CancellationToken cancellation)
+    {
+        var node = entry.Node!;
+        var sourceFile = SemanticSyntax.Source(node)!;
+        int start = await SyntaxNavigation.GetStartAsync(node, sourceFile, cancellation: cancellation);
+        byte quote = sourceFile.Source.Text[start];
+        if (LsText.JsxAttributeStringCanContain(newName, quote))
+            return (entry, newName);
+        return (entry with { File = sourceFile, Start = start, End = node.End },
+            LsText.JsxAttributeInitializerText(sourceFile, preferences, newName));
     }
 
     internal static bool RenameEligible(SyntaxNode node) => node is IdentifierNode or PrivateIdentifierNode or StringLiteralNode or NoSubstitutionTemplateLiteralNode
@@ -188,8 +223,9 @@ public sealed partial class LanguageServiceDocument
         return specifier is not null && (specifier.TokenFlags & TokenFlags.SingleQuote) != 0 ? "'"u8 : "\""u8;
     }
     private static async ValueTask<Utf8String> RenameTextAsync(Checker checker, SyntaxNode original, ReferenceEntry entry, Utf8String text,
-        Utf8String quote, bool aliases, CancellationToken cancellation)
+        byte quoteChar, bool aliases, CancellationToken cancellation)
     {
+        var propertyText = QuoteNonIdentifierName(text, quoteChar);
         if (aliases && entry.Kind != ReferenceEntryKind.Range && original is IdentifierNode or StringLiteralNode or NoSubstitutionTemplateLiteralNode)
         {
             var node = QuerySyntax.Reparsed(entry.Node!);
@@ -198,23 +234,97 @@ public sealed partial class LanguageServiceDocument
             if (parent is ShorthandPropertyAssignmentNode || R.ObjectBinding(parent) && parent!.DeclarationName == node && ((BindingElementNode)parent).DotDotDotToken is null)
             {
                 if (entry.Kind == ReferenceEntryKind.SearchedLocalFoundProperty) return name + ": "u8 + text;
-                if (entry.Kind == ReferenceEntryKind.SearchedPropertyFoundLocal) return text + ": "u8 + name;
+                if (entry.Kind == ReferenceEntryKind.SearchedPropertyFoundLocal) return propertyText + ": "u8 + name;
                 bool exports = parent?.Parent is ObjectLiteralExpressionNode { Parent: BinaryExpressionNode binary }
                     && (binary.Left is PropertyAccessExpressionNode { Expression: IdentifierNode receiver, Name: IdentifierNode member } && receiver.Text == "module"u8 && member.Text == "exports"u8
                         || binary.Left is ElementAccessExpressionNode { Expression: IdentifierNode receiver2 } access && receiver2.Text == "module"u8 && R.Text(access.ArgumentExpression!) == "exports"u8);
                 return parent is ShorthandPropertyAssignmentNode && !exports ? text + ": "u8 + name : name + ": "u8 + text;
             }
-            if (parent is ImportSpecifierNode { PropertyName: null })
+            if (parent is ImportSpecifierNode { PropertyName: null } importSpecifier)
             {
-                var symbol = original.Parent is ExportSpecifierNode export ? await checker.GetExportSpecifierLocalTargetSymbolAsync(export, cancellation)
-                    : await checker.GetSymbolAtLocationAsync(original, cancellation);
-                return symbol?.Declarations.Contains(parent) == true ? name + " as "u8 + text : text;
+                if (await IsRenamingImportSpecifierLocalAsync(original, importSpecifier, checker, cancellation))
+                    return name + " as "u8 + text;
+                if (propertyText != text)
+                    return propertyText + " as "u8 + name;
+                return text;
             }
-            if (parent is ExportSpecifierNode { PropertyName: null })
-                return original == entry.Node || await checker.GetSymbolAtLocationAsync(original, cancellation) == await checker.GetSymbolAtLocationAsync(entry.Node!, cancellation)
-                    ? name + " as "u8 + text : text + " as "u8 + name;
+            if (parent is ExportSpecifierNode { PropertyName: null } exportSpecifier)
+            {
+                bool usePrefix = original == entry.Node
+                    || await checker.GetSymbolAtLocationAsync(original, cancellation) == await checker.GetSymbolAtLocationAsync(entry.Node!, cancellation);
+                if (node is StringLiteralNode or NoSubstitutionTemplateLiteralNode)
+                {
+                    byte literalQuote = LsText.QuoteCharOfLiteral(node);
+                    var exportName = text;
+                    var localName = name;
+                    if (usePrefix) (exportName, localName) = (name, text);
+                    return await StringLiteralRenameTextAsync(node,
+                        LsText.EscapeString(exportName, literalQuote) + Utf8String.Concat(new[] { literalQuote }, " as "u8, new[] { literalQuote })
+                        + LsText.EscapeString(localName, literalQuote), cancellation);
+                }
+                return usePrefix ? name + " as "u8 + propertyText : propertyText + " as "u8 + name;
+            }
         }
-        return entry.Kind != ReferenceEntryKind.Range && entry.Node is NumericLiteralNode { Parent: PropertyAccessExpressionNode or ElementAccessExpressionNode }
-            ? quote + text + quote : text;
+        if (entry.Kind != ReferenceEntryKind.Range && entry.Node is StringLiteralNode or NoSubstitutionTemplateLiteralNode)
+            return await StringLiteralRenameTextAsync(entry.Node!,
+                LsText.EscapeString(text, LsText.QuoteCharOfLiteral(entry.Node!)), cancellation);
+        if (entry.Kind != ReferenceEntryKind.Range && entry.Node is NumericLiteralNode { Parent: PropertyAccessExpressionNode or ElementAccessExpressionNode })
+            return LsText.QuoteString(text, quoteChar);
+        if (entry.Kind != ReferenceEntryKind.Range && entry.Node is NumericLiteralNode numericLiteral
+            && QuerySyntax.DeclarationName(numericLiteral))
+        {
+            if (!text.StartsWith("-"u8, StringComparison.Ordinal)
+                && TokenFacts.NumberText(Semantics.JsNumber.FromString(text)) == text)
+                return text;
+            return QuoteNonIdentifierName(text, quoteChar);
+        }
+        if (entry.Kind != ReferenceEntryKind.Range && entry.Node is IdentifierNode identifier
+            && IsModuleExportNameOfSpecifier(identifier))
+            return QuoteNonIdentifierName(text, quoteChar);
+        return text;
+    }
+
+    private static async ValueTask<bool> IsRenamingImportSpecifierLocalAsync(SyntaxNode originalNode, SyntaxNode importSpecifier,
+        Checker checker, CancellationToken cancellation)
+    {
+        Symbol? originalSymbol;
+        if (originalNode.Parent is ExportSpecifierNode export)
+            originalSymbol = await checker.GetExportSpecifierLocalTargetSymbolAsync(export, cancellation);
+        else
+            originalSymbol = await checker.GetSymbolAtLocationAsync(originalNode, cancellation);
+        return originalSymbol is not null && originalSymbol.Declarations.Contains(importSpecifier);
+    }
+
+    // IsModuleExportNameOfSpecifier reports whether node names a module export, which may be
+    // written as a string literal: `a` in `import { a as b }` and `export { b as a }`, and both
+    // names in `export { a as b } from "m"`.
+    private static bool IsModuleExportNameOfSpecifier(SyntaxNode node)
+    {
+        var parent = node.Parent;
+        return parent switch
+        {
+            ImportSpecifierNode import => import.PropertyName == node,
+            ExportSpecifierNode export => export.Name == node || export.Parent?.Parent is ExportDeclarationNode { ModuleSpecifier: not null },
+            NamespaceExportNode => true,
+            _ => false
+        };
+    }
+
+    private static Utf8String QuoteNonIdentifierName(Utf8String name, byte quoteChar) =>
+        TokenFacts.IsIdentifierText(name) ? name : LsText.QuoteString(name, quoteChar);
+
+    // StringLiteralRenameText returns the edit text that gives a string literal the
+    // already escaped contents. The rename range of an empty literal includes its
+    // quotes, so the text includes them too.
+    private static async ValueTask<Utf8String> StringLiteralRenameTextAsync(SyntaxNode node, Utf8String contents, CancellationToken cancellation)
+    {
+        var source = SemanticSyntax.Source(node)!;
+        int start = await SyntaxNavigation.GetStartAsync(node, source, cancellation: cancellation);
+        if (node.End - start <= 2)
+        {
+            byte quote = LsText.QuoteCharOfLiteral(node);
+            return Utf8String.Concat(new[] { quote }, contents.Span, new[] { quote });
+        }
+        return contents;
     }
 }

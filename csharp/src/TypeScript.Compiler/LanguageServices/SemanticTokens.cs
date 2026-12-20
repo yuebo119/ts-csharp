@@ -70,8 +70,9 @@ public static class SemanticTokens
             if ((node.Flags & NodeFlags.Reparsed) != 0 || node.Pos >= span.End || node.End <= span.Start) continue;
             if (node is JsxElementNode or JsxSelfClosingElementNode) inJsx = true;
             else if (node is JsxExpressionNode) inJsx = false;
-            if (node is IdentifierNode { Text.IsEmpty: false } name && !inJsx
-                && name.Parent is not (ImportClauseNode or ImportSpecifierNode or NamespaceImportNode) && name.Text != "Infinity"u8 && name.Text != "NaN"u8)
+            Utf8String name = node switch { IdentifierNode id => id.Text, PrivateIdentifierNode privateId => privateId.Text, _ => default };
+            if (!name.IsEmpty && !inJsx
+                && node.Parent is not (ImportClauseNode or ImportSpecifierNode or NamespaceImportNode) && name != "Infinity"u8 && name != "NaN"u8)
             {
                 var symbol = await checker.GetSymbolAtLocationAsync(node, cancellation).ConfigureAwait(false);
                 if (symbol is not null)

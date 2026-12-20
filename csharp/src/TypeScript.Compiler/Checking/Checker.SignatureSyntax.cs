@@ -19,13 +19,19 @@ internal sealed partial class Checker
         NodeBuilderInternalFlags internalFlags = NodeBuilderInternalFlags.None)
         => BuildSignatureSyntaxAsync(signature, kind, enclosing, flags, tracker, internalFlags, (node, state) => node is null ? Utf8String.Empty
             : PrintDiagnosticNode(node, enclosing is SourceFileNode, cancellation,
-                enclosing is null ? null : SemanticSyntax.Source(enclosing), state.NoAsciiEscape, state.SingleLine), cancellation);
+                enclosing is null ? null : SemanticSyntax.Source(enclosing), state.NoAsciiEscape, state.SingleLine,
+                displayTypeArguments: state.DisplayTypeArguments), cancellation);
 
     internal ValueTask<SyntaxNode?> SignatureToDeclarationAsync(Signature signature, K kind, SyntaxNode? enclosing,
         NodeBuilderFlags flags, CancellationToken cancellation = default,
         NodeBuilderInternalFlags internalFlags = NodeBuilderInternalFlags.None, EmitContext? emitContext = null,
-        Dictionary<SyntaxNode, Symbol>? identifierSymbols = null) => BuildSignatureSyntaxAsync(signature, kind, enclosing, flags,
+        Dictionary<SyntaxNode, Symbol>? identifierSymbols = null)
+    {
+        // Hover-only flags affect printed text, not returned signature syntax trees.
+        flags &= ~HoverOnlyNodeBuilderFlags;
+        return BuildSignatureSyntaxAsync(signature, kind, enclosing, flags,
             null, internalFlags, (node, state) => TypeSyntaxWithEmitFlags(node, state, emitContext), cancellation, identifierSymbols);
+    }
 
     private ValueTask<T> BuildSignatureSyntaxAsync<T>(Signature signature, K kind, SyntaxNode? enclosing, NodeBuilderFlags flags,
         INodeBuilderSymbolTracker? tracker, NodeBuilderInternalFlags internalFlags,
@@ -61,16 +67,17 @@ internal sealed partial class Checker
         var abstractSignatures = type.ConstructSignatures.Where(s => (s.Flags & SignatureFlags.Abstract) != 0).ToArray();
         if (abstractSignatures.Length != 0)
         {
+            var properties = await Members.GetPropertiesAsync(type, cancellation).ConfigureAwait(false);
             var types = abstractSignatures.Select(s => (Type)SignatureInstantiation.FromSignature(s)).ToList();
             if (type.CallSignatures.Count + type.ConstructSignatures.Count - abstractSignatures.Length
                 + type.IndexInfos.Count + ((state.Flags & NodeBuilderFlags.WriteClassExpressionAsTypeLiteral) != 0
-                    ? type.Properties?.Count(p => (p.Flags & SymbolFlags.Prototype) == 0) ?? 0 : type.Properties?.Count ?? 0) != 0)
+                    ? properties.Count(p => (p.Flags & SymbolFlags.Prototype) == 0) : properties.Count) != 0)
             {
                 if (type.WithoutAbstractConstructSignatures is not { } withoutAbstract)
                 {
                     var copy = context.NewObjectType(ObjectFlags.Anonymous | ObjectFlags.MembersResolved, type.Symbol);
-                    copy.Members = type.Members;
-                    copy.Properties = type.Properties;
+                    copy.Members = await Members.GetMembersAsync(type, cancellation).ConfigureAwait(false);
+                    copy.Properties = properties;
                     copy.CallSignatures = type.CallSignatures;
                     copy.ConstructSignatures = type.ConstructSignatures.Where(s => (s.Flags & SignatureFlags.Abstract) == 0).ToArray();
                     copy.IndexInfos = type.IndexInfos;
@@ -171,6 +178,7 @@ internal sealed partial class Checker
             valueScope = EnterValueParameterScope(signature.Declaration, expanded, signature.Parameters, state, cancellation);
             generatedScope = EnterGeneratedParameterScope(signature.Declaration, signature.TypeParameters, state, cancellation);
             var typeParameters = new List<SyntaxNode>();
+            List<SyntaxNode>? typeArguments = null;
             if (preserveParameters && signature.Declaration is IFunctionSignature { TypeParameters: { } sourceTypeParameters })
             {
                 foreach (var parameter in sourceTypeParameters)
@@ -180,8 +188,9 @@ internal sealed partial class Checker
                 && signature.Target is { TypeParameters.Count: > 0 } target
                 && signature.Mapper is { } mapper)
             {
+                typeArguments = [];
                 foreach (var parameter in target.TypeParameters)
-                    typeParameters.Add(await TypeSyntaxAsync((await Instantiation.Engine.InstantiateAsync(parameter, mapper,
+                    typeArguments.Add(await TypeSyntaxAsync((await Instantiation.Engine.InstantiateAsync(parameter, mapper,
                         cancellation: cancellation))!, state, cancellation));
             }
             else
@@ -209,7 +218,7 @@ internal sealed partial class Checker
             NodeList? typeParameterList = typeParameters.Count == 0 ? null : new(typeParameters.ToArray());
             var parameterList = new NodeList(parameters.ToArray());
             name ??= f.NewIdentifier(Utf8String.Empty);
-            return kind switch
+            SyntaxNode node = kind switch
             {
                 K.CallSignature => f.NewCallSignatureDeclaration(typeParameterList, parameterList, result),
                 K.ConstructSignature => f.NewConstructSignatureDeclaration(typeParameterList, parameterList, result),
@@ -245,6 +254,9 @@ internal sealed partial class Checker
                     f.NewBlock(new([]), false)),
                 _ => throw new InvalidOperationException("Unsupported signature syntax kind")
             };
+            if (typeArguments is { Count: > 0 })
+                state.DisplayTypeArguments[node] = new(typeArguments.ToArray());
+            return node;
         }
         finally
         {

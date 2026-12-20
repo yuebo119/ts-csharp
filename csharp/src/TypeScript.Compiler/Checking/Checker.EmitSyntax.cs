@@ -31,7 +31,8 @@ internal sealed partial class Checker
 
     private static Utf8String PrintEmitSyntax(SyntaxNode? node, SyntaxNode? enclosing, TypeSyntaxContext state,
         CancellationToken cancellation) => node is null ? Utf8String.Empty : PrintDiagnosticNode(node, enclosing is SourceFileNode, cancellation,
-            enclosing is null ? null : SemanticSyntax.Source(enclosing), state.NoAsciiEscape, state.SingleLine);
+            enclosing is null ? null : SemanticSyntax.Source(enclosing), state.NoAsciiEscape, state.SingleLine,
+            displayTypeArguments: state.DisplayTypeArguments);
 
     internal ValueTask<Utf8String> SerializeExpressionTypeForEmitAsync(SyntaxNode expression, SyntaxNode? enclosing,
         NodeBuilderFlags flags = NodeBuilderFlags.IgnoreErrors | NodeBuilderFlags.NoTruncation, CancellationToken cancellation = default,

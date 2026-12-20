@@ -345,6 +345,9 @@ internal static class ContentMapperTests
             "Alias presentation preserves stored diagnostic arguments"u8);
         Check(map.Present(error with { Start = 10, Length = 3 }).Synthesized, "Diagnostics in synthesized gaps retain virtual text"u8);
         Check(map.ApplyDiagnosticDirectives([error]).Count == 0, "Mapped expect directives consume compiler diagnostics"u8);
+        var globalRemaining = map.ApplyDiagnosticDirectives([error with { FileName = null }]);
+        Check(globalRemaining.Count == 2 && globalRemaining.Any(d => d.FileName is null && d.Code == error.Code)
+            && globalRemaining.Any(d => (int)d.Code == 777), "Global diagnostics are not suppressed by mapped directives"u8);
         var external = error with { Source = "fixture"u8, Length = 5 };
         var remaining = map.ApplyDiagnosticDirectives([external]);
         Check(

@@ -99,18 +99,20 @@ internal sealed partial class AutoImportView
             result = (left.ModuleSpecifierKind == ModuleSpecifierKind.Relative).CompareTo(right.ModuleSpecifierKind == ModuleSpecifierKind.Relative);
             if (result != 0) return result;
         }
-        if (left.ModuleSpecifierKind == ModuleSpecifierKind.Ambient && right.ModuleSpecifierKind == ModuleSpecifierKind.Ambient)
-        {
-            var preference = UriStyleNodeModules();
-            bool a = left.Data.ModuleSpecifier.StartsWith("node:"u8), b = right.Data.ModuleSpecifier.StartsWith("node:"u8);
-            if (preference is not null && a != b) return preference == true ? b.CompareTo(a) : a.CompareTo(b);
-        }
-        if (left.ModuleSpecifierKind == ModuleSpecifierKind.Relative && right.ModuleSpecifierKind == ModuleSpecifierKind.Relative)
-        {
-            result = ReexportsContainingFile(left).CompareTo(ReexportsContainingFile(right));
-            if (result != 0) return result;
-        }
+        result = CompareNodeCoreModuleSpecifiers(left.Data.ModuleSpecifier, right.Data.ModuleSpecifier);
+        if (result != 0) return result;
+        result = ReexportsContainingFile(left).CompareTo(ReexportsContainingFile(right));
+        if (result != 0) return result;
         return left.Data.ModuleSpecifier.Span.Count((byte)'/').CompareTo(right.Data.ModuleSpecifier.Span.Count((byte)'/'));
+    }
+
+    private int CompareNodeCoreModuleSpecifiers(Utf8String left, Utf8String right)
+    {
+        bool leftNode = left.StartsWith("node:"u8), rightNode = right.StartsWith("node:"u8);
+        if (leftNode == rightNode) return 0;
+        var preference = UriStyleNodeModules();
+        if (preference is null) return 0;
+        return preference == true ? (leftNode ? -1 : 1) : (leftNode ? 1 : -1);
     }
 
     internal int CompareSorting(ImportFix left, ImportFix right)

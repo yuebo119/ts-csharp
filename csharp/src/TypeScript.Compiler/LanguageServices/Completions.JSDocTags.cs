@@ -115,7 +115,7 @@ public sealed partial class LanguageServiceDocument
             {
                 var value = File.Source.Text[(await SyntaxNavigation.GetStartAsync(initializer, File, cancellation: cancellation))..initializer.End];
                 value = Utf8String.FromString(value.ToString().Trim());
-                name = "["u8 + name + (value.IndexOf("\n"u8) >= 0 || value.Length > 80 ? Utf8String.Empty : "="u8 + value) + "]"u8;
+                name = "["u8 + name + (!LsText.IsSafeInJSDocTag(value) || value.Length > 80 ? Utf8String.Empty : "="u8 + value) + "]"u8;
             }
             if (File.ScriptKind is not (ScriptKind.JS or ScriptKind.JSX)) return "@param "u8 + name + " "u8;
             Utf8String typeText = isObject ? "object"u8 : "*"u8;
@@ -129,7 +129,8 @@ public sealed partial class LanguageServiceDocument
                     if (await checker.TypeToTypeNodeAsync(type, enclosing, flags, cancellation) is { } typeNode)
                     {
                         var emit = new EmitContext(); emit.SetFlags(typeNode, EmitFlags.SingleLine);
-                        typeText = new SyntaxPrinter(new() { RemoveComments = true }, emit).Print(typeNode, File, cancellation: cancellation);
+                        var printed = new SyntaxPrinter(new() { RemoveComments = true }, emit).Print(typeNode, File, cancellation: cancellation);
+                        if (LsText.IsSafeInJSDocTag(printed)) typeText = printed;
                     }
                 }
             }
@@ -147,7 +148,7 @@ public sealed partial class LanguageServiceDocument
                 var elements = current.Pattern is BindingPatternNode { Kind: K.ObjectBindingPattern } obj && !current.IsRest ? obj.Elements : null;
                 var children = elements?.OfType<BindingElementNode>().Select(element => (Element: element,
                     Name: PropertyName(element.PropertyName ?? element.Name!))).ToArray();
-                bool expand = children is { Length: > 0 } && children.All(child => !child.Name.IsEmpty);
+                bool expand = children is { Length: > 0 } && children.All(child => !child.Name.IsEmpty && LsText.IsSafeInJSDocTag(child.Name));
                 tags.Add(await AnnotationAsync(current.Path, current.Initializer, current.IsRest, expand));
                 if (!expand) continue;
                 for (int i = children!.Length - 1; i >= 0; i--)

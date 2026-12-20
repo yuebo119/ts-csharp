@@ -2,6 +2,7 @@ using TypeScript.Compiler.Ast;
 using TypeScript.Compiler.Binding;
 using TypeScript.Compiler.Checking;
 using TypeScript.Compiler.Emission;
+using TypeScript.Compiler.Hosts;
 using TypeScript.Compiler.Mapping;
 using TypeScript.Compiler.Programs;
 using TypeScript.Compiler.Projects;
@@ -249,11 +250,51 @@ public sealed partial class LanguageServiceDocument
             var file = SemanticSyntax.Source(node)!;
             var (text, start, end) = await NameAsync(node);
             var projection = service.ProjectionForFile(program, file);
+            if (node is SourceFileNode)
+            {
+                text = CompilerPath.BaseName(projection.OriginalFileName);
+                start = end = 0;
+            }
             var selection = projection.ToRange(start, end, MappingFeature.CallHierarchy);
             if (selection.Fidelity is not (MappingFidelity.Exact or MappingFidelity.Atom)) return null;
             var full = projection.ToRange(new Scanner(file.Source).SkipTriviaAt(node.Pos, stopAtComments: true), node.End, MappingFeature.CallHierarchy);
             var range = full.Fidelity == MappingFidelity.None || projection.IsMapped && !Contains(full.Range, selection.Range) ? selection.Range : full.Range;
-            return new(text, SyntaxLanguageService.SymbolKind(node), DocumentUris.FromFileName(projection.OriginalFileName), range, selection.Range, await ContainerAsync(node));
+            var detail = node is SourceFileNode ? SourceFileContainer(projection.OriginalFileName, program.UseCaseSensitiveFileNames)
+                : await ContainerAsync(node);
+            return new(text, SyntaxLanguageService.SymbolKind(node), DocumentUris.FromFileName(projection.OriginalFileName), range, selection.Range, detail);
+        }
+
+        private Utf8String SourceFileContainer(Utf8String fileName, bool caseSensitive)
+        {
+            Utf8String directory = CompilerPath.DirectoryName(fileName);
+            Utf8String containerName = directory;
+            var folders = service.WorkspaceFolders;
+            var containingFolder = GetContainingWorkspaceFolder(directory, folders, caseSensitive);
+            if (containingFolder is { } folder)
+            {
+                containerName = CompilerPath.Relative(folder.Path, directory, caseSensitive);
+                if (folders.Count > 1 && !folder.Name.IsEmpty)
+                    containerName = folder.Name + "/"u8 + containerName;
+            }
+            return containerName;
+        }
+
+        private static WorkspaceFolder? GetContainingWorkspaceFolder(Utf8String directory, IReadOnlyList<WorkspaceFolder> folders, bool caseSensitive)
+        {
+            WorkspaceFolder? containing = null;
+            StringComparison comparison = caseSensitive ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+            foreach (var folder in folders)
+            {
+                Utf8String searchDirectory = folder.Path.Equals(directory, comparison)
+                    ? CompilerPath.DirectoryName(directory) : directory;
+                if (!CompilerPath.Contains(folder.Path, searchDirectory, caseSensitive))
+                    continue;
+                if (containing is { } current && (current.Path.Equals(folder.Path, comparison)
+                    || !CompilerPath.Contains(current.Path, folder.Path, caseSensitive)))
+                    continue;
+                containing = folder;
+            }
+            return containing;
         }
 
         private static SyntaxNode? Target(SyntaxNode node) => node switch

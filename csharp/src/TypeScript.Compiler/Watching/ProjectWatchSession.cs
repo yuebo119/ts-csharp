@@ -32,6 +32,7 @@ public sealed class ProjectWatchSession : IAsyncDisposable
     private ParsedConfig config;
     private IncrementalProgram? program;
     private HashSet<Utf8String> seen;
+    private HashSet<Utf8String> emittedOutputs;
     private Utf8String[] configPaths = [], mapperPaths = [];
     private readonly Dictionary<Utf8String, DateTime?> configTimes;
     private bool started, disposed, configHasErrors, forceFullBuild;
@@ -47,7 +48,7 @@ public sealed class ProjectWatchSession : IAsyncDisposable
         this.warnings = warnings; this.hashWithText = hashWithText;
         libraryDirectory = defaultLibraryDirectory.IsEmpty && fileSystem is LibraryFileSystem libraries ? libraries.LibraryDirectory : defaultLibraryDirectory;
         comparer = fileSystem.CaseSensitive ? Utf8StringComparer.Ordinal : Utf8StringComparer.OrdinalIgnoreCase;
-        seen = new(comparer); configTimes = new(comparer);
+        seen = new(comparer); emittedOutputs = new(comparer); configTimes = new(comparer);
         if (commandLineOptions is not null) overrides.Merge(commandLineOptions);
         this.mapperHost = mapperHost ?? new(); ownsMapperHost = mapperHost is null;
         if (backend is null) backend = nativeBackend = new();
@@ -79,7 +80,15 @@ public sealed class ProjectWatchSession : IAsyncDisposable
             if (!started) throw new InvalidOperationException("The watch session has not started.");
             var (events, overflow) = Watches.DrainEvents();
             var changes = new Dictionary<Utf8String, WatchEventKind>(comparer);
-            foreach (var (path, kind) in events) changes[CompilerPath.Resolve(currentDirectory, path)] = kind;
+            foreach (var (path, kind) in events)
+            {
+                var resolved = CompilerPath.Resolve(currentDirectory, path);
+                // Outputs written by the previous cycle are not compilation inputs. Ignoring their
+                // own watch events prevents self-triggered rebuilds; a source path that happens to
+                // share an output name is still treated as an input.
+                if (emittedOutputs.Contains(resolved) && !seen.Contains(resolved)) continue;
+                changes[resolved] = kind;
+            }
             bool modified = false;
             bool manifestChanged = config.ContentMappers.Any(mapper => !mapper.PackageDirectory.IsEmpty
                 && changes.ContainsKey(CompilerPath.Combine(mapper.PackageDirectory, "package.json"u8)));
@@ -143,6 +152,7 @@ public sealed class ProjectWatchSession : IAsyncDisposable
         cancellation.ThrowIfCancellationRequested();
         program = next;
         seen = tracking.Paths.Select(path => CompilerPath.Resolve(currentDirectory, path)).ToHashSet(comparer);
+        emittedOutputs = emit.EmittedFiles.Select(path => CompilerPath.Resolve(currentDirectory, path)).ToHashSet(comparer);
         CaptureConfigTimes();
         bool reconciled = true;
         try { Watches.ReconcileWatches(DesiredWatches()); }

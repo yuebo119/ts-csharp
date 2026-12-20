@@ -22,6 +22,11 @@ internal sealed partial class Checker : IBindingPatternHost, IExpressionContextH
     public ValueTask<Type> ComputedNameAsync(ComputedPropertyNameNode node, CancellationToken cancellation) =>
         ObjectLiterals.ComputedAsync(node, cancellation);
 
+    public ValueTask<Type> ComputedNameForLateBindingAsync(ComputedPropertyNameNode node, CancellationToken cancellation) =>
+        ObjectLiterals.ComputedAsync(node, cancellation, bypassInProgress: true);
+
+    public bool IsCircularConstraintType(Type type) => ReferenceEquals(type, context.CircularConstraintType);
+
     public ValueTask<bool> LateIndexTypeAsync(Type type, CancellationToken cancellation) =>
         AssignableAsync(type, context.StringNumberSymbolType, cancellation);
 

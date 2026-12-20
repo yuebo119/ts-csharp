@@ -217,6 +217,9 @@ internal static class ReferenceNavigation
             if (parent.DeclarationName is { } name) return name;
             if (!rename)
             {
+                if (parent is ClassDeclarationNode or FunctionDeclarationNode
+                    && parent.ModifierList?.FirstOrDefault(modifier => modifier.Kind == K.DefaultKeyword) is { } defaultModifier)
+                    return defaultModifier;
                 if (parent is ClassExpressionNode or FunctionExpressionNode
                     && await SyntaxNavigation.FindChildOfKindAsync(parent, parent is ClassExpressionNode ? K.ClassKeyword : K.FunctionKeyword,
                         SemanticSyntax.Source(parent)!, cancellation) is { } keyword) return keyword;

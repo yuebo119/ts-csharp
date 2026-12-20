@@ -84,7 +84,8 @@ internal sealed partial class Checker
                 node,
                 enclosing is SourceFileNode,
                 cancellation,
-                enclosing is null ? null : SemanticSyntax.Source(enclosing));
+                enclosing is null ? null : SemanticSyntax.Source(enclosing),
+                displayTypeArguments: types?.DisplayTypeArguments);
         }, cancellation), cancellation);
     }
 
@@ -141,24 +142,31 @@ internal sealed partial class Checker
             state.Length?.Add(specifier, 10);
             if (qualifier is null or IdentifierNode or QualifiedNameNode)
                 return factory.NewImportTypeNode(typeOf, argument, attributes, qualifier, importArguments);
-            if (qualifier is not IndexedAccessTypeNode indexed)
+            if (qualifier is not IndexedAccessTypeNode)
                 throw new InvalidOperationException("Unexpected module type qualification");
-            while (indexed.ObjectType is IndexedAccessTypeNode parent)
-                indexed = parent;
-            if (indexed.ObjectType is not TypeReferenceNode reference)
-                throw new InvalidOperationException("Indexed module qualification has no type reference");
-            return factory.NewIndexedAccessTypeNode(
-                factory.NewImportTypeNode(typeOf, argument, attributes, reference.TypeName, importArguments),
-                indexed.IndexType);
+            SyntaxNode Rebuild(SyntaxNode node)
+            {
+                var indexedAccess = (IndexedAccessTypeNode)node;
+                SyntaxNode objectType;
+                if (indexedAccess.ObjectType is IndexedAccessTypeNode)
+                    objectType = Rebuild(indexedAccess.ObjectType);
+                else if (indexedAccess.ObjectType is ParenthesizedTypeNode { Type: TypeQueryNode query })
+                    // (typeof A.B)[...] becomes typeof import("...").A.B[...]
+                    objectType = factory.NewImportTypeNode(true, argument, attributes, query.ExprName, importArguments);
+                else if (indexedAccess.ObjectType is TypeReferenceNode reference)
+                    objectType = factory.NewImportTypeNode(typeOf, argument, attributes, reference.TypeName, importArguments);
+                else
+                    throw new InvalidOperationException("Indexed module qualification has no type reference");
+                return factory.NewIndexedAccessTypeNode(objectType, indexedAccess.IndexType!);
+            }
+            return Rebuild(qualifier);
         }
         var name = await TypeAccessFromChainAsync(chain, chain.Count - 1, 0, arguments, state, forbidIndexed, factory, cancellation);
         if (name is IndexedAccessTypeNode)
             return name;
-        if (name is ExpressionWithTypeArgumentsNode expression && typeOf)
-            return factory.NewTypeQueryNode(CloneTypeName(expression.Expression!, factory), expression.TypeArguments);
         if (name is not (IdentifierNode or QualifiedNameNode))
-            return name;
-        return typeOf ? factory.NewTypeQueryNode(name, null) : factory.NewTypeReferenceNode(name, arguments);
+            throw new InvalidOperationException("Unexpected symbol type name");
+        return typeOf ? factory.NewTypeQueryNode(name, arguments) : factory.NewTypeReferenceNode(name, arguments);
     }
 
     private async ValueTask<SyntaxNode> TypeAccessFromChainAsync(IReadOnlyList<Symbol> chain, int index, int stopper,
@@ -217,48 +225,49 @@ internal sealed partial class Checker
             }
             name = DisplayNameAsWritten(symbol, state, false, cancellation);
         }
+        var exportName = name.Length != 0 ? name : symbol.Name;
         state.Length?.Add(name, 1);
         if (!forbidIndexed && parent is not null && (await MembersAsync(parent, cancellation)).GetValueOrDefault(symbol.Name) is { } member
             && await SameSymbolReferenceAsync(member, symbol, cancellation))
         {
             var left = await TypeAccessFromChainAsync(chain, index - 1, stopper, arguments, state, forbidIndexed, factory, cancellation);
             return factory.NewIndexedAccessTypeNode(
-                left is IndexedAccessTypeNode ? left : factory.NewTypeReferenceNode(left, typeParameterNodes),
+                left is IndexedAccessTypeNode ? left : factory.NewTypeReferenceNode(left, ReferenceTypeArguments(left, typeParameterNodes, state.Types)),
                 factory.NewLiteralTypeNode(factory.NewStringLiteral(name, state.StringLiteralFlags)));
+        }
+        if (index > stopper && !TokenFacts.IsIdentifierText(exportName))
+        {
+            // Type names can't reference exports with string literal names, so these
+            // chains reach a value, as in (typeof ns)["a b"]
+            var nonIdentifierLeft = await TypeAccessFromChainAsync(chain, index - 1, stopper, arguments, state, forbidIndexed, factory, cancellation);
+            if (nonIdentifierLeft is not IndexedAccessTypeNode)
+                nonIdentifierLeft = factory.NewParenthesizedTypeNode(factory.NewTypeQueryNode(nonIdentifierLeft, null));
+            return factory.NewIndexedAccessTypeNode(nonIdentifierLeft,
+                factory.NewLiteralTypeNode(factory.NewStringLiteral(exportName, state.StringLiteralFlags)));
         }
         var identifier = factory.NewIdentifier(name);
         if (state.Types?.DisplaySymbols is { } display) display[identifier] = symbol;
         if (index <= stopper)
             return identifier;
         var lhs = await TypeAccessFromChainAsync(chain, index - 1, stopper, arguments, state, forbidIndexed, factory, cancellation);
-        var typeArguments = typeParameterNodes;
-        if (!state.InstantiationExpressions || lhs is IdentifierNode or QualifiedNameNode && typeArguments is not { Count: > 0 })
-            return factory.NewQualifiedName(lhs, identifier);
-        SyntaxNode access = factory.NewPropertyAccessExpression(TypeNameExpression(lhs, factory), null, identifier, NodeFlags.None);
-        return typeArguments is { Count: > 0 } ? factory.NewExpressionWithTypeArguments(access, typeArguments) : access;
+        if (lhs is IndexedAccessTypeNode)
+            return factory.NewIndexedAccessTypeNode(lhs,
+                factory.NewLiteralTypeNode(factory.NewStringLiteral(exportName, state.StringLiteralFlags)));
+        if (state.InstantiationExpressions && index < chain.Count - 1 && typeParameterNodes is { Count: > 0 } && state.Types is { } types)
+            types.DisplayTypeArguments[identifier] = typeParameterNodes;
+        return factory.NewQualifiedName(lhs, identifier);
     }
 
-    private static SyntaxNode TypeNameExpression(SyntaxNode node, NodeFactory factory)
-    {
-        if (node is not QualifiedNameNode)
-            return node;
-        var parts = new Stack<SyntaxNode>();
-        while (node is QualifiedNameNode qualified)
-        {
-            parts.Push(qualified.Right!);
-            node = qualified.Left!;
-        }
-        foreach (var part in parts)
-            node = factory.NewPropertyAccessExpression(node, null, part, NodeFlags.None);
-        return node;
-    }
+    private static IdentifierNode LastIdentifier(SyntaxNode name) =>
+        name is QualifiedNameNode qualified ? (IdentifierNode)qualified.Right! : (IdentifierNode)name;
 
-    private static SyntaxNode CloneTypeName(SyntaxNode node, NodeFactory factory)
+    private static NodeList? ReferenceTypeArguments(SyntaxNode name, NodeList? typeArguments, TypeSyntaxContext? state)
     {
-        var clone = node.DeepClone<SyntaxNode>(factory);
-        foreach (var child in clone.DescendantsAndSelf())
-            child.Parent = null;
-        return clone;
+        if (typeArguments is null || !typeArguments.Any(node => node is TypeParameterDeclarationNode))
+            return typeArguments;
+        if (state is not null)
+            state.DisplayTypeArguments[LastIdentifier(name)] = typeArguments;
+        return null;
     }
 
     private async ValueTask<ImportAttributesNode?> TypeImportAttributesAsync(Symbol symbol, Utf8String specifier,

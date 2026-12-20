@@ -27,6 +27,7 @@ internal sealed partial class Checker
             var emit = new EmitContext();
             foreach (var node in state.NoAsciiEscape) emit.AddFlags(node, EmitFlags.NoAsciiEscaping);
             foreach (var node in state.SingleLine) emit.AddFlags(node, EmitFlags.SingleLine);
+            foreach (var (node, arguments) in state.DisplayTypeArguments) emit.SetDisplayTypeArguments(node, arguments);
             var printer = new SyntaxPrinter(new() { RemoveComments = true }, emit);
             return Utf8String.Join("\n"u8, nodes.Select(node => printer.Print(node, symbol.ValueDeclaration is { } declaration
                 ? SemanticSyntax.Source(declaration) : null, cancellation: cancellation).TrimEnd((byte)'\n')));
@@ -160,7 +161,8 @@ internal sealed partial class Checker
         foreach (var signature in resolved.ConstructSignatures)
             if ((signature.Flags & SignatureFlags.Abstract) == 0) members.Add(await SignatureSyntaxAsync(signature, K.ConstructSignature, state, cancellation));
         foreach (var signature in resolved.CallSignatures) members.Add(await SignatureSyntaxAsync(signature, K.CallSignature, state, cancellation));
-        await HoverPropertiesAsync(await HoverOwnPropertiesAsync(type, bases, resolved.Properties ?? [], cancellation), members, state, cancellation);
+        await HoverPropertiesAsync(await HoverOwnPropertiesAsync(type, bases,
+            await Members.GetPropertiesAsync(resolved, cancellation).ConfigureAwait(false), cancellation), members, state, cancellation);
         return f.NewInterfaceDeclaration(HoverModifiers(symbol.Declarations.FirstOrDefault(d => d is InterfaceDeclarationNode), f, outer: true),
             f.NewIdentifier(Symbol.EscapeName(symbol.Name)), parameters, HoverHeritage(symbol.Declarations.Where(d => d is InterfaceDeclarationNode), state), new(members.ToArray()));
     }

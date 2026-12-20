@@ -22,6 +22,8 @@ internal static class ProjectIds
     }
 }
 
+internal sealed record WorkspaceFolder(Utf8String Path, Utf8String Name);
+
 public sealed record ProjectHostOptions
 {
     internal bool TrackFileWatches { get; init; }
@@ -35,6 +37,7 @@ public sealed record ProjectHostOptions
     public bool RunExternalCode { get; init; }
     public Utf8String NodeExecutablePath { get; init; }
     public Utf8String[]? InitialWorkspaceRoots { get; init; }
+    internal IReadOnlyList<WorkspaceFolder>? InitialWorkspaceFolders { get; init; }
     public int Concurrency { get; init; } = 4;
     public int MaxCheckers { get; init; } = 4;
     public TimeSpan CheckerIdleTimeout { get; init; } = TimeSpan.FromSeconds(30);
@@ -213,6 +216,7 @@ public sealed class ProjectWorkspaceSnapshot : IAsyncDisposable
     public Utf8String Locale { get; }
     public Utf8String CustomConfigFileName { get; }
     public UserPreferences UserPreferences { get; }
+    internal IReadOnlyList<WorkspaceFolder> WorkspaceFolders => Host.Options.InitialWorkspaceFolders ?? [];
 
     internal ProjectWorkspaceSnapshot(ProjectSnapshotHost host, ulong id, ulong parentId, SnapshotFileSystem fs,
         Dictionary<Utf8String, ProjectSnapshot> projects, Dictionary<Utf8String, int> openProjects,

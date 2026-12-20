@@ -26,7 +26,7 @@ internal sealed class FormattingContext(SourceFileNode file, FormatRequestKind r
 
     internal bool NodeOnOneLine => nodeOneLine ??= SmartIndenter.SameLine(SmartIndenter.Start(Node, File), Node.End, File);
     internal bool NextOnOneLine => nextOneLine ??= SmartIndenter.SameLine(SmartIndenter.Start(NextParent, File), NextParent.End, File);
-    internal bool TokensOnOneLine => tokensOneLine ??= SmartIndenter.SameLine(Current.Start, Next.End, File);
+    internal bool TokensOnOneLine => tokensOneLine ??= SmartIndenter.SameLine(Current.Start, Next.Start, File);
     internal async ValueTask<bool> BlockOnOneLineAsync() => blockOneLine ??= await BlockOnOneLineAsync(Node).ConfigureAwait(false);
     internal async ValueTask<bool> NextBlockOnOneLineAsync() => nextBlockOneLine ??= await BlockOnOneLineAsync(NextParent).ConfigureAwait(false);
     private async ValueTask<bool> BlockOnOneLineAsync(SyntaxNode node)

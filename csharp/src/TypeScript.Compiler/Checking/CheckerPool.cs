@@ -1,6 +1,7 @@
 using TypeScript.Compiler.Ast;
 using TypeScript.Compiler.Diagnostics;
 using TypeScript.Compiler.Programs;
+using TypeScript.Compiler.Syntax;
 using TypeScript.Compiler.Text;
 
 namespace TypeScript.Compiler.Checking;
@@ -71,10 +72,40 @@ internal sealed class CheckerPool
         return new(checkers[index], gates[index]);
     }
 
+    internal async ValueTask<IReadOnlyList<Diagnostic>> GetGlobalDiagnosticsAsync(CancellationToken cancellation = default)
+    {
+        var globals = new IReadOnlyList<Diagnostic>[Count];
+        for (int i = 0; i < Count; i++)
+        {
+            await gates[i].WaitAsync(cancellation).ConfigureAwait(false);
+            try { globals[i] = checkers[i].DetailedDiagnosticsForFile(null, includeEmitOnly: true); }
+            finally { gates[i].Release(); }
+        }
+        cancellation.ThrowIfCancellationRequested();
+        return DiagnosticCollection.SortAndDeduplicate(globals.SelectMany(d => d));
+    }
+
     internal async ValueTask<(IReadOnlyList<Diagnostic> Semantic, IReadOnlyList<Diagnostic> Global)> GetDiagnosticsAsync(
         CancellationToken cancellation = default, IReadOnlySet<SourceFileNode>? selected = null)
     {
-        var semantic = new IReadOnlyList<Diagnostic>[program.SourceFiles.Count];
+        var (semantic, global) = await CollectDiagnosticsAsync(cancellation, selected, includeDeferredGlobals: false).ConfigureAwait(false);
+        return (semantic.SelectMany(d => d).ToArray(), global);
+    }
+
+    internal async ValueTask<(Dictionary<SourceFileNode, IReadOnlyList<Diagnostic>> Semantic, IReadOnlyList<Diagnostic> Global)> GetDiagnosticsForIncrementalAsync(
+        CancellationToken cancellation = default, IReadOnlySet<SourceFileNode>? selected = null)
+    {
+        var (semantic, global) = await CollectDiagnosticsAsync(cancellation, selected, includeDeferredGlobals: true).ConfigureAwait(false);
+        var byFile = new Dictionary<SourceFileNode, IReadOnlyList<Diagnostic>>();
+        for (int i = 0; i < semantic.Length; i++)
+            if (semantic[i] is { } diagnostics) byFile[program.SourceFiles[i].Syntax] = diagnostics;
+        return (byFile, global);
+    }
+
+    private async ValueTask<(IReadOnlyList<Diagnostic>[] Semantic, IReadOnlyList<Diagnostic> Global)> CollectDiagnosticsAsync(
+        CancellationToken cancellation, IReadOnlySet<SourceFileNode>? selected, bool includeDeferredGlobals)
+    {
+        var semantic = new IReadOnlyList<Diagnostic>?[program.SourceFiles.Count];
         var globals = new IReadOnlyList<Diagnostic>[Count];
         using var capture = CompilationCapture.Measure("phase:checkPool"u8, traced: false);
         // r90 T0-2：TSHARP_GC_ARM 未设时中性，不改变任何行为。
@@ -85,6 +116,10 @@ internal sealed class CheckerPool
             using var lease = new Lease(checkers[index], gates[index]);
             // A partition may be empty. Its checker still contributes global diagnostics.
             var checker = checkers[index];
+            HashSet<Diagnostic>? seenGlobals = includeDeferredGlobals
+                ? new HashSet<Diagnostic>(checker.DetailedDiagnosticsForFile(null, includeEmitOnly: true), DiagnosticEqualityComparer.Instance)
+                : null;
+            List<Diagnostic>?[]? newGlobals = includeDeferredGlobals ? new List<Diagnostic>?[program.SourceFiles.Count] : null;
             using (CompilationCapture.Measure("phase:partition"u8, traced: false))
             using (CompilationCapture.Measure(Utf8String.FromString("phase:partition#" + index), traced: false))
             {
@@ -92,7 +127,18 @@ internal sealed class CheckerPool
                 {
                     var file = program.SourceFiles[i].Syntax;
                     if ((selected is null || selected.Contains(file)) && !checker.SkipProgramFile(file))
-                        await checker.CheckSourceFileAsync(file, cancellation);
+                    {
+                        var mark = includeDeferredGlobals ? checker.CaptureDiagnosticMark() : default;
+                        await checker.CheckSourceFileAsync(file, cancellation).ConfigureAwait(false);
+                        if (seenGlobals is not null)
+                        {
+                            List<Diagnostic>? added = null;
+                            foreach (var diagnostic in checker.GlobalDiagnosticsSince(mark, includeEmitOnly: true))
+                                if (seenGlobals.Add(diagnostic))
+                                    (added ??= []).Add(diagnostic);
+                            if (added is not null) newGlobals![i] = added;
+                        }
+                    }
                 }
             }
             // Later files can add diagnostics to earlier files in the same partition.
@@ -102,17 +148,27 @@ internal sealed class CheckerPool
                 foreach (int i in filesByChecker[index])
                 {
                     var file = program.SourceFiles[i].Syntax;
-                    semantic[i] = checker.DetailedDiagnosticsForProgramFile(file, diagnostics[file], includeEmitOnly: selected is not null);
+                    var fileDiagnostics = checker.DetailedDiagnosticsForProgramFile(file, diagnostics[file], includeEmitOnly: selected is not null);
+                    if (newGlobals?[i] is { } added)
+                    {
+                        bool plainJavaScript = (file.Flags & NodeFlags.JavaScriptFile) != 0
+                            && file.CheckJsDirective?.Enabled != true && program.Configuration.Options.CheckJs != true;
+                        if (plainJavaScript)
+                            added = added.Where(diagnostic => JavaScriptDiagnostics.IsPlainError(diagnostic.Code)).ToList();
+                        if (added.Count != 0)
+                            fileDiagnostics = DiagnosticCollection.SortAndDeduplicate(fileDiagnostics.Concat(added));
+                    }
+                    semantic[i] = fileDiagnostics;
                 }
                 globals[index] = diagnostics[null].ToArray();
             }
         }
         if (Count == 1)
-            await CheckGroupAsync(0);
+            await CheckGroupAsync(0).ConfigureAwait(false);
         else
-            await Task.WhenAll(Enumerable.Range(0, Count).Select(index => Task.Run(() => CheckGroupAsync(index), cancellation)));
+            await Task.WhenAll(Enumerable.Range(0, Count).Select(index => Task.Run(() => CheckGroupAsync(index), cancellation))).ConfigureAwait(false);
         cancellation.ThrowIfCancellationRequested();
-        return (semantic.SelectMany(d => d).ToArray(), DiagnosticCollection.SortAndDeduplicate(globals.SelectMany(d => d)));
+        return (semantic.Select(d => d ?? Array.Empty<Diagnostic>()).ToArray(), DiagnosticCollection.SortAndDeduplicate(globals.SelectMany(d => d)));
     }
 
     internal sealed class Lease(Checker checker, SemaphoreSlim gate) : IDisposable

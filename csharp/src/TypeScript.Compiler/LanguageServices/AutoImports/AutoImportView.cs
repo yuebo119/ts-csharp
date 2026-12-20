@@ -191,10 +191,11 @@ internal sealed partial class AutoImportView(CompilerProgram program, Checker ch
         if ((export.Flags & SymbolFlags.Value) == 0 && !export.UnresolvedAlias && File.ScriptKind is ScriptKind.JS or ScriptKind.JSX && position is not null)
             return [new(new(AutoImportFixKind.JsdocTypeImport, export.Name, 0, false, 0, specifier, UsagePosition: position), specifierKind, reexport, export.FileName)];
         var name = export.Name;
-        if (jsx && !GoUnicode.IsUpper(name[0]))
+        if (jsx && TokenFacts.IsIntrinsicJsxName(name))
         {
             if (!export.Renameable) return [];
-            name = new Text.Utf8StringBuilder().AppendCodePoint(GoUnicode.Upper(name[0])).Append(name[1..]).ToUtf8String();
+            int first = TypeScript.Compiler.Text.Wtf8.Decode(name.Span, out int width);
+            name = new Text.Utf8StringBuilder().AppendCodePoint(GoUnicode.Upper(first)).Append(name[width..]).ToUtf8String();
         }
         fixes.Add(new(new(AutoImportFixKind.AddNew, name, kind, ShouldUseRequire(), typeOnly, specifier), specifierKind, reexport, export.FileName));
         return fixes;

@@ -16,6 +16,8 @@ internal interface IObjectRelationHost
 
     ValueTask<IReadOnlyList<IndexInfo>> IndexesAsync(Type type, CancellationToken cancellation);
 
+    ValueTask<IReadOnlyList<Symbol>> LayoutPropertiesAsync(Type type, CancellationToken cancellation);
+
     ValueTask<IndexInfo?> ApplicableIndexAsync(Type type, Type key, CancellationToken cancellation);
 
     ValueTask<IndexInfo?> ApplicableIndexAsync(Type type, Utf8String name, CancellationToken cancellation);
@@ -48,8 +50,10 @@ internal sealed class ObjectRelations(TypeContext context, TypeAlgebra algebra, 
         if (type is ObjectType obj)
         {
             var resolved = await members.ResolveAsync(obj, cancellation).ConfigureAwait(false);
-            return resolved.CallSignatures.Count == 0 && resolved.ConstructSignatures.Count == 0 && resolved.IndexInfos.Count == 0
-                && resolved.Properties is { Count: > 0 } list && list.All(p => (p.Flags & SymbolFlags.Optional) != 0);
+            if (resolved.CallSignatures.Count != 0 || resolved.ConstructSignatures.Count != 0 || resolved.IndexInfos.Count != 0)
+                return false;
+            var layoutProperties = await host.LayoutPropertiesAsync(type, cancellation).ConfigureAwait(false);
+            return layoutProperties.Count != 0 && layoutProperties.All(p => (p.Flags & SymbolFlags.Optional) != 0);
         }
         if (type is SubstitutionType substitution)
             return await WeakAsync(substitution.BaseType, cancellation).ConfigureAwait(false);
@@ -575,7 +579,8 @@ internal sealed class ObjectRelations(TypeContext context, TypeAlgebra algebra, 
         var list = source is IntersectionType composite ? await properties.CompositePropertiesAsync(
             composite,
             cancellation).ConfigureAwait(false)
-            : source is ObjectType obj ? (await members.ResolveAsync(obj, cancellation).ConfigureAwait(false)).Properties ?? [] : [];
+            : source is ObjectType obj ? await members.GetPropertiesAsync(
+                await members.ResolveAsync(obj, cancellation).ConfigureAwait(false), cancellation).ConfigureAwait(false) : [];
         Ternary result = Ternary.True;
         for (int i = 0; i < list.Count; i++)
         {

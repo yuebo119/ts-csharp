@@ -23,10 +23,23 @@ internal sealed class MissingMemberGenerator(Checker checker, EmitContext contex
         var declaration = declarations.FirstOrDefault();
         bool signatureOnly = (enclosing.Flags & NodeFlags.Ambient) != 0 || abstractMember;
         bool optional = (symbol.Flags & SymbolFlags.Optional) != 0;
-        SyntaxNode name = (symbol.CheckFlags & CheckFlags.Mapped) != 0
-            && ((await checker.PropertyNameTypeAsync(symbol, cancellation)).Flags & Checking.TypeFlags.StringOrNumberLiteralOrUnique) != 0
-            ? F.NewIdentifier(MappedMembers.PropertyName(await checker.PropertyNameTypeAsync(symbol, cancellation)))
-            : declaration?.DeclarationName?.DeepClone<SyntaxNode>(F) ?? F.NewIdentifier(symbol.Name);
+        SyntaxNode name;
+        var nameType = (symbol.CheckFlags & CheckFlags.Mapped) != 0
+            ? await checker.PropertyNameTypeAsync(symbol, cancellation) : null;
+        if (nameType is not null && (nameType.Flags & Checking.TypeFlags.NumberLiteral) != 0)
+        {
+            var propertyName = MappedMembers.PropertyName(nameType);
+            name = propertyName.StartsWith("-"u8, StringComparison.Ordinal)
+                ? F.NewComputedPropertyName(F.NewPrefixUnaryExpression(K.MinusToken, F.NewNumericLiteral(propertyName[1..], 0)))
+                : F.NewNumericLiteral(propertyName, 0);
+        }
+        else if (nameType is not null && (nameType.Flags & Checking.TypeFlags.StringOrNumberLiteralOrUnique) != 0)
+            name = PropertyNameFromText(MappedMembers.PropertyName(nameType));
+        else
+            name = declaration?.DeclarationName?.DeepClone<SyntaxNode>(F) ?? PropertyNameFromText(symbol.Name);
+
+        SyntaxNode PropertyNameFromText(Utf8String text) =>
+            TokenFacts.IsIdentifierText(text) ? F.NewIdentifier(text) : F.NewStringLiteral(text, singleQuotes ? TokenFlags.SingleQuote : 0);
         var effective = MemberModifiers.FromSymbol(symbol);
         var flags = declaration is null ? ModifierFlags.None : effective & (ModifierFlags.Static | ModifierFlags.Public | ModifierFlags.Protected);
         if ((flags & ModifierFlags.Public) != 0) flags &= ~ModifierFlags.Protected;

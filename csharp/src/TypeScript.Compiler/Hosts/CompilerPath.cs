@@ -155,6 +155,39 @@ public static class CompilerPath
 
     public static Utf8String Resolve(Utf8String first, params ReadOnlySpan<Utf8String> paths) => Normalize(Combine(first, paths));
 
+    // IsNetworkPath reports whether Windows may resolve path over the network: UNC
+    // paths (`//server/share`), Win32 device paths (`//?/...`, `//./...`) and NT
+    // object paths (`/??/...`), with either separator.
+    public static bool IsNetworkPath(Utf8String path)
+    {
+        if (path.Length < 2 || path[0] is not ((byte)'/' or (byte)'\\'))
+            return false;
+        if (path[1] is (byte)'/' or (byte)'\\')
+            return true;
+        return path.Length >= 3 && path[1] == (byte)'?' && path[2] == (byte)'?'
+            && (path.Length == 3 || path[3] is (byte)'/' or (byte)'\\');
+    }
+
+    private static bool HasRootedUrlSuffix(Utf8String path)
+    {
+        if (!IsUrl(path)) return false;
+        int scheme = path.Span.IndexOf("://"u8);
+        return scheme >= 0 && path.Span[(scheme + 3)..].IndexOfAny((byte)'?', (byte)'#') >= 0;
+    }
+
+    // TryResolveDirectory is like Resolve, but returns false instead of producing
+    // a URL with a query or fragment that cannot name a directory.
+    public static bool TryResolveDirectory(Utf8String directory, Utf8String path, out Utf8String result)
+    {
+        if (HasRootedUrlSuffix(path) || EncodedRootLength(path) == 0 && IsUrl(directory) && path.Span.IndexOfAny((byte)'?', (byte)'#') >= 0)
+        {
+            result = default;
+            return false;
+        }
+        result = Resolve(directory, path);
+        return true;
+    }
+
     public static Utf8String EnsureTrailingSeparator(Utf8String path) => HasTrailingSeparator(path) ? path : path + Utf8Literals.Slash;
 
     public static Utf8String RemoveTrailingSeparator(Utf8String path) => HasTrailingSeparator(path) ? path[..^1] : path;

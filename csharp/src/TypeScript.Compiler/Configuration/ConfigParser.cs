@@ -164,16 +164,21 @@ public sealed partial class ConfigParser(IFileSystem fileSystem, Utf8String curr
                 if (root.TryGetProperty("extends"u8, out var extends))
                 {
                     IEnumerable<JsonElement> elements = extends.ValueKind == JsonValueKind.Array ? extends.EnumerateArray() : [extends];
+                    var extendsSyntax = syntax.Value(Utf8Literals.ExtendsKeyword);
+                    int elementIndex = 0;
                     foreach (var element in elements)
                     {
+                        SyntaxNode? elementNode = extendsSyntax is ArrayLiteralExpressionNode { Elements: { } elementNodes }
+                            && elementIndex < elementNodes.Count ? elementNodes[elementIndex] : extendsSyntax;
+                        elementIndex++;
                         if (element.ValueKind != JsonValueKind.String)
                         {
                             errors.Add(
                                 syntax.Diagnostic(
                                     Messages.Compiler_option_0_requires_a_value_of_type_1,
-                                    syntax.Value(Utf8Literals.ExtendsKeyword),
+                                    elementNode,
                                     Utf8Literals.ExtendsKeyword,
-                                    Utf8Literals.StringOrArray));
+                                    Utf8Literals.StringKeyword));
                             continue;
                         }
                         Utf8String specifier = JsonStrings.GetString(element);
@@ -184,6 +189,12 @@ public sealed partial class ConfigParser(IFileSystem fileSystem, Utf8String curr
                                     Messages.Compiler_option_0_cannot_be_given_an_empty_string,
                                     syntax.Value(Utf8Literals.ExtendsKeyword),
                                     Utf8Literals.ExtendsKeyword));
+                            continue;
+                        }
+                        if (CompilerPath.IsNetworkPath(OptionValues.PathValue(specifier, CompilerPath.DirectoryName(item.Path))))
+                        {
+                            errors.Add(syntax.Diagnostic(Messages.Network_path_0_is_not_supported,
+                                syntax.Value(Utf8Literals.ExtendsKeyword), specifier));
                             continue;
                         }
                         Utf8String? parent = ResolveExtends(specifier, CompilerPath.DirectoryName(item.Path));
@@ -413,6 +424,11 @@ public sealed partial class ConfigParser(IFileSystem fileSystem, Utf8String curr
                         Error(error, node, text);
                         continue;
                     }
+                    if (key == Utf8Literals.Files && CompilerPath.IsNetworkPath(OptionValues.PathValue(text, directory)))
+                    {
+                        Error(Messages.Network_path_0_is_not_supported, node, text);
+                        continue;
+                    }
                     list.Add(OptionValues.PathValue(text, directory));
                 }
                 return list.ToArray();
@@ -575,6 +591,12 @@ public sealed partial class ConfigParser(IFileSystem fileSystem, Utf8String curr
                                 Messages.Compiler_option_0_cannot_be_given_an_empty_string,
                                 ReferenceValue("path"u8),
                                 Utf8Literals.ReferencePath));
+                        continue;
+                    }
+                    if (CompilerPath.IsNetworkPath(CompilerPath.Resolve(rootDirectory, JsonStrings.GetString(referencePath))))
+                    {
+                        errors.Add(main.Diagnostic(Messages.Network_path_0_is_not_supported,
+                            ReferenceValue("path"u8), JsonStrings.GetString(referencePath)));
                         continue;
                     }
                     bool circular = false;

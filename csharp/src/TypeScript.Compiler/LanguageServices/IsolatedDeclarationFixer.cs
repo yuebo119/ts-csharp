@@ -235,7 +235,15 @@ internal sealed partial class IsolatedDeclarationFixer(DocumentProjection projec
 
     private IdentifierNode Unique(Utf8String text) => Context.NewUniqueName(text, new(GeneratedIdentifierFlags.Optimistic));
     private TypeReferenceNode ConstType() => F.NewTypeReferenceNode(F.NewIdentifier("const"u8), null);
-    private TypeQueryNode TypeOf(SyntaxNode node) => F.NewTypeQueryNode(Clone(node), null);
+    private TypeQueryNode TypeOf(SyntaxNode node) => F.NewTypeQueryNode(EntityNameFromExpression(node), null);
+    private SyntaxNode EntityNameFromExpression(SyntaxNode node)
+    {
+        if (node is IdentifierNode)
+            return Clone(node);
+        if (node is PropertyAccessExpressionNode { Name: IdentifierNode name } access)
+            return F.NewQualifiedName(EntityNameFromExpression(access.Expression!), (IdentifierNode)Clone(name));
+        throw new InvalidOperationException("Expected an entity name expression");
+    }
     private SyntaxNode As(SyntaxNode expression, SyntaxNode type) => F.NewAsExpression(NeedsParens(expression) ? F.NewParenthesizedExpression(expression) : expression, type);
     private VariableStatementNode Variable(SyntaxNode name, SyntaxNode? initializer, SyntaxNode? type = null, NodeList? modifiers = null, NodeFlags flags = NodeFlags.Const)
         => F.NewVariableStatement(modifiers, F.NewVariableDeclarationList(new([F.NewVariableDeclaration(name, null, type, initializer)]), flags));

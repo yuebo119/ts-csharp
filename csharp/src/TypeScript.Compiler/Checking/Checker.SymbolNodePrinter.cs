@@ -11,13 +11,14 @@ internal sealed partial class Checker
 {
     internal static Utf8String PrintDiagnosticNode(SyntaxNode node, bool neverAsciiEscape = false, CancellationToken cancellation = default,
         SourceFileNode? sourceFile = null, IReadOnlySet<SyntaxNode>? noAsciiEscape = null, IReadOnlySet<SyntaxNode>? singleLine = null,
-        bool multiline = false) =>
-        new SymbolNodePrinter(neverAsciiEscape, cancellation, sourceFile, noAsciiEscape, singleLine, multiline).Print(node);
+        bool multiline = false, IReadOnlyDictionary<SyntaxNode, NodeList>? displayTypeArguments = null) =>
+        new SymbolNodePrinter(neverAsciiEscape, cancellation, sourceFile, noAsciiEscape, singleLine, multiline, displayTypeArguments).Print(node);
 
     // Comment-free AST output used by symbol and type serialization.
     // The explicit work stack also handles input-shaped expression/function nesting.
     private sealed class SymbolNodePrinter(bool neverAsciiEscape, CancellationToken cancellation, SourceFileNode? sourceFile,
-        IReadOnlySet<SyntaxNode>? noAsciiEscape, IReadOnlySet<SyntaxNode>? singleLine, bool multiline)
+        IReadOnlySet<SyntaxNode>? noAsciiEscape, IReadOnlySet<SyntaxNode>? singleLine, bool multiline,
+        IReadOnlyDictionary<SyntaxNode, NodeList>? displayTypeArguments)
     {
         private readonly record struct Part(SyntaxNode? Node = null, Utf8String? Text = null, IReadOnlyList<Part>? Parts = null,
             int IndentationChange = 0, bool NewLine = false);
@@ -86,6 +87,10 @@ internal sealed partial class Checker
         private static Part Parameters(NodeList? nodes) => List(nodes, Utf8Literals.OpenParen, Utf8Literals.CommaSpace, Utf8Literals.CloseParen, true);
 
         private static Part TypeArguments(NodeList? nodes) => List(nodes, Utf8Literals.LessThan, Utf8Literals.CommaSpace, Utf8Literals.GreaterThan);
+
+        private Part SignatureTypeArgumentsOrParameters(SyntaxNode node, NodeList? typeParameters) =>
+            displayTypeArguments is not null && displayTypeArguments.TryGetValue(node, out var arguments)
+                ? TypeArguments(arguments) : TypeArguments(typeParameters);
 
         private static Part Braces(NodeList? nodes, Utf8String separator, bool spaceWhenEmpty = false) => nodes is { Count: > 0 }
                     ? List(nodes, Utf8Literals.OpenBraceSpace, separator, Utf8Literals.SpaceCloseBrace) : T(spaceWhenEmpty ? Utf8Literals.SpacedBraces : Utf8Literals.EmptyBraces);
@@ -559,8 +564,12 @@ internal sealed partial class Checker
             }
         }
 
-        private void Emit(IdentifierNode id) =>
+        private void Emit(IdentifierNode id)
+        {
             output.Append(SemanticSyntax.Source(id) == sourceFile ? OriginalText(id) ?? id.Text : id.Text);
+            if (displayTypeArguments is not null && displayTypeArguments.TryGetValue(id, out var arguments))
+                Push(TypeArguments(arguments));
+        }
 
         private void Emit(PrivateIdentifierNode id) =>
             output.Append(SemanticSyntax.Source(id) == sourceFile ? OriginalText(id) ?? id.Text : id.Text);
@@ -733,7 +742,7 @@ internal sealed partial class Checker
                 N(function.AsteriskToken),
                 T(Utf8Literals.Space),
                 N(function.Name),
-                TypeArguments(function.TypeParameters),
+                SignatureTypeArgumentsOrParameters(function, function.TypeParameters),
                 Parameters(function.Parameters),
                 Annotation(function.Type),
                 Body(function.Body));
@@ -745,7 +754,7 @@ internal sealed partial class Checker
                 N(function.AsteriskToken),
                 T(Utf8Literals.Space),
                 N(function.Name),
-                TypeArguments(function.TypeParameters),
+                SignatureTypeArgumentsOrParameters(function, function.TypeParameters),
                 Parameters(function.Parameters),
                 Annotation(function.Type),
                 Body(function.Body));
@@ -756,7 +765,7 @@ internal sealed partial class Checker
                 N(method.AsteriskToken),
                 N(method.Name),
                 N(method.PostfixToken),
-                TypeArguments(method.TypeParameters),
+                SignatureTypeArgumentsOrParameters(method, method.TypeParameters),
                 Parameters(method.Parameters),
                 Annotation(method.Type),
                 Body(method.Body));
@@ -766,7 +775,7 @@ internal sealed partial class Checker
                 Modifiers(accessor),
                 T(Utf8Literals.GetPrefix),
                 N(accessor.Name),
-                TypeArguments(accessor.TypeParameters),
+                SignatureTypeArgumentsOrParameters(accessor, accessor.TypeParameters),
                 Parameters(accessor.Parameters),
                 Annotation(accessor.Type),
                 Body(accessor.Body));
@@ -776,7 +785,7 @@ internal sealed partial class Checker
                 Modifiers(accessor),
                 T(Utf8Literals.SetPrefix),
                 N(accessor.Name),
-                TypeArguments(accessor.TypeParameters),
+                SignatureTypeArgumentsOrParameters(accessor, accessor.TypeParameters),
                 Parameters(accessor.Parameters),
                 Annotation(accessor.Type),
                 Body(accessor.Body));
@@ -785,7 +794,7 @@ internal sealed partial class Checker
             Push(
                 Modifiers(constructor),
                 T(Utf8Literals.Constructor),
-                TypeArguments(constructor.TypeParameters),
+                SignatureTypeArgumentsOrParameters(constructor, constructor.TypeParameters),
                 Parameters(constructor.Parameters),
                 Annotation(constructor.Type),
                 Body(constructor.Body));
@@ -1147,13 +1156,13 @@ internal sealed partial class Checker
                 predicate.Type is null ? default : S(T(Utf8Literals.Is), N(predicate.Type)));
 
         private void Emit(FunctionTypeNode function) =>
-            Push(TypeArguments(function.TypeParameters), Parameters(function.Parameters), T(Utf8Literals.ArrowSeparator), N(function.Type));
+            Push(SignatureTypeArgumentsOrParameters(function, function.TypeParameters), Parameters(function.Parameters), T(Utf8Literals.ArrowSeparator), N(function.Type));
 
         private void Emit(ConstructorTypeNode function) =>
             Push(
                 Modifiers(function),
                 T(Utf8Literals.NewPrefix),
-                TypeArguments(function.TypeParameters),
+                SignatureTypeArgumentsOrParameters(function, function.TypeParameters),
                 Parameters(function.Parameters),
                 T(Utf8Literals.ArrowSeparator),
                 N(function.Type));
@@ -1172,18 +1181,18 @@ internal sealed partial class Checker
                 Modifiers(method),
                 N(method.Name),
                 N(method.PostfixToken),
-                TypeArguments(method.TypeParameters),
+                SignatureTypeArgumentsOrParameters(method, method.TypeParameters),
                 Parameters(method.Parameters),
                 Annotation(method.Type),
                 T(Utf8Literals.Semicolon));
 
         private void Emit(CallSignatureDeclarationNode signature) =>
-            Push(TypeArguments(signature.TypeParameters), Parameters(signature.Parameters), Annotation(signature.Type), T(Utf8Literals.Semicolon));
+            Push(SignatureTypeArgumentsOrParameters(signature, signature.TypeParameters), Parameters(signature.Parameters), Annotation(signature.Type), T(Utf8Literals.Semicolon));
 
         private void Emit(ConstructSignatureDeclarationNode signature) =>
             Push(
                 T(Utf8Literals.NewPrefix),
-                TypeArguments(signature.TypeParameters),
+                SignatureTypeArgumentsOrParameters(signature, signature.TypeParameters),
                 Parameters(signature.Parameters),
                 Annotation(signature.Type),
                 T(Utf8Literals.Semicolon));

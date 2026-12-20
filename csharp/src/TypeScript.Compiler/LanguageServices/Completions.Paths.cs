@@ -17,7 +17,7 @@ public sealed partial class LanguageServiceDocument
     private sealed partial class CompletionQuery
     {
         private sealed record PathCompletion(Utf8String Name, int Kind, Utf8String Extension = default);
-        private sealed record PathOptions(Utf8String[] Extensions, ReferenceResolutionMode Mode, bool FileName = false);
+        private sealed record PathOptions(Utf8String[] Extensions, ReferenceResolutionMode Mode, bool FileName = false, Utf8String[]? AmbientExtensions = null);
         private IFileSystem FileSystem => program.FileSystem;
         private StringComparison PathComparison => FileSystem.CaseSensitive ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
         private PackageJsonCache? pathPackages;
@@ -52,7 +52,36 @@ public sealed partial class LanguageServiceDocument
                 entries = entries.Distinct().ToList();
             }
             else entries = NonRelativePaths(fragment, directory, pathOptions);
-            return await PathItemsAsync(entries, PropertyName(previous), await StartAsync(previous) + 1);
+            var replacement = await DirectoryFragmentReplacementAsync(previous, cancellation);
+            return await PathItemsAsync(entries, replacement, previous);
+        }
+
+        private async ValueTask<DocumentRange?> DirectoryFragmentReplacementAsync(SyntaxNode node, CancellationToken cancellation)
+        {
+            int start = await StartAsync(node), end = node.End;
+            if (!UnterminatedString(node)) end--;
+            int rawStart = start + 1, rawEnd = Math.Max(start + 1, end);
+            var rawText = File.Source.Text[rawStart..rawEnd];
+            var text = PropertyName(node);
+            if (rawText == text)
+            {
+                int index = Math.Max(text.LastIndexOf((byte)'/'), text.LastIndexOf((byte)'\\'));
+                int offset = index + 1;
+                int length = text.Length - offset;
+                if (length == 0) return null;
+                var mapped = projection.ToRange(rawStart + offset, rawStart + offset + length);
+                return mapped.Fidelity == MappingFidelity.Exact ? mapped.Range : null;
+            }
+            int directoryIndex = Math.Max(text.LastIndexOf((byte)'/'), text.LastIndexOf((byte)'\\'));
+            int sourceOffset = 0;
+            if (directoryIndex != -1)
+            {
+                sourceOffset = Scanner.GetStringLiteralSourceOffset(rawText, directoryIndex + 1, node is NoSubstitutionTemplateLiteralNode);
+                if (sourceOffset == -1) return null;
+            }
+            if (sourceOffset == rawText.Length) return null;
+            var range = projection.ToRange(rawStart + sourceOffset, rawStart + rawText.Length);
+            return range.Fidelity == MappingFidelity.Exact ? range.Range : null;
         }
 
         private async ValueTask<CompletionList?> ReferencePathCompletionsAsync()
@@ -67,7 +96,23 @@ public sealed partial class LanguageServiceDocument
             Dictionary<Utf8String, PathCompletion> result = [];
             if (types) TypingPaths(directory, FragmentDirectory(fragment), pathOptions, result);
             else DirectoryPaths(fragment, directory, pathOptions, true, File.FileName, result);
-            return await PathItemsAsync(result.Values.ToArray(), fragment, position - fragment.Length);
+            int start = position - fragment.Length;
+            int quoteIndex = start - 1;
+            if (quoteIndex >= 0 && quoteIndex < File.Source.Text.Length && File.Source.Text[quoteIndex] is (byte)'\'' or (byte)'"')
+            {
+                byte quoteChar = File.Source.Text[quoteIndex];
+                foreach (var name in result.Keys.Where(name => name.Span.IndexOf(quoteChar) >= 0).ToArray())
+                    result.Remove(name);
+            }
+            int offset = Math.Max(fragment.LastIndexOf((byte)'/'), fragment.LastIndexOf((byte)'\\')) + 1;
+            DocumentRange? replacement = null;
+            if (offset != fragment.Length)
+            {
+                var mapped = projection.ToRange(start + offset, start + fragment.Length);
+                if (mapped.Fidelity != MappingFidelity.Exact) return null;
+                replacement = mapped.Range;
+            }
+            return await PathItemsAsync(result.Values.ToArray(), replacement, null);
         }
 
         private static bool ReferenceFragment(Utf8String text, out Utf8String fragment, out bool types)
@@ -101,9 +146,10 @@ public sealed partial class LanguageServiceDocument
         private PathOptions CompletionPathOptions(ReferenceResolutionMode mode, bool fileName = false)
         {
             List<Utf8String> extensions = [];
+            List<Utf8String> ambient = [];
             if (!fileName)
                 foreach (var name in AmbientModuleNames())
-                    if (name.StartsWith("*."u8) && !name.Contains("/"u8)) extensions.Add(name[1..]);
+                    if (name.StartsWith("*."u8) && !name.Contains("/"u8)) { ambient.Add(name[1..]); extensions.Add(name[1..]); }
             extensions.AddRange([".ts"u8, ".tsx"u8, ".d.ts"u8]);
             if (options.AllowJs ?? options.CheckJs == true) extensions.AddRange([".js"u8, ".jsx"u8]);
             extensions.AddRange([".cts"u8, ".d.cts"u8]);
@@ -112,7 +158,20 @@ public sealed partial class LanguageServiceDocument
             if (options.AllowJs ?? options.CheckJs == true) extensions.Add(".mjs"u8);
             extensions.AddRange(program.Configuration.ContentMappers.SelectMany(mapper => mapper.Extensions));
             if (NodeModulesResolution && (options.ResolveJsonModule ?? options.EmitModuleResolutionKind == ModuleResolutionKind.Bundler)) extensions.Add(".json"u8);
-            return new(extensions.Distinct().ToArray(), mode, fileName);
+            return new(extensions.Distinct().ToArray(), mode, fileName, ambient.ToArray());
+        }
+
+        private bool ShouldIncludeFile(Utf8String fileName, Utf8String[]? ambientExtensions)
+        {
+            var config = program.Configuration;
+            var baseDirectory = config.BaseDirectory.IsEmpty
+                ? config.FileName.IsEmpty ? program.CurrentDirectory : CompilerPath.DirectoryName(config.FileName)
+                : config.BaseDirectory;
+            var matcher = config.MapperMatcher ?? new ContentMapperMatcher(config.ContentMappers, baseDirectory, FileSystem.CaseSensitive);
+            if (!matcher.IsUnclaimed(fileName))
+                return true;
+            return ambientExtensions is { Length: > 0 }
+                && !ContentMapperMatcher.LongestExtension(fileName, ambientExtensions, FileSystem.CaseSensitive).IsEmpty;
         }
 
         private IEnumerable<Utf8String> AmbientModuleNames()
@@ -216,7 +275,7 @@ public sealed partial class LanguageServiceDocument
             cancellation.ThrowIfCancellationRequested();
             fragment = CompilerPath.NormalizeSlashes(fragment);
             if (!CompilerPath.HasTrailingSeparator(fragment)) fragment = CompilerPath.DirectoryName(fragment);
-            var root = CompilerPath.Resolve(directory, fragment.IsEmpty ? (Utf8String)"."u8 : fragment);
+            if (!CompilerPath.TryResolveDirectory(directory, fragment.IsEmpty ? (Utf8String)"."u8 : fragment, out var root)) return;
             if (!relative && PathPackages.Scope(root) is { } package && package.VersionPaths(CompletionCompilerVersion) is { ValueKind: System.Text.Json.JsonValueKind.Object } versions)
             {
                 var remaining = TrimDirectoryPrefix(CompilerPath.EnsureTrailingSeparator(root), package.Directory);
@@ -225,6 +284,7 @@ public sealed partial class LanguageServiceDocument
             if (!FileSystem.DirectoryExists(root)) return;
             foreach (var file in FileMatcher.ReadDirectory(FileSystem, root, program.CurrentDirectory, pathOptions.Extensions, includes: ["./*"u8], cancellation: cancellation))
             {
+                if (!ShouldIncludeFile(file, pathOptions.AmbientExtensions)) continue;
                 if (CompilerPath.Resolve(program.CurrentDirectory, file).Equals(exclude, PathComparison)) continue;
                 var (name, extension) = PathFileName(CompilerPath.BaseName(file), pathOptions);
                 AddPath(result, new(name, 1, extension));
@@ -254,22 +314,22 @@ public sealed partial class LanguageServiceDocument
             return (name, CompilerPath.Extension(name));
         }
 
-        private async ValueTask<CompletionList?> PathItemsAsync(IReadOnlyList<PathCompletion> paths, Utf8String fragment, int start)
+        private async ValueTask<CompletionList?> PathItemsAsync(IReadOnlyList<PathCompletion> paths, DocumentRange? replacement, SyntaxNode? contextToken)
         {
-            int offset = Math.Max(fragment.LastIndexOf((byte)'/'), fragment.LastIndexOf((byte)'\\')) + 1;
-            DocumentRange? replacement = null;
-            if (offset != fragment.Length)
-            {
-                var mapped = projection.ToRange(start + offset, start + fragment.Length);
-                if (mapped.Fidelity != MappingFidelity.Exact) return null;
-                replacement = mapped.Range;
-            }
             List<CompletionItem> items = [];
             foreach (var path in paths)
             {
+                Utf8String insert = default;
+                if (contextToken is not null)
+                {
+                    var escaped = LsText.EscapeString(path.Name, LsText.QuoteCharOfLiteral(contextToken));
+                    if (escaped != path.Name) insert = escaped;
+                }
                 var filter = FilterText(default, path.Name);
                 items.Add(new(path.Name, path.Kind switch { 0 => 19, 1 => 17, _ => 9 }, Detail: path.Name.EndsWith(path.Extension) ? path.Name : path.Name + path.Extension,
-                    SortText: "11"u8, TextEdit: replacement is null ? null : new(path.Name, replacement.Value), FilterText: filter.IsEmpty ? null : filter));
+                    SortText: "11"u8, InsertText: insert.IsEmpty ? null : insert,
+                    TextEdit: replacement is null ? null : new(insert.IsEmpty ? path.Name : insert, replacement.Value),
+                    FilterText: filter.IsEmpty ? null : filter));
             }
             return await ApplyDefaultsAsync(items, [], null);
         }

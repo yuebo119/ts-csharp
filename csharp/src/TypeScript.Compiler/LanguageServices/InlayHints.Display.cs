@@ -76,6 +76,13 @@ public sealed partial class LanguageServiceDocument
                     case IndexSignatureDeclarationNode n: Add("["u8); List(n.Parameters, ", "u8); Add("]"u8); Annotation(n.Type); break;
                     case MethodSignatureDeclarationNode n:
                         Modifiers(n); Visit(n.Name); Visit(n.PostfixToken); Signature(n); Annotation(n.Type); break;
+                    case GetAccessorDeclarationNode or SetAccessorDeclarationNode:
+                        Modifiers(node);
+                        Add(node is GetAccessorDeclarationNode ? "get "u8 : "set "u8);
+                        Visit(node switch { GetAccessorDeclarationNode g => g.Name, SetAccessorDeclarationNode s => s.Name, _ => null });
+                        Signature((IFunctionSignature)node);
+                        Annotation(node switch { GetAccessorDeclarationNode g => g.Type, SetAccessorDeclarationNode s => s.Type, _ => null });
+                        break;
                     case CallSignatureDeclarationNode n: Signature(n); Annotation(n.Type); break;
                     case ConstructSignatureDeclarationNode n: Add("new "u8); Signature(n); Annotation(n.Type); break;
                     case BindingPatternNode n when n.Kind == K.ArrayBindingPattern: Add("["u8); List(n.Elements, ", "u8); Add("]"u8); break;

@@ -27,7 +27,6 @@ public sealed partial class IncrementalProgram
         var invalidate = new HashSet<Utf8String>(comparer);
         var pending = new Dictionary<Utf8String, FileEmitKind>(comparer);
         bool allFiles = false;
-        Checker? signatureChecker = null;
 
         async ValueTask<bool> UpdateSignature(ProgramFile file, bool useVersion = false)
         {
@@ -37,7 +36,8 @@ public sealed partial class IncrementalProgram
             Utf8String signature = default;
             if (!useVersion && !file.Syntax.IsDeclarationFile && file.Syntax.ScriptKind != ScriptKind.JSON)
             {
-                signatureChecker ??= await Program.CreateCheckerAsync(cancellation).ConfigureAwait(false);
+                checkerPool ??= await Program.CreateCheckerPoolAsync(Options.SingleThreaded == true, cancellation).ConfigureAwait(false);
+                using var lease = await checkerPool.AcquireAsync(file.Syntax, cancellation).ConfigureAwait(false);
                 Utf8String declarationText = default;
                 var result = await Program.EmitWithCheckerAsync(new()
                 {
@@ -48,7 +48,7 @@ public sealed partial class IncrementalProgram
                         declarationText = text;
                         return ValueTask.CompletedTask;
                     }
-                }, signatureChecker, cancellation).ConfigureAwait(false);
+                }, lease.Checker, cancellation).ConfigureAwait(false);
                 // Keep the produced declaration text for this round's emit, which would otherwise
                 // transform and print the same file a second time. Declaration maps carry their own
                 // output and keep the full path.

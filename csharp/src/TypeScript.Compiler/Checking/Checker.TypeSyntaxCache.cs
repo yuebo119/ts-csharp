@@ -7,7 +7,7 @@ namespace TypeScript.Compiler.Checking;
 internal sealed partial class Checker
 {
     private readonly record struct SerializedTypeKey(SyntaxNode Enclosing, Type Type, NodeBuilderFlags Flags,
-        NodeBuilderInternalFlags InternalFlags);
+        NodeBuilderInternalFlags InternalFlags, IReadOnlyList<TypeParameter>? InferParameters);
 
     private readonly record struct TrackedTypeSymbol(Symbol Symbol, SyntaxNode? Enclosing, SymbolFlags Meaning);
 
@@ -23,13 +23,14 @@ internal sealed partial class Checker
     private async ValueTask<SyntaxNode> CachedTypeSyntaxAsync(Type type, TypeSyntaxContext state,
         Func<ValueTask<SyntaxNode>> build, CancellationToken cancellation)
     {
-        bool cacheable = state.Verbosity is null && state.DisplaySymbols is null;
+        bool cacheable = state.Verbosity is null && state.DisplaySymbols is null
+            && (state.Flags & DisplayTypeArgumentFlags) == 0;
         var enclosing = state.Symbols.Enclosing;
         var flags = state.Flags | (state.Symbols.FullyQualified ? NodeBuilderFlags.UseFullyQualifiedType : 0)
             | ((state.Symbols.Flags & SymbolFormatFlags.UseAliasDefinedOutsideCurrentScope) != 0
                 ? NodeBuilderFlags.UseAliasDefinedOutsideCurrentScope : 0)
             | ((state.Symbols.Flags & SymbolFormatFlags.UseOnlyExternalAliasing) != 0 ? NodeBuilderFlags.UseOnlyExternalAliasing : 0);
-        var key = new SerializedTypeKey(enclosing!, type, flags, state.InternalFlags);
+        var key = new SerializedTypeKey(enclosing!, type, flags, state.InternalFlags, state.InferParameters);
         if (cacheable && enclosing is not null && (state.PendingTypes.TryGetValue(key, out var cached) || serializedTypeSyntax.TryGetValue(key, out cached)))
         {
             foreach (var symbol in cached.Symbols)

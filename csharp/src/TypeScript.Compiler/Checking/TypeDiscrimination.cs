@@ -8,6 +8,8 @@ namespace TypeScript.Compiler.Checking;
 internal interface ITypeDiscriminationHost
 {
     ValueTask<Type?> FlowPropertyTypeAsync(Type type, Utf8String name, bool includeIndex, CancellationToken cancellation);
+
+    ValueTask<IReadOnlyList<Symbol>> LayoutPropertiesAsync(Type type, CancellationToken cancellation);
 }
 
 internal sealed class TypeDiscrimination(TypeContext context, TypeAlgebra algebra, TypeViews views, TypeProperties properties,
@@ -40,7 +42,7 @@ internal sealed class TypeDiscrimination(TypeContext context, TypeAlgebra algebr
         }
         var sourceSymbol = symbols.Declaration(node);
         if (sourceSymbol is not null)
-            foreach (var property in await properties.GetAsync(target, cancellation))
+            foreach (var property in await host.LayoutPropertiesAsync(target, cancellation).ConfigureAwait(false))
                 if ((property.Flags & SymbolFlags.Optional) != 0 && !(hasChildren && property.Name == childrenName)
                     && !sourceSymbol.Members.ContainsKey(property.Name) && await discriminants.PropertyAsync(
                         target,
@@ -99,7 +101,7 @@ internal sealed class TypeDiscrimination(TypeContext context, TypeAlgebra algebr
             }
         }
         var sourceSymbol = symbols.Binding(node)?.Get(node)?.Symbol;
-        foreach (var property in await properties.GetAsync(target, cancellation).ConfigureAwait(false))
+        foreach (var property in await host.LayoutPropertiesAsync(target, cancellation).ConfigureAwait(false))
             if ((property.Flags & SymbolFlags.Optional) != 0 && sourceSymbol?.Members.ContainsKey(property.Name) != true
                 && await discriminants.PropertyAsync(target, property.Name, cancellation).ConfigureAwait(false))
             {

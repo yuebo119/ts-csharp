@@ -15,7 +15,7 @@ public sealed partial class CompilerProgram
         private readonly Dictionary<ContentMapper, int> mapperFailures = new(ReferenceEqualityComparer.Instance);
         private readonly HashSet<ContentMapper> mapperInitializationFailures = new(ReferenceEqualityComparer.Instance);
 
-        private async ValueTask<ParsedSource> ParseMapped(ContentMapper mapper, ParseOptions options, SourceText original,
+        private async ValueTask<ParsedSource> ParseMapped(ContentMapper mapper, ParsedConfig config, ParseOptions options, SourceText original,
             ReferenceResolutionMode format, Utf8String packageDirectory, Utf8String packageType)
         {
             SemaphoreSlim gate;
@@ -26,6 +26,20 @@ public sealed partial class CompilerProgram
             var globals = new List<Diagnostic>();
             try
             {
+                Utf8String transformIdentity;
+                if (mapperProject is not null)
+                {
+                    try
+                    {
+                        transformIdentity = await mapperProject.IdentityAsync(mapper, cancellation).ConfigureAwait(false);
+                    }
+                    catch (Exception error) when (error is MapperException or ArgumentException or InvalidOperationException)
+                    {
+                        transformIdentity = ContentMapperHost.TransformIdentity(mapper, config.Options);
+                    }
+                }
+                else
+                    transformIdentity = ContentMapperHost.TransformIdentity(mapper, config.Options);
                 int failures;
                 bool disabled;
                 lock (mapperGates)
@@ -38,9 +52,10 @@ public sealed partial class CompilerProgram
                     if (mapperProject is null)
                     {
                         lock (mapperGates) mapperInitializationFailures.Add(mapper);
-                        var externalUnavailable = await Empty().ConfigureAwait(false);
+                        var externalUnavailable = await Empty(transformIdentity).ConfigureAwait(false);
+                        var (file, start, length) = ConfigParser.ContentMapperDiagnosticLocation(config, mapper);
                         return new(externalUnavailable.Canonical.Syntax, options, format, packageDirectory, packageType, externalUnavailable,
-                            [new(Messages.Content_mappers_require_the_runExternalCode_command_line_flag_to_be_enabled, 0, 0, [])]);
+                            [new(Messages.Content_mappers_require_the_runExternalCode_command_line_flag_to_be_enabled, start, length, []) { FileName = file?.FileName }]);
                     }
                     try
                     {
@@ -94,13 +109,13 @@ public sealed partial class CompilerProgram
                                 globals.Add(
                                     new(Messages.The_content_mapper_0_failed_1_times_and_will_not_be_used, 0, 0, [mapper.Name, Utf8Literals.Five]));
                         }
-                        var empty = await Empty().ConfigureAwait(false);
+                        var empty = await Empty(transformIdentity).ConfigureAwait(false);
                         if (!initialize)
                             empty.Canonical.Syntax.ParseDiagnostics = [MappingDiagnostic(mapper, options.FileName, error)];
                         return new(empty.Canonical.Syntax, options, format, packageDirectory, packageType, empty, globals.ToArray());
                     }
                 }
-                var unavailable = await Empty().ConfigureAwait(false);
+                var unavailable = await Empty(transformIdentity).ConfigureAwait(false);
                 return new(unavailable.Canonical.Syntax, options, format, packageDirectory, packageType, unavailable);
             }
             finally
@@ -108,13 +123,13 @@ public sealed partial class CompilerProgram
                 gate.Release();
             }
 
-            async ValueTask<MappedSourceFiles> Empty()
+            async ValueTask<MappedSourceFiles> Empty(Utf8String transformIdentity)
             {
                 var file = await Parser.ParseSourceFileAsync(
                     options with { ScriptKind = ScriptKind.TS },
                     new SourceText(Utf8String.Empty),
                     cancellation).ConfigureAwait(false);
-                return new(new(file, original, new SpanMap([]), options.FileName + Utf8Literals.Ts, ContentMapperHost.Identity(mapper), Utf8String.Empty, []), []);
+                return new(new(file, original, new SpanMap([]), options.FileName + Utf8Literals.Ts, ContentMapperHost.Identity(mapper), transformIdentity, []), []);
             }
         }
 

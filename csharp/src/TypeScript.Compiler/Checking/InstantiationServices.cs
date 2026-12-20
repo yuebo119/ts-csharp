@@ -75,6 +75,9 @@ internal sealed class InstantiationServices : ITypeInstantiationHost, ITupleType
         TypeAlias? alias, CancellationToken cancellation) =>
         Mapped.InstantiateAsync(type, typeParameters, mapper, alias, cancellation);
 
+    public ValueTask<bool> IsInDistributiveContextAsync(SyntaxNode node, CancellationToken cancellation) =>
+        checker.IsInDistributiveContextAsync(node, null, cancellation);
+
     public ValueTask<TypeParameter> DeclaredParameterAsync(TypeParameterDeclarationNode declaration, CancellationToken cancellation) =>
         checker.ParameterAsync(declaration, cancellation);
 
@@ -226,8 +229,7 @@ internal sealed class InstantiationServices : ITypeInstantiationHost, ITupleType
 
     public void InstantiationLimit(int depth, int count)
     {
-        if (checker.ReportTypeRecursionLimit())
-            Diagnostics.Add(DiagnosticCode.TypeInstantiationIsExcessivelyDeepAndPossiblyInfinite);
+        Diagnostics.Add(checker.ReportInstantiationLimit(Engine.Stack));
     }
 
     public void TupleTooLarge()

@@ -1,4 +1,5 @@
 using TypeScript.Compiler.Ast;
+using TypeScript.Compiler.Binding;
 using TypeScript.Compiler.Diagnostics;
 
 namespace TypeScript.Compiler.Checking;
@@ -7,6 +8,9 @@ internal sealed partial class Checker : IConditionalTypeHost, IConditionalRelati
 {
     internal ConditionalTypes Conditionals { get; }
     internal ConditionalRelations ConditionalRelations { get; }
+
+    public ValueTask<bool> IsInDistributiveContextAsync(SyntaxNode node, Symbol? symbol, CancellationToken cancellation)
+        => References.IsInDistributiveContextAsync(node, symbol, cancellation);
 
     public ValueTask<Type> ConditionalInstantiationAsync(
         ConditionalType type,

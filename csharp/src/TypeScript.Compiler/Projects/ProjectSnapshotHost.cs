@@ -177,8 +177,15 @@ public sealed class ProjectSnapshotHost : IAsyncDisposable
             if (batch.Count != 0) ApplyBatch();
             if (overlay.BaseFileSystem is RequestFileSystem requestFiles) requestFiles.ExpandChanges(changes);
             previous?.FileSystem.ExpandDirectoryDeletes(changes);
-            var mapperChanges = changes.Changed.Concat(changes.Created).Concat(changes.Deleted).Concat(changes.DiskChanged).ToHashSet(host.Comparer);
-            bool refreshAllMappers = changes.InvalidateAll || changes.Changed.Count + changes.Deleted.Count + changes.DiskChanged.Count > 1000;
+            // Mapper processes read from disk, so overlay-only changes cannot affect their configuration.
+            var mapperChanges = new HashSet<Utf8String>(host.Comparer);
+            foreach (var path in changes.DiskChanged) mapperChanges.Add(host.Path(path));
+            foreach (var path in changes.Changed)
+                if (!overlay.Overlays.ContainsKey(path) && !changes.DiskChanged.Contains(path))
+                    mapperChanges.Add(host.Path(path));
+            foreach (var path in changes.Deleted) mapperChanges.Add(host.Path(path));
+            bool refreshAllMappers = changes.InvalidateAll || mapperChanges.Count > 1000;
+            foreach (var path in changes.Created) mapperChanges.Add(host.Path(path));
             mapperRefreshProjects = new(host.Comparer); mapperReloadConfigs = new(host.Comparer);
             foreach (var project in projects.Values)
             {
@@ -766,7 +773,9 @@ public sealed class ProjectSnapshotHost : IAsyncDisposable
             if (progress is not null) await progress(Diagnostics.Messages.Project_0, displayName, false).ConfigureAwait(false);
             try
             {
-                if (config.ContentMappers.Length > 0) mapper = await host.mapperHost.GetProjectAsync(config, cancellation).ConfigureAwait(false);
+                if (host.Options.RunExternalCode && (config.ContentMappers.Length > 0 || config.References.Length > 0))
+                    mapper = await host.mapperHost.GetProjectsAsync(config,
+                        reference => ReadConfig(host.ReferencePath(reference)), cancellation).ConfigureAwait(false);
                 var directory = project.Kind == ProjectKind.Configured ? CompilerPath.DirectoryName(config.FileName) : host.Options.CurrentDirectory;
                 bool acquireTypes = ProjectSnapshot.GetTypeAcquisition(project.Kind, config).Enable == true;
                 var programConfig = acquireTypes && project.TypingsFiles.Count != 0 ? config with { FileNames = [.. config.FileNames, .. project.TypingsFiles] } : config;
@@ -775,8 +784,10 @@ public sealed class ProjectSnapshotHost : IAsyncDisposable
                     useProjectReferenceSources: true, concurrency: host.Options.Concurrency,
                     defaultLibraryDirectory: host.Options.DefaultLibraryDirectory, mapperProject: mapper,
                     cancellation: cancellation, globalTypingsCache: acquireTypes ? host.Options.TypingsLocation : default,
-                    skipModuleResolution: false, sharedConfig: null, parseCache: null, resolverFactory: project.ResolverFactory).ConfigureAwait(false);
-                var mapperFiles = config.ContentMappers.Where(mapper => !mapper.Package.IsEmpty && mapper.ContributionId.IsEmpty && !mapper.PackageDirectory.IsEmpty)
+                    skipModuleResolution: false, sharedConfig: reference => ReadConfig(reference), parseCache: null,
+                    resolverFactory: project.ResolverFactory).ConfigureAwait(false);
+                var mapperFiles = program.ProjectReferences.Projects.Values.SelectMany(config => config.ContentMappers)
+                    .Where(mapper => !mapper.Package.IsEmpty && mapper.ContributionId.IsEmpty && !mapper.PackageDirectory.IsEmpty)
                     .Select(mapper => CompilerPath.Combine(mapper.PackageDirectory, "package.json"u8));
                 if (mapper is not null && program.SourceFiles.Any(file => file.Mapping is not null))
                     mapperFiles = mapperFiles.Concat(await mapper.WatchedFilesAsync(cancellation).ConfigureAwait(false));

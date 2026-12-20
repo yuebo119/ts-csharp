@@ -3,6 +3,7 @@ using TypeScript.Compiler.Binding;
 using TypeScript.Compiler.Checking;
 using TypeScript.Compiler.Mapping;
 using TypeScript.Compiler.Syntax;
+using TypeScript.Compiler.Text;
 using K = TypeScript.Compiler.Syntax.SyntaxKind;
 using Type = TypeScript.Compiler.Checking.Type;
 
@@ -44,15 +45,52 @@ public sealed partial class LanguageServiceDocument
             }
             if (completions.Types is not { } types) return null;
             stringTypes.AddRange(types);
-            int quote = previous is NoSubstitutionTemplateLiteralNode ? '`' : PropertyName(previous).StartsWith("'"u8) ? '\'' : '"';
+            byte quoteChar = LsText.QuoteCharOfLiteral(previous);
+            bool isJsxAttribute = previous.Parent is JsxAttributeNode;
             List<CompletionItem> literals = [];
             foreach (var type in types)
             {
-                var name = Checker.QuoteSymbolText((Utf8String)type.Value!, quote, false)[1..^1];
-                var filter = FilterText(default, name);
-                literals.Add(new(name, 21, SortText: "11"u8, TextEdit: range is null ? null : new(name, range.Value), FilterText: filter.IsEmpty ? null : filter));
+                var value = (Utf8String)type.Value!;
+                var name = MapLoneSurrogates(value);
+                Utf8String insertText = default, filterText = default;
+                var replacementSpan = range;
+                if (!isJsxAttribute)
+                    name = LsText.EscapeString(value, quoteChar);
+                else if (!LsText.JsxAttributeStringCanContain(value, quoteChar))
+                {
+                    if (UnterminatedString(previous)) continue;
+                    int start = await StartAsync(previous), end = previous.End;
+                    var full = projection.ToRange(start, end);
+                    if (full.Fidelity != MappingFidelity.Exact) continue;
+                    replacementSpan = full.Range;
+                    insertText = LsText.JsxExpressionContainerText(File, preferences, value);
+                    filterText = Utf8String.Concat(new[] { quoteChar }, name.Span);
+                }
+                var filter = filterText.IsEmpty ? FilterText(default, name) : filterText;
+                literals.Add(new(name, 21, SortText: "11"u8, InsertText: insertText.IsEmpty ? null : insertText,
+                    TextEdit: replacementSpan is null ? null : new(insertText.IsEmpty ? name : insertText, replacementSpan.Value),
+                    FilterText: filter.IsEmpty ? null : filter));
             }
             return await ApplyDefaultsAsync(literals, commitCharacters, null);
+        }
+
+        private static Utf8String MapLoneSurrogates(Utf8String text)
+        {
+            var builder = new Utf8StringBuilder();
+            int start = 0;
+            for (int i = 0; i < text.Length;)
+            {
+                int point = Wtf8.Decode(text.Span[i..], out int width);
+                if (point is >= 0xD800 and <= 0xDFFF)
+                {
+                    builder.Append(text.Span[start..i]);
+                    builder.Append("\\u"u8).Append(Utf8String.Format(point, "x4").Span);
+                    start = i + width;
+                }
+                i += width;
+            }
+            builder.Append(text.Span[start..]);
+            return builder.ToUtf8String();
         }
 
         private async ValueTask<StringCompletions?> StringEntriesAsync(SyntaxNode node)

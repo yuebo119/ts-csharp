@@ -45,7 +45,8 @@ public sealed partial class LanguageServiceDocument
                 {
                     if (!ModuleResolver.Relative(reference.FileName)) continue;
                     var text = UpdateRelative(original, importingPath, reference.FileName);
-                    if (text != reference.FileName) Add(file, reference.Pos, reference.End, text);
+                    if (text != reference.FileName && GetReferencePathEdit(file, reference, text) is { } edit)
+                        Add(file, edit.Start, edit.End, edit.Text);
                 }
                 foreach (var import in file.Imports)
                 {
@@ -72,7 +73,8 @@ public sealed partial class LanguageServiceDocument
                         if ((text.IsEmpty || text == oldSpecifier) && ModuleResolver.Relative(oldSpecifier)) text = UpdateRelative(file.FileName, importingPath, oldSpecifier);
                     }
                     if (!text.IsEmpty && text != oldSpecifier)
-                        Add(file, await SyntaxNavigation.GetStartAsync(import, file, cancellation: cancellation) + 1, import.End - 1, text);
+                        Add(file, await SyntaxNavigation.GetStartAsync(import, file, cancellation: cancellation) + 1, import.End - 1,
+                            LsText.EscapeString(text, LsText.QuoteCharOfLiteral(import)));
                 }
             }
             List<WorkspaceDocumentChange> result = [];
@@ -139,6 +141,22 @@ public sealed partial class LanguageServiceDocument
             if (!changes.TryGetValue(projection.OriginalFileName, out var edits)) changes.Add(projection.OriginalFileName, edits = []);
             edits.Add((file, new(mapped.Range, text)));
         }
+
+        // Reference directive paths have no escape syntax. A path containing the
+        // directive's quote is written with the other quote character instead, and a
+        // path containing both quotes or a line terminator cannot be written at all.
+        private static (int Start, int End, Utf8String Text)? GetReferencePathEdit(SourceFileNode source, FileReference reference, Utf8String path)
+        {
+            if (path.Span.ContainsLineBreak()) return null;
+            var text = source.Source.Text;
+            if (reference.Pos <= 0 || reference.End >= text.Length) return null;
+            byte quote = text[reference.Pos - 1];
+            if (quote is not ((byte)'\'' or (byte)'"')) return null;
+            if (path.Span.IndexOf(quote) < 0) return (reference.Pos, reference.End, path);
+            byte other = quote == (byte)'"' ? (byte)'\'' : (byte)'"';
+            if (path.Span.IndexOf(other) >= 0 || text[reference.End] != quote) return null;
+            return (reference.Pos - 1, reference.End + 1, Utf8String.Concat(new[] { other }, path.Span, new[] { other }));
+        }
         private static int Compare(DocumentPosition a, DocumentPosition b) => a.Line != b.Line ? a.Line.CompareTo(b.Line) : a.Character.CompareTo(b.Character);
 
         private async ValueTask ConfigAsync()
@@ -184,7 +202,8 @@ public sealed partial class LanguageServiceDocument
                 {
                     if (node is not StringLiteralNode str || Update(CompilerPath.Normalize(CompilerPath.Combine(directory, str.Text))) is not { } updated) continue;
                     found = true;
-                    Add(file, await SyntaxNavigation.GetStartAsync(str, file, cancellation: cancellation) + 1, str.End - 1, Relative(directory, updated));
+                    Add(file, await SyntaxNavigation.GetStartAsync(str, file, cancellation: cancellation) + 1, str.End - 1,
+                        LsText.EscapeJSONString(Relative(directory, updated), LsText.QuoteCharOfLiteral(str)));
                 }
                 return found;
             }

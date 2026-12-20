@@ -241,6 +241,10 @@ internal sealed partial class Checker
         };
         bool declarationExtension = name.Span.EndsWith(".d.ts"u8, StringComparison.OrdinalIgnoreCase)
             || name.Span.EndsWith(".d.mts"u8, StringComparison.OrdinalIgnoreCase) || name.Span.EndsWith(".d.cts"u8, StringComparison.OrdinalIgnoreCase);
+        var target = program.Symbols.Program.GetFile(reference.Resolution.FileName);
+        var compiler = program.Symbols.Program;
+        if (!reference.Resolution.IsCustomResolution)
+        {
         if (reference.Resolution.UsingTsExtension && emitted)
         {
             if (declarationExtension)
@@ -266,8 +270,6 @@ internal sealed partial class Checker
                     DiagnosticCode.AnImportPathCanOnlyEndWithA0ExtensionWhenAllowImportingTsExtensionsIsEnabled,
                     TypeScriptImportExtension(name));
         }
-        var target = program.Symbols.Program.GetFile(reference.Resolution.FileName);
-        var compiler = program.Symbols.Program;
         var specRewrites = Array.Empty<Configuration.ExtensionRewrite>();
         var resolvedRewrites = Array.Empty<Configuration.ExtensionRewrite>();
         bool mappedSpecifier = false, mappedSource = false;
@@ -365,6 +367,7 @@ internal sealed partial class Checker
                         specifier,
                         DiagnosticCode.ThisImportPathIsUnsafeToRewriteBecauseItResolvesToAnotherProjectAndTheRelativePathBetweenTheProjectsOutputFilesIsNotTheSameAsTheRelativePathBetweenItsInputFiles);
             }
+        }
         }
         if (target is null || ModuleKind is not (100 or 101) || target.ImpliedFormat != ReferenceResolutionMode.Import)
             return;

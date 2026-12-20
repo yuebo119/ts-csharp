@@ -116,7 +116,12 @@ internal sealed partial class IsolatedDeclarationFixer
                 access = F.NewElementAccessExpression(expression, null, temporary, 0);
             }
             else if (element.PropertyName is { } property)
-                access = F.NewPropertyAccessExpression(expression, null, F.NewIdentifier(SyntaxNameText.Get(property)), 0);
+            {
+                var propText = SyntaxNameText.Get(property);
+                access = property is IdentifierNode || TokenFacts.IsIdentifierText(propText)
+                    ? F.NewPropertyAccessExpression(expression, null, F.NewIdentifier(propText), 0)
+                    : F.NewElementAccessExpression(expression, null, property.DeepClone<SyntaxNode>(F), 0);
+            }
             else if (name is IdentifierNode identifier) access = F.NewPropertyAccessExpression(expression, null, F.NewIdentifier(identifier.Text), 0);
             else continue;
             if (BindingPattern(name)) { await ExtractBindingsAsync(name, access, nodes, statement); continue; }

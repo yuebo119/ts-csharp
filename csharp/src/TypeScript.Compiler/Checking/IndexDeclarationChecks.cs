@@ -65,7 +65,7 @@ internal sealed class IndexDeclarationChecks(CheckerSymbols symbols, TypeNodes n
         var resolved = await members.ResolveAsync(type, cancellation).ConfigureAwait(false);
         if (resolved.IndexInfos.Count == 0)
             return;
-        foreach (var property in resolved.Properties ?? [])
+        foreach (var property in await members.GetPropertiesAsync(resolved, cancellation).ConfigureAwait(false))
         {
             if (isStatic && (property.Flags & SymbolFlags.Prototype) != 0)
                 continue;

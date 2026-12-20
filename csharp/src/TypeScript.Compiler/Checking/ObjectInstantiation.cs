@@ -19,6 +19,8 @@ internal interface IObjectInstantiationHost
     ValueTask<TypeParameter> MappedParameterAsync(MappedType type, CancellationToken cancellation);
 
     ValueTask<Type> InstantiateMappedAsync(MappedType type, IReadOnlyList<Type> typeParameters, TypeMapper mapper, TypeAlias? alias, CancellationToken cancellation);
+
+    ValueTask<bool> IsInDistributiveContextAsync(SyntaxNode node, CancellationToken cancellation);
 }
 
 // Captured outer parameters form the cache key. Members remain unresolved until
@@ -74,10 +76,13 @@ internal sealed class ObjectInstantiation(
             arguments[i] = await combined.MapTypeAsync(parameters[i], cancellation).ConfigureAwait(false);
         alias ??= await instantiation.AliasAsync(type.Alias, mapper, cancellation).ConfigureAwait(false);
         var key = TypeCacheKey.Instantiation(arguments, alias, (type.ObjectFlags & O.SingleSignatureType) != 0);
-        var cache = target.Instantiations ??= new()
+        if (target.Instantiations is null)
         {
-            [TypeCacheKey.Instantiation(parameters.ToArray(), target.Alias, false)] = target
-        };
+            target.Instantiations = new();
+            if (!await host.IsInDistributiveContextAsync(declaration, cancellation).ConfigureAwait(false))
+                target.Instantiations[TypeCacheKey.Instantiation(parameters.ToArray(), target.Alias, false)] = target;
+        }
+        var cache = target.Instantiations;
         if (cache.TryGetValue(key, out var existing))
             return existing;
         var newMapper = TypeMapper.Create(parameters.ToArray(), arguments);

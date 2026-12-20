@@ -65,7 +65,8 @@ internal sealed partial class TypeInstantiation(TypeContext context, TypeAlgebra
             aliases?.Clear();
         }
     }
-    private int depth, count;
+    private readonly List<Type> instantiationStack = [];
+    private int count;
     private readonly Dictionary<Type, Type> restrictiveTypes = [];
     private readonly Dictionary<Type, Type> permissiveTypes = [];
     private readonly Dictionary<TypeParameter, TypeParameter> restrictiveParameters = [];
@@ -74,7 +75,8 @@ internal sealed partial class TypeInstantiation(TypeContext context, TypeAlgebra
         permissiveMapper ??= TypeMapper.Function(type => type is TypeParameter ? context.WildcardType : type);
     private TypeMapper RestrictiveMapper => restrictiveMapper ??= TypeMapper.Function(RestrictiveParameter);
     internal long TotalCount { get; private set; }
-    internal int Depth => depth;
+    internal IReadOnlyList<Type> Stack => instantiationStack;
+    internal int Depth => instantiationStack.Count;
     internal int Count => count;
     internal int ActiveMappers => active.Count;
 
@@ -82,7 +84,7 @@ internal sealed partial class TypeInstantiation(TypeContext context, TypeAlgebra
 
     internal void ResetStatementCount()
     {
-        if (depth != 0)
+        if (instantiationStack.Count != 0)
             throw new InvalidOperationException("Cannot reset the instantiation budget inside an active instantiation");
         count = 0;
     }
@@ -122,9 +124,9 @@ internal sealed partial class TypeInstantiation(TypeContext context, TypeAlgebra
             return type;
         await Task.CompletedTask.ConfigureAwait(RuntimeHelpers.TryEnsureSufficientExecutionStack()
             ? ConfigureAwaitOptions.None : ConfigureAwaitOptions.ForceYielding);
-        if (depth == 100 || count >= 5_000_000)
+        if (instantiationStack.Count == 100 || count >= 5_000_000)
         {
-            host.InstantiationLimit(depth, count);
+            host.InstantiationLimit(instantiationStack.Count, count);
             return context.ErrorType;
         }
         int index = active.Count - 1;
@@ -149,7 +151,7 @@ internal sealed partial class TypeInstantiation(TypeContext context, TypeAlgebra
             TotalCount++;
             context.Capture?.Instantiated();
             count++;
-            depth++;
+            instantiationStack.Add(type);
             Type result;
             try
             {
@@ -157,7 +159,7 @@ internal sealed partial class TypeInstantiation(TypeContext context, TypeAlgebra
             }
             finally
             {
-                depth--;
+                instantiationStack.RemoveAt(instantiationStack.Count - 1);
             }
             context.RequireOwned(result);
             if (!ownsScope)

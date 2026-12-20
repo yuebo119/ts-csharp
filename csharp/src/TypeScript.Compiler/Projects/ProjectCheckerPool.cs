@@ -147,9 +147,14 @@ internal sealed class ProjectCheckerPool : IDisposable
             }
             else if (!persistentRequest)
             {
-                var merged = DiagnosticCollection.SortAndDeduplicate(globals.Concat(slot.Checker.DetailedDiagnosticsForFile(null)));
-                globalsChanged |= merged.Length != globals.Count;
-                globals = merged;
+                // Query checkers can produce incidental errors while serializing types; only the
+                // dedicated diagnostics checker publishes global diagnostics.
+                if (ReferenceEquals(slot, slots[0]))
+                {
+                    var merged = DiagnosticCollection.SortAndDeduplicate(globals.Concat(slot.Checker.DetailedDiagnosticsForFile(null)));
+                    globalsChanged |= merged.Length != globals.Count;
+                    globals = merged;
+                }
                 slot.LastReleased = time.GetUtcNow();
                 ScheduleCleanup();
             }

@@ -17,6 +17,12 @@ internal interface ITypePropertyHost
 
     ValueTask<StructuredType> ResolveAsync(StructuredType type, CancellationToken cancellation);
 
+    ValueTask<Symbol?> GetMemberAsync(StructuredType type, Utf8String name, CancellationToken cancellation);
+
+    ValueTask<IReadOnlyList<Symbol>> GetPropertiesAsync(StructuredType type, CancellationToken cancellation);
+
+    ValueTask<Symbol?> DeclaredPropertyOfResolvingTypeAsync(Type type, Utf8String name, CancellationToken cancellation);
+
     ValueTask<IReadOnlyList<IndexInfo>> IndexesAsync(Type type, CancellationToken cancellation);
 
     ValueTask<IndexInfo?> ApplicableIndexAsync(Type type, Utf8String name, CancellationToken cancellation);
@@ -43,8 +49,14 @@ internal sealed class TypeProperties(TypeContext context, CheckerLinks links, Ch
         cancellation.ThrowIfCancellationRequested();
         context.RequireOwned(type);
         type = await host.ReducedApparentAsync(type, cancellation).ConfigureAwait(false);
-        return type is UnionOrIntersectionType composite ? await CompositePropertiesAsync(composite, cancellation).ConfigureAwait(false)
-            : type is ObjectType obj ? (await host.ResolveAsync(obj, cancellation).ConfigureAwait(false)).Properties ?? [] : [];
+        if (type is UnionOrIntersectionType composite)
+            return await CompositePropertiesAsync(composite, cancellation).ConfigureAwait(false);
+        if (type is ObjectType obj)
+        {
+            var resolved = await host.ResolveAsync(obj, cancellation).ConfigureAwait(false);
+            return await host.GetPropertiesAsync(resolved, cancellation).ConfigureAwait(false);
+        }
+        return [];
     }
 
     internal async ValueTask<IReadOnlyList<Symbol>> CompositePropertiesAsync(
@@ -120,8 +132,11 @@ internal sealed class TypeProperties(TypeContext context, CheckerLinks links, Ch
         type = await host.ReducedApparentAsync(type, cancellation).ConfigureAwait(false);
         if (type is ObjectType obj)
         {
+            if ((obj.ObjectFlags & ObjectFlags.MembersResolved) == 0
+                && await host.DeclaredPropertyOfResolvingTypeAsync(obj, name, cancellation).ConfigureAwait(false) is { } resolving)
+                return resolving;
             var resolved = await host.ResolveAsync(obj, cancellation).ConfigureAwait(false);
-            if (resolved.Members?.GetValueOrDefault(name) is { } symbol)
+            if (await host.GetMemberAsync(resolved, name, cancellation).ConfigureAwait(false) is { } symbol)
             {
                 if (!includeTypeOnly && type.Symbol is { } owner && (owner.Flags & S.ValueModule) != 0
                     && links.Modules.Get(owner).TypeOnlyExportStars?.ContainsKey(name) == true)
@@ -152,7 +167,8 @@ internal sealed class TypeProperties(TypeContext context, CheckerLinks links, Ch
     {
         if (type is not ObjectType obj)
             return null;
-        var property = (await host.ResolveAsync(obj, cancellation).ConfigureAwait(false)).Members?.GetValueOrDefault(name);
+        var resolved = await host.ResolveAsync(obj, cancellation).ConfigureAwait(false);
+        var property = await host.GetMemberAsync(resolved, name, cancellation).ConfigureAwait(false);
         return property is not null && await ValueAsync(property, false, cancellation).ConfigureAwait(false) ? property : null;
     }
 

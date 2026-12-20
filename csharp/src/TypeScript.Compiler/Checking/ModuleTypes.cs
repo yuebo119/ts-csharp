@@ -23,7 +23,15 @@ internal sealed class ModuleTypes(TypeContext context, CheckerLinks links, Alias
             result.ExportTable.Add(pair.Key, pair.Value);
         var declared = new List<Symbol>();
         var inherited = new List<Symbol>();
-        foreach (var (name, member) in resolved.Members ?? new Dictionary<Utf8String, Symbol>())
+        var sourceMembers = resolved.Members;
+        if (sourceMembers is null)
+        {
+            var materialized = new SymbolTable();
+            foreach (var member in resolved.Properties ?? [])
+                materialized[member.Name] = member;
+            sourceMembers = resolved.Members = materialized;
+        }
+        foreach (var (name, member) in sourceMembers)
         {
             cancellation.ThrowIfCancellationRequested();
             if (!Named(name) || (member.Flags & S.Value) == 0
@@ -42,7 +50,7 @@ internal sealed class ModuleTypes(TypeContext context, CheckerLinks links, Alias
         order.SortSymbols(declared);
         order.SortSymbols(inherited);
         var type = context.NewObjectType(ObjectFlags.Anonymous | ObjectFlags.MembersResolved, result);
-        type.Members = resolved.Members;
+        type.Members = sourceMembers;
         type.Properties = [.. declared, .. inherited];
         type.IndexInfos = resolved.IndexInfos;
         var exports = links.ExportTypes.Get(result);

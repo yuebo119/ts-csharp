@@ -97,7 +97,8 @@ internal static class ProjectWatchPlan
     }
 
     private static LspWatchPattern[] Patterns(IEnumerable<Utf8String> inside, IEnumerable<Utf8String> outside, bool relativePatterns) =>
-        inside.Distinct().Order().Select(glob => new LspWatchPattern(glob)).Concat(outside.Distinct().Order().Select(directory => relativePatterns
+        inside.Where(path => !CompilerPath.IsNetworkPath(path)).Distinct().Order().Select(glob => new LspWatchPattern(glob))
+            .Concat(outside.Where(directory => !CompilerPath.IsNetworkPath(directory)).Distinct().Order().Select(directory => relativePatterns
             ? new LspWatchPattern("**/*"u8, DocumentUris.FromFileName(directory)) : new LspWatchPattern(Recursive(directory)))).ToArray();
 
     internal static Utf8String Recursive(Utf8String directory) => (directory.EndsWith((byte)'/') ? directory[..^1] : directory) + "/**/*"u8;

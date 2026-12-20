@@ -127,8 +127,8 @@ internal sealed class InstantiationExpressions(TypeContext context, TypeAlgebra 
                         var value = (InstantiationExpressionType)context.NewObjectType(
                             ObjectFlags.Anonymous | ObjectFlags.InstantiationExpressionType | ObjectFlags.MembersResolved,
                             symbol);
-                        value.Members = resolved.Members;
-                        value.Properties = resolved.Properties;
+                        value.Members = await members.GetMembersAsync(resolved, cancellation).ConfigureAwait(false);
+                        value.Properties = await members.GetPropertiesAsync(resolved, cancellation).ConfigureAwait(false);
                         value.CallSignatures = calls;
                         value.ConstructSignatures = constructors;
                         value.IndexInfos = resolved.IndexInfos;

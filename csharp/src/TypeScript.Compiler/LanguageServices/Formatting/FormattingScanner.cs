@@ -61,7 +61,8 @@ internal sealed class FormattingScanner
             K.TemplateMiddle or K.TemplateTail => ScanAction.Template,
             _ => RescanJsxIdentifier(node) ? ScanAction.JsxIdentifier
                 : node.Kind == K.JsxText || node.Kind == K.JsxElement && last?.Token.Kind == K.JsxText ? ScanAction.JsxText
-                : node.Parent is JsxAttributeNode attribute && attribute.Initializer == node ? ScanAction.JsxAttribute : ScanAction.Scan,
+                : node.Parent is JsxAttributeNode attribute && attribute.Initializer == node ? ScanAction.JsxAttribute
+                : node.Kind is K.JsxClosingElement or K.JsxClosingFragment ? ScanAction.LessThanSlash : ScanAction.Scan,
         };
         if (last is { } prior && action == lastAction) return (last = Fix(prior, node)).Value;
         if (scanner.FullStart != savedPosition) { scanner.ResetPosition(savedPosition); scanner.Scan(); }
@@ -77,6 +78,9 @@ internal sealed class FormattingScanner
             case ScanAction.JsxIdentifier: lastAction = action; kind = scanner.ScanJsxIdentifier(); break;
             case ScanAction.JsxText: lastAction = action; kind = scanner.RescanJsxToken(false); break;
             case ScanAction.JsxAttribute: lastAction = action; kind = scanner.RescanJsxAttributeValue(); break;
+            case ScanAction.LessThanSlash when kind == K.LessThanToken:
+                // The parser scans `</` of a closing tag as one token, so a `/*` right after `<` isn't a comment
+                lastAction = action; kind = scanner.RescanJsxToken(false); break;
         }
         var token = new FormattingRange(scanner.FullStart, scanner.Position, kind);
         trailing.Clear();
@@ -114,5 +118,5 @@ internal sealed class FormattingScanner
         return false;
     }
 
-    private enum ScanAction { Scan, GreaterThan, Slash, Template, JsxIdentifier, JsxText, JsxAttribute }
+    private enum ScanAction { Scan, GreaterThan, Slash, Template, JsxIdentifier, JsxText, JsxAttribute, LessThanSlash }
 }

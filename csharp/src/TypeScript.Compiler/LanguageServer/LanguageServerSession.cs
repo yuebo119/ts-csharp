@@ -110,7 +110,7 @@ internal sealed partial class LanguageServerSession(IFileSystem fileSystem, Lang
                     bool incoming = method == "callHierarchy/incomingCalls"u8;
                     return CallHierarchyCalls(incoming
                         ? await CrossProjectReferences.IncomingCallsAsync(projects, snapshot.Snapshot, itemFileName, itemPosition, encoding, cancellation)
-                        : await new LanguageServiceDocument(owner.Program, itemFile, encoding).GetOutgoingCallsAsync(owner, itemPosition, cancellation), incoming);
+                        : await new LanguageServiceDocument(owner.Program, itemFile, encoding, snapshot.Snapshot.WorkspaceFolders).GetOutgoingCallsAsync(owner, itemPosition, cancellation), incoming);
                 }
             }
             if (method == "workspace/willRenameFiles"u8)
@@ -149,7 +149,7 @@ internal sealed partial class LanguageServerSession(IFileSystem fileSystem, Lang
             var file = project?.Program?.GetFile(lease.Snapshot.Host.Path(fileName));
             if (file is null) return method == "textDocument/diagnostic"u8
                 ? DocumentDiagnostics([], Boolean(capabilities, "_vs_supportsVisualStudioExtensions"u8)) : RpcResponse.Null;
-            var service = new LanguageServiceDocument(project!.Program!, file, encoding);
+            var service = new LanguageServiceDocument(project!.Program!, file, encoding, lease.Snapshot.WorkspaceFolders);
             if (method == "textDocument/codeAction"u8)
                 return CodeActions(await service.GetCodeActionsAsync(project, CodeActionContext(Get(input, "context"u8)),
                     lease.Snapshot.UserPreferences with { Locale = DiagnosticLocale(lease.Snapshot) }, cancellation));
@@ -371,6 +371,26 @@ internal sealed partial class LanguageServerSession(IFileSystem fileSystem, Lang
                     CompilerPath.ResolveFileName(Utf8Literals.Slash, DocumentUris.ToFileName(rootUri))));
             else if (String(initializeParams, "rootPath"u8) is { IsEmpty: false } rootPath && CompilerPath.IsAbsolute(rootPath))
                 workspaceRoots.Add(CompilerPath.RemoveTrailingSeparator(rootPath));
+            var workspaceFolders = new List<WorkspaceFolder>();
+            if (rawFolders.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var folder in rawFolders.EnumerateArray())
+                {
+                    if (folder.ValueKind != JsonValueKind.Object || !folder.TryGetProperty("uri"u8, out var folderUri)
+                        || folderUri.ValueKind != JsonValueKind.String) continue;
+                    Utf8String uriValue = JsonStrings.GetString(folderUri);
+                    Utf8String path = CompilerPath.RemoveTrailingSeparator(
+                        CompilerPath.ResolveFileName(Utf8Literals.Slash, DocumentUris.ToFileName(uriValue)));
+                    Utf8String name = Get(folder, "name"u8) is { ValueKind: JsonValueKind.String } nameValue
+                        ? JsonStrings.GetString(nameValue) : Utf8String.Empty;
+                    workspaceFolders.Add(new(path, name));
+                }
+            }
+            else
+            {
+                foreach (var root in workspaceRoots)
+                    workspaceFolders.Add(new(root, CompilerPath.BaseName(root)));
+            }
             if (Boolean(Get(capabilities, "window"u8), "workDoneProgress"u8))
                 progress = new(SendProgressAsync, String(initializeParams, "locale"u8), options.ProgressDelay, options.TimeProvider, apiLifetime.Token);
             projects = new(fileSystem, new()
@@ -379,6 +399,7 @@ internal sealed partial class LanguageServerSession(IFileSystem fileSystem, Lang
                 PositionEncoding = encoding, RunExternalCode = Boolean(initializationOptions, "runExternalCode"u8),
                 NodeExecutablePath = String(initializationOptions, "nodeExecutablePath"u8),
                 InitialWorkspaceRoots = workspaceRoots.ToArray(),
+                InitialWorkspaceFolders = workspaceFolders,
                 StartMapperProcess = options.StartMapperProcess,
                 MapperLog = logger.MapperMessage,
                 Progress = progress is null ? null : progress.EnqueueAsync,

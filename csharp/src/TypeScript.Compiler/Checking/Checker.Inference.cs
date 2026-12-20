@@ -46,7 +46,8 @@ internal sealed partial class Checker : ITypeInferenceHost, IInferredConstraintH
             => Variances.OfTypeAsync((InterfaceType)target, cancellation);
 
     public async ValueTask<IReadOnlyList<Symbol>> ObjectPropertiesAsync(Type type, CancellationToken cancellation)
-            => type is ObjectType obj ? (await Members.ResolveAsync(obj, cancellation)).Properties ?? [] : [];
+            => type is ObjectType obj ? await Members.GetPropertiesAsync(
+                await Members.ResolveAsync(obj, cancellation).ConfigureAwait(false), cancellation).ConfigureAwait(false) : [];
 
     public async ValueTask<(IReadOnlyList<Type> Source, IReadOnlyList<Type> Target, IReadOnlyList<VarianceFlags> Variances)> AliasInferenceArgumentsAsync(
         TypeAlias source, TypeAlias target, CancellationToken cancellation)

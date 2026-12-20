@@ -7,6 +7,8 @@ internal interface ITypeKeyHost
 {
     ValueTask<IReadOnlyList<Symbol>> PropertiesAsync(Type type, CancellationToken cancellation);
 
+    ValueTask<IReadOnlyList<Symbol>> LayoutPropertiesAsync(Type type, CancellationToken cancellation);
+
     ValueTask<IReadOnlyList<IndexInfo>> IndexesAsync(Type type, CancellationToken cancellation);
 
     ValueTask<Type> PropertyNameTypeAsync(Symbol symbol, CancellationToken cancellation);
@@ -21,7 +23,7 @@ internal interface ITypeKeyHost
 internal sealed class TypeKeys(TypeContext context, TypeAlgebra algebra, TypeViews views,
     TypeInstantiation instantiation, MappedTypes mapped, MappedMembers members, ITypeKeyHost host)
 {
-    private readonly Dictionary<(Type, TypeFlags, bool, bool), Type> propertyTypes = [];
+    private readonly Dictionary<(Type, TypeFlags, bool), Type> propertyTypes = [];
     private readonly TypeMapper uniqueLiterals = TypeMapper.Function(t => t is TypeParameter ? context.UniqueLiteralType : t);
 
     internal async ValueTask<Type> GetAsync(Type type, IndexFlags flags = 0, CancellationToken cancellation = default)
@@ -121,13 +123,13 @@ internal sealed class TypeKeys(TypeContext context, TypeAlgebra algebra, TypeVie
     {
         cancellation.ThrowIfCancellationRequested();
         context.RequireOwned(type);
-        var key = (type, include, includeOrigin, (type.ObjectFlags & ObjectFlags.UnresolvedMembers) != 0);
+        var key = (type, include, includeOrigin);
         if (propertyTypes.TryGetValue(key, out var cached))
             return cached;
         Type? origin = includeOrigin && (type.ObjectFlags & (ObjectFlags.ClassOrInterface | ObjectFlags.Reference)) != 0
             || type.Alias is not null
             ? new IndexType(context, type, 0) : null;
-        var properties = await host.PropertiesAsync(type, cancellation).ConfigureAwait(false);
+        var properties = await host.LayoutPropertiesAsync(type, cancellation).ConfigureAwait(false);
         var indexes = await host.IndexesAsync(type, cancellation).ConfigureAwait(false);
         var keys = new List<Type>();
         foreach (var property in properties)

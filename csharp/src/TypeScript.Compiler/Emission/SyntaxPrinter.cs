@@ -1281,6 +1281,8 @@ public sealed partial class SyntaxPrinter(PrinterOptions? options = null, EmitCo
     }
     private Part Parameters(NodeList? nodes) => List(nodes, Utf8Literals.OpenParen, Utf8Literals.CommaSpace, Utf8Literals.CloseParen, true);
     private Part TypeArguments(NodeList? nodes) => List(nodes, Utf8Literals.LessThan, Utf8Literals.CommaSpace, Utf8Literals.GreaterThan);
+    private Part SignatureTypeArgumentsOrParameters(SyntaxNode node, NodeList? typeParameters) =>
+        TypeArguments(context.DisplayTypeArguments(node) ?? typeParameters);
     private Part Braces(NodeList? nodes, Utf8String separator, bool spaceWhenEmpty = false, bool emptyComments = true) => nodes is { Count: > 0 }
         ? List(nodes, Utf8Literals.OpenBraceSpace, separator, Utf8Literals.SpaceCloseBrace)
         : List(nodes, Utf8Literals.OpenBrace, default, spaceWhenEmpty ? Utf8Literals.SpaceCloseBrace : Utf8Literals.CloseBrace, true, emptyComments: emptyComments);

@@ -129,7 +129,9 @@ internal sealed partial class Checker
         {
             BeforeSymbolChainTable?.Invoke(lookup.Symbol);
             var direct = table.GetValueOrDefault(lookup.Symbol.Name);
-            if (direct is not null && await ChainSymbolAccessibleAsync(lookup, direct, null, ignoreQualification, cancellation))
+            if (direct is not null
+                && (!ignoreQualification || (lookup.Meaning & SymbolFlags.Value) == SymbolFlags.Value || TokenFacts.IsIdentifierText(direct.Name))
+                && await ChainSymbolAccessibleAsync(lookup, direct, null, ignoreQualification, cancellation))
                 return [lookup.Symbol];
             IReadOnlyList<Symbol>? best = null;
             if (direct?.ExportSymbol is { } exported && await ChainSymbolAccessibleAsync(lookup,
@@ -146,7 +148,9 @@ internal sealed partial class Checker
                     || localNames
                         && alias.Declarations.Any(
                             d => d is NamespaceExportNode { Parent: ExportDeclarationNode { ModuleSpecifier: not null } })
-                    || !ignoreQualification && alias.Declarations.Any(d => d is ExportSpecifierNode))
+                    || !ignoreQualification && alias.Declarations.Any(d => d is ExportSpecifierNode)
+                    || ignoreQualification && (lookup.Meaning & SymbolFlags.Value) != SymbolFlags.Value
+                        && !TokenFacts.IsIdentifierText(alias.Name))
                     continue;
                 var resolved = await program.Aliases.ResolveAsync(alias, cancellation);
                 var candidate = await ChainThroughAliasAsync(lookup, alias, resolved, ignoreQualification, cancellation);

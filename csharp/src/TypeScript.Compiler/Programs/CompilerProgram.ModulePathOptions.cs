@@ -38,6 +38,15 @@ public sealed partial class CompilerProgram
                         SyntaxNode? node = pathSyntax?.Elements is { } elements && index < elements.Count ? elements[index] : null;
                         yield return Create(Messages.Non_relative_paths_are_not_allowed_Did_you_forget_a_leading_Slash, node);
                     }
+                    else if (value.ValueKind == JsonValueKind.String
+                        && CompilerPath.IsNetworkPath(CompilerPath.Resolve(options.PathsBasePath ?? CurrentDirectory, text)))
+                    {
+                        var pathSyntax = Property(
+                            Property(optionSyntax, Utf8Literals.Paths)?.Initializer as ObjectLiteralExpressionNode,
+                            JsonStrings.GetName(entry))?.Initializer as ArrayLiteralExpressionNode;
+                        SyntaxNode? node = pathSyntax?.Elements is { } elements && index < elements.Count ? elements[index] : null;
+                        yield return Create(Messages.Network_path_0_is_not_supported, node, text);
+                    }
                     index++;
                 }
             }

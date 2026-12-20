@@ -20,6 +20,32 @@ internal sealed partial class Checker
             .Concat(sourceDiagnostics.Select(d => (File: (SourceFileNode?)d.File, d.Diagnostic)))
             .ToLookup(d => d.File, d => d.Diagnostic);
 
+    internal readonly record struct DiagnosticMark(int DiagnosticCount, int ProgramDiagnosticCount);
+
+    internal DiagnosticMark CaptureDiagnosticMark() => new(diagnosticFiles.Count, program.DiagnosticFiles.Count);
+
+    // Returns only global diagnostics appended after the mark, so callers can attribute newly
+    // discovered globals to the file whose check produced them without rescanning all diagnostics.
+    internal IReadOnlyList<Diagnostic> GlobalDiagnosticsSince(DiagnosticMark mark, bool includeEmitOnly = false)
+    {
+        List<Diagnostic>? result = null;
+        for (int i = mark.DiagnosticCount; i < diagnosticFiles.Count; i++)
+        {
+            var (node, diagnostic) = diagnosticFiles[i];
+            if (SemanticSyntax.Source(node) is not null) continue;
+            if (!includeEmitOnly && program.Symbols.Program.Configuration.Options.NoEmit == true && diagnostic.SkippedOnNoEmit) continue;
+            (result ??= []).Add(WithRelatedInformation(node, diagnostic));
+        }
+        for (int i = mark.ProgramDiagnosticCount; i < program.DiagnosticFiles.Count; i++)
+        {
+            var (node, diagnostic) = program.DiagnosticFiles[i];
+            if (SemanticSyntax.Source(node) is not null) continue;
+            if (!includeEmitOnly && program.Symbols.Program.Configuration.Options.NoEmit == true && diagnostic.SkippedOnNoEmit) continue;
+            (result ??= []).Add(WithRelatedInformation(node, diagnostic));
+        }
+        return result ?? [];
+    }
+
     internal IReadOnlyList<Diagnostic> DetailedDiagnosticsForFile(SourceFileNode? file, bool includeEmitOnly = false)
         => diagnosticFiles.Concat(program.DiagnosticFiles)
             .Where(d => SemanticSyntax.Source(d.Node) == file)
@@ -124,6 +150,48 @@ internal sealed partial class Checker
         return true;
     }
 
+    internal DiagnosticCode ReportInstantiationLimit(IReadOnlyList<Type> stack)
+    {
+        var counts = new Dictionary<Type, int>();
+        var names = new List<Utf8String>();
+        foreach (var type in stack)
+        {
+            counts.TryGetValue(type, out int count);
+            counts[type] = ++count;
+            if (count != 3)
+                continue;
+            var symbol = type.Alias?.Symbol ?? type.Symbol;
+            if (symbol is null || symbol.Name.Length == 0 || symbol.Name[0] == 0xFE)
+                continue;
+            var name = TypeDisplay.SymbolName(symbol);
+            if (!names.Contains(name))
+                names.Add(name);
+        }
+        DiagnosticCode code;
+        Utf8String[] arguments;
+        if (names.Count == 1)
+        {
+            code = DiagnosticCode.InstantiationsOfType0AppearInfinitelyCircular;
+            arguments = [names[0]];
+        }
+        else if (names.Count > 1)
+        {
+            code = DiagnosticCode.InstantiationsOfTheFollowingTypesAppearInfinitelyCircularColon0;
+            arguments = [Utf8String.Join(", "u8, names.Select(name => "'"u8 + name + "'"u8))];
+        }
+        else
+        {
+            code = DiagnosticCode.TypeInstantiationIsExcessivelyDeepAndPossiblyInfinite;
+            arguments = [];
+        }
+        var node = DiagnosticNode;
+        if (node is not null && !reported.Add((node, code)))
+            return code;
+        Diagnostics.Add(code);
+        TrackDiagnostic(node, code, arguments);
+        return code;
+    }
+
     private void ErrorOnFirstToken(SyntaxNode node, DiagnosticCode code, params Utf8String[] arguments)
     {
         if (!reported.Add((node, code)))
@@ -189,6 +257,12 @@ internal sealed partial class Checker
         var filtered = new List<Diagnostic>();
         foreach (var diagnostic in diagnostics)
         {
+            // Globals carried in a file's diagnostic list are not suppressed by that file's directives.
+            if (diagnostic.FileName is not { } fileName || fileName != file.FileName)
+            {
+                filtered.Add(diagnostic);
+                continue;
+            }
             bool ignored = false;
             for (int line = file.Source.GetLineAndCharacter(diagnostic.Start).Line - 1; line >= 0; line--)
             {

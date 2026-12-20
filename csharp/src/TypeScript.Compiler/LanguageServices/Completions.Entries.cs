@@ -49,7 +49,15 @@ public sealed partial class LanguageServiceDocument
             {
                 var label = LiteralName(literal);
                 names[label] = true;
-                items.Add(new(label, 21, SortText: "11"u8, CommitCharacters: []));
+                Utf8String? literalInsert = null;
+                if (jsxInitializer)
+                {
+                    var text = "{"u8 + label + "}"u8;
+                    if (literal.Value is Utf8String value)
+                        text = LsText.JsxAttributeInitializerText(File, preferences, value);
+                    if (text != label) literalInsert = text;
+                }
+                items.Add(new(label, 21, SortText: "11"u8, InsertText: literalInsert, CommitCharacters: []));
             }
             if (!Checked)
                 foreach (var (name, declarationPosition) in await JavaScriptNamesAsync())
@@ -102,6 +110,11 @@ public sealed partial class LanguageServiceDocument
             var symbol = entry.Symbol;
             Utf8String insert = default;
             DocumentRange? replacement = null;
+            if (kind == CompletionKind.String && contextToken is not null)
+            {
+                var escaped = LsText.EscapeString(name, LsText.QuoteCharOfLiteral(contextToken));
+                if (escaped != name) insert = escaped;
+            }
             if (entry.This)
             {
                 Utf8String dot = entry.Nullable ? "?."u8 : "."u8;

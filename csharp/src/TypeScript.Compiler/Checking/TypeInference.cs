@@ -38,6 +38,8 @@ internal interface ITypeInferenceHost
 
     ValueTask<IReadOnlyList<Symbol>> PropertiesAsync(Type type, CancellationToken cancellation);
 
+    ValueTask<IReadOnlyList<Symbol>> LayoutPropertiesAsync(Type type, CancellationToken cancellation);
+
     ValueTask<IReadOnlyList<Symbol>> ObjectPropertiesAsync(Type type, CancellationToken cancellation);
 
     ValueTask<Symbol?> PropertyAsync(Type type, Utf8String name, CancellationToken cancellation);
@@ -66,7 +68,7 @@ internal interface ITypeInferenceHost
 }
 
 internal sealed partial class TypeInference(TypeContext context, TypeAlgebra algebra, TypeConstraints constraints,
-    TypeInstantiation instantiation, TypeRelations relations, TypeVariables variables, TypeRecursion recursion,
+    TypeInstantiation instantiation, ConditionalTypes conditionals, TypeRelations relations, TypeVariables variables, TypeRecursion recursion,
     TypeViews views, MappedTypes mapped, IndexedTypes indexed, TypeKeys keys,
     TupleTypes tuples, IndexSignatures indexes, SymbolTypes symbols, SignatureParameters parameters,
     Signatures signatures, SignatureAssignability signatureRelations, SignatureInstantiation signatureInstantiation,

@@ -31,6 +31,9 @@ internal sealed partial class Checker
         {
             try
             {
+                // Report on the first interface declaration, independently of which declaration is checked first.
+                var firstInterface = symbol.Declarations.OfType<InterfaceDeclarationNode>().FirstOrDefault() ?? node;
+                var nameNode = firstInterface.Name ?? node.Name!;
                 var withThis = await Bases.WithThisAsync(type, null, cancellation: cancellation).ConfigureAwait(false);
                 var bases = await Bases.GetAsync(type, cancellation).ConfigureAwait(false);
                 bool identical = true;
@@ -62,10 +65,10 @@ internal sealed partial class Checker
                                 identical = false;
                                 Utf8String first = await TypeDisplay.GetAsync(existing.Owner, cancellation);
                                 Utf8String second = await TypeDisplay.GetAsync(baseType, cancellation);
-                                var detail = CheckerDiagnostic.Create(node.Name,
+                                var detail = CheckerDiagnostic.Create(nameNode,
                                     Messages.Named_property_0_of_types_1_and_2_are_not_identical,
                                     TypeDisplay.SymbolName(property), first, second);
-                                Error(node.Name, CheckerDiagnostic.Create(node.Name,
+                                Error(nameNode, CheckerDiagnostic.Create(nameNode,
                                     Messages.Interface_0_cannot_simultaneously_extend_types_1_and_2,
                                     await TypeDisplay.GetAsync(type, cancellation), first, second) with
                                 { MessageChain = [detail] });
@@ -79,7 +82,7 @@ internal sealed partial class Checker
                         var target = await Bases.WithThisAsync(baseType, type.ThisType, cancellation: cancellation).ConfigureAwait(false);
                         if (await Relations.ExplainAsync(withThis, target, RelationKind.Assignable, cancellation) is { } explanation)
                             await ReportRelationMessageAsync(
-                                node.Name,
+                                nameNode,
                                 (baseType.Flags & TypeFlags.TypeParameter) != 0
                                     ? DiagnosticCode.Interface0CannotExtendTypeParameter1
                                     : DiagnosticCode.Interface0IncorrectlyExtendsInterface1,

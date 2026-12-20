@@ -129,7 +129,7 @@ internal sealed class TypeFactQueries(
             return false;
         var resolved = await members.ResolveAsync(type, cancellation).ConfigureAwait(false);
         return resolved.CallSignatures.Count != 0 || resolved.ConstructSignatures.Count != 0
-            || resolved.Members?.ContainsKey(Utf8Literals.Bind) == true
+            || members.HasMember(resolved, Utf8Literals.Bind)
                 && await host.SubtypeAsync(type, host.GlobalFunction, cancellation).ConfigureAwait(false);
     }
 

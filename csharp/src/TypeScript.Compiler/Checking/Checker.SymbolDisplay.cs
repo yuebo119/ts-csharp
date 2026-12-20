@@ -84,7 +84,8 @@ internal sealed partial class Checker
                     var nodes = await SymbolDisplayArgumentsAsync(chain[i], chain[i + 1], types, cancellation);
                     if (nodes.Count != 0)
                         arguments[i] = Utf8String.Concat("<"u8, Utf8String.Join(", "u8, nodes.Select(n => PrintDiagnosticNode(n, !ascii, cancellation,
-                            enclosing is null ? null : SemanticSyntax.Source(enclosing), types.NoAsciiEscape, types.SingleLine))), ">"u8);
+                            enclosing is null ? null : SemanticSyntax.Source(enclosing), types.NoAsciiEscape, types.SingleLine,
+                            displayTypeArguments: types.DisplayTypeArguments))), ">"u8);
                 }
                 AddExpressionNameLength(types.Length, DisplayNameAsWritten(chain[i], state, i == 0, cancellation), i == 0,
                     (chain[i].Flags & SymbolFlags.EnumMember) != 0);

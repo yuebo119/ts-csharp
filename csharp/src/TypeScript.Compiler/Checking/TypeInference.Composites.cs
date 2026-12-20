@@ -154,15 +154,19 @@ internal sealed partial class TypeInference
     {
         if (source is ConditionalType conditional)
         {
-            await FromAsync(state, NonDistributed(conditional.CheckType), target.CheckType, cancellation).ConfigureAwait(false);
-            await FromAsync(state, NonDistributed(conditional.ExtendsType), target.ExtendsType, cancellation).ConfigureAwait(false);
+            var s = await conditionals.NonDistributedAsync(conditional, cancellation).ConfigureAwait(false);
+            await FromAsync(state, s.CheckType, target.CheckType, cancellation).ConfigureAwait(false);
+            await FromAsync(state, s.ExtendsType, target.ExtendsType, cancellation).ConfigureAwait(false);
             await FromAsync(
                 state,
-                NonDistributed(await constraints.ConditionalTrueAsync(conditional, cancellation: cancellation).ConfigureAwait(false)),
+                await constraints.ConditionalTrueAsync(s, cancellation: cancellation).ConfigureAwait(false),
                 await constraints.ConditionalTrueAsync(target, cancellation: cancellation).ConfigureAwait(false),
                 cancellation).ConfigureAwait(false);
-            await FromAsync(state, NonDistributed(await constraints.ConditionalFalseAsync(conditional, cancellation).ConfigureAwait(false)),
-                await constraints.ConditionalFalseAsync(target, cancellation).ConfigureAwait(false), cancellation).ConfigureAwait(false);
+            await FromAsync(
+                state,
+                await constraints.ConditionalFalseAsync(s, cancellation: cancellation).ConfigureAwait(false),
+                await constraints.ConditionalFalseAsync(target, cancellation: cancellation).ConfigureAwait(false),
+                cancellation).ConfigureAwait(false);
         }
         else
         {

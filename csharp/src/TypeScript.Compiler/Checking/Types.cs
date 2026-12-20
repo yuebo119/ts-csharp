@@ -237,6 +237,8 @@ public class TypeReference : ObjectType
     internal SyntaxNode? Node { get; set; }
     // null means unresolved; an empty list means resolved with no arguments.
     public IReadOnlyList<Type>? ResolvedTypeArguments { get; internal set; }
+    // Resolved member layout and instantiation state for class and interface types.
+    internal LazyState? Lazy { get; set; }
     // r90 T1-5：抛异常路径实测为 0 次（VS Code noEmit，18.6M 次关系调用下的读写路径），
     // 因此保留单行形态，不再为它加分支或 TryGet；计数方法与结论见 docs/csharp-perf-report-r90.md §1。
     public Type ReferencedType
@@ -246,6 +248,41 @@ public class TypeReference : ObjectType
     }
 
     internal TypeReference(TypeContext context, ObjectFlags flags, Symbol? symbol = null) : base(context, flags, symbol) { }
+}
+
+internal sealed class MemberInfo
+{
+    internal Symbol Symbol = null!;
+    internal int BaseIndex;
+    internal int SlotIndex;
+}
+
+internal sealed class MemberLayout
+{
+    internal uint Id;
+    internal int DeclaredCount;
+    internal Dictionary<Utf8String, MemberInfo> MemberInfoMap = new(Utf8StringComparer.Ordinal);
+    internal MemberInfo[] MemberInfos = [];
+    internal Symbol[]? LayoutProperties;
+
+    internal Symbol[] GetLayoutProperties()
+    {
+        if (LayoutProperties is { } cached)
+            return cached;
+        var result = new Symbol[MemberInfos.Length];
+        for (int i = 0; i < result.Length; i++)
+            result[i] = MemberInfos[i].Symbol;
+        return LayoutProperties = result;
+    }
+}
+
+internal sealed class LazyState
+{
+    internal MemberLayout Layout = null!;
+    internal TypeMapper? Mapper;
+    internal Type[] BaseTypes = [];
+    internal bool PropertiesResolved;
+    internal Symbol?[]? Properties;
 }
 
 public class InterfaceType : TypeReference

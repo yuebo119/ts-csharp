@@ -121,6 +121,9 @@ internal sealed partial class Checker : ISignatureHost, IStructuredMemberHost, I
     public ValueTask<IReadOnlyList<Symbol>> PropertiesAsync(Type type, CancellationToken cancellation) =>
         Properties.GetAsync(type, cancellation);
 
+    public ValueTask<Symbol?> PropertyAsync(Type type, Utf8String name, bool skipAugment, bool includeTypeOnly, CancellationToken cancellation) =>
+        Properties.PropertyAsync(type, name, skipAugment, includeTypeOnly, cancellation);
+
     public async ValueTask<IReadOnlyList<Signature>> SignaturesAsync(Type type, bool construct, CancellationToken cancellation)
     {
         type = await Views.ReducedApparentAsync(type, cancellation);

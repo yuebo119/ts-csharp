@@ -4,6 +4,7 @@ using TypeScript.Compiler.Ast;
 using TypeScript.Compiler.Diagnostics;
 using TypeScript.Compiler.Hosts;
 using TypeScript.Compiler.Resolution;
+using TypeScript.Compiler.Syntax;
 
 namespace TypeScript.Compiler.Configuration;
 
@@ -587,25 +588,58 @@ public sealed partial class ConfigParser
         return false;
     }
 
+    // GetContentMapperDiagnosticLocation returns the location of the contentMappers key in the
+    // config's own tsconfig, or no location when the config does not declare mapper.
+    internal static (SourceFileNode? File, int Start, int Length) ContentMapperDiagnosticLocation(ParsedConfig config, ContentMapper mapper)
+    {
+        if (config.SourceFile is not { } file || Array.IndexOf(config.ContentMappers, mapper) < 0)
+            return (null, 0, 0);
+        SyntaxNode? node = null;
+        var root = (file.Statements?.FirstOrDefault() as ExpressionStatementNode)?.Expression;
+        if (root is ObjectLiteralExpressionNode { Properties: { } properties })
+            foreach (var property in properties.OfType<PropertyAssignmentNode>())
+            {
+                bool matches = property.Name switch
+                {
+                    StringLiteralNode text => text.Text == Utf8Literals.ContentMappers,
+                    IdentifierNode identifier => identifier.Text == Utf8Literals.ContentMappers,
+                    _ => false
+                };
+                if (matches)
+                {
+                    node = property.Name;
+                    break;
+                }
+            }
+        if (node is null)
+            return (null, 0, 0);
+        var scanner = new Scanner(file.Source);
+        scanner.ResetPosition(Math.Max(0, node.Pos));
+        scanner.Scan();
+        int start = scanner.TokenStart;
+        return (file, start, node.End - start);
+    }
+
     internal static bool IsContentMapperPackageAllowed(IFileSystem fs, Utf8String[] workspaceRoots, Utf8String packageDirectory)
     {
-        bool caseSensitive = fs.CaseSensitive;
-        foreach (Utf8String root in workspaceRoots)
+        Utf8String normalized = CompilerPath.NormalizeSlashes(packageDirectory).TrimEnd((byte)'/');
+        Utf8String needle = "/node_modules"u8;
+        int searchEnd = normalized.Length;
+        while (searchEnd > 0)
         {
-            if (CompilerPath.Contains(root, packageDirectory, caseSensitive: true))
-                return true;
-            for (Utf8String ancestor = packageDirectory; ; )
+            int found = normalized[..searchEnd].LastIndexOf(needle);
+            if (found < 0)
+                return false;
+            int componentEnd = found + needle.Length;
+            if (componentEnd == normalized.Length || normalized.Span[componentEnd] == (byte)'/')
             {
-                bool equal = caseSensitive
-                    ? ancestor == root
-                    : ancestor.Equals(root, StringComparison.OrdinalIgnoreCase);
-                if (equal)
-                    return fs.RealPath(root) == fs.RealPath(ancestor);
-                Utf8String parent = CompilerPath.DirectoryName(ancestor);
-                if (parent == ancestor)
-                    break;
-                ancestor = parent;
+                Utf8String nodeModulesPath = normalized[..componentEnd];
+                foreach (Utf8String root in workspaceRoots)
+                    if (CompilerPath.Contains(root, nodeModulesPath, fs.CaseSensitive))
+                        return true;
+                return false;
             }
+            searchEnd = found;
         }
         return false;
     }

@@ -37,6 +37,15 @@ internal sealed partial class Checker : ITypePropertyHost, ITypeViewHost, ICompo
     public ValueTask<StructuredType> ResolveAsync(StructuredType type, CancellationToken cancellation) =>
         Members.ResolveAsync(type, cancellation);
 
+    public ValueTask<Symbol?> GetMemberAsync(StructuredType type, Utf8String name, CancellationToken cancellation) =>
+        Members.GetMemberAsync(type, name, cancellation);
+
+    public ValueTask<IReadOnlyList<Symbol>> GetPropertiesAsync(StructuredType type, CancellationToken cancellation) =>
+        Members.GetPropertiesAsync(type, cancellation);
+
+    public ValueTask<Symbol?> DeclaredPropertyOfResolvingTypeAsync(Type type, Utf8String name, CancellationToken cancellation) =>
+        Members.DeclaredPropertyOfResolvingTypeAsync(type, name, cancellation);
+
     public ValueTask<Type> GlobalAsync(Utf8String name, CancellationToken cancellation) => program.Globals.Types.TryGetValue(name, out var type)
             ? ValueTask.FromResult(type) : program.Globals.GetAsync(name, 0, false, cancellation);
 
@@ -46,8 +55,18 @@ internal sealed partial class Checker : ITypePropertyHost, ITypeViewHost, ICompo
     public ValueTask<IReadOnlyList<Symbol>> CompositePropertiesAsync(UnionOrIntersectionType type, CancellationToken cancellation)
             => Properties.CompositePropertiesAsync(type, cancellation);
 
-    public ValueTask<IReadOnlyList<Symbol>> LayoutPropertiesAsync(Type type, CancellationToken cancellation) =>
-        Properties.GetAsync(type, cancellation);
+    public async ValueTask<IReadOnlyList<Symbol>> LayoutPropertiesAsync(Type type, CancellationToken cancellation)
+    {
+        type = await Views.ReducedApparentAsync(type, cancellation).ConfigureAwait(false);
+        if (type is ObjectType obj)
+        {
+            var resolved = await Members.ResolveAsync(obj, cancellation).ConfigureAwait(false);
+            if (resolved is TypeReference { Lazy: { } lazy })
+                return lazy.Layout.GetLayoutProperties();
+            return resolved.Properties ?? [];
+        }
+        return await Properties.GetAsync(type, cancellation).ConfigureAwait(false);
+    }
 
     public ValueTask<Symbol?> IntersectionPropertyAsync(UnionOrIntersectionType type, Utf8String name, CancellationToken cancellation) =>
         Properties.PropertyAsync(type, name, skipAugment: true, cancellation: cancellation);

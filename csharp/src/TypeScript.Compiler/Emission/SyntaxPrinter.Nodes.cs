@@ -912,8 +912,12 @@ public sealed partial class SyntaxPrinter
         }
     }
 
-    private void Emit(IdentifierNode id) =>
+    private void Emit(IdentifierNode id)
+    {
         Literal(HelperText(id));
+        if (context.DisplayTypeArguments(id) is { } display)
+            Push(TypeArguments(display));
+    }
 
     private void Emit(PrivateIdentifierNode id) =>
         Literal(nameGenerator.GenerateName(id));
@@ -1253,7 +1257,7 @@ public sealed partial class SyntaxPrinter
             N(function.AsteriskToken),
             T(Utf8Literals.Space),
             N(function.Name),
-            Scoped(Generate(function.Parameters), TypeArguments(function.TypeParameters), Parameters(function.Parameters),
+            Scoped(Generate(function.Parameters), SignatureTypeArgumentsOrParameters(function, function.TypeParameters), Parameters(function.Parameters),
                 Annotation(function.Type), Body(function.Body)));
 
     private void Emit(FunctionDeclarationNode function) =>
@@ -1263,7 +1267,7 @@ public sealed partial class SyntaxPrinter
             N(function.AsteriskToken),
             T(Utf8Literals.Space),
             N(function.Name),
-            Scoped(Generate(function.Parameters), TypeArguments(function.TypeParameters), Parameters(function.Parameters),
+            Scoped(Generate(function.Parameters), SignatureTypeArgumentsOrParameters(function, function.TypeParameters), Parameters(function.Parameters),
                 Annotation(function.Type), Body(function.Body)));
 
     private void Emit(MethodDeclarationNode method) =>
@@ -1272,7 +1276,7 @@ public sealed partial class SyntaxPrinter
             N(method.AsteriskToken),
             N(method.Name),
             N(method.PostfixToken),
-            Scoped(Generate(method.Parameters), TypeArguments(method.TypeParameters), Parameters(method.Parameters),
+            Scoped(Generate(method.Parameters), SignatureTypeArgumentsOrParameters(method, method.TypeParameters), Parameters(method.Parameters),
                 Annotation(method.Type), Body(method.Body)));
 
     private void Emit(GetAccessorDeclarationNode accessor) =>
@@ -1280,7 +1284,7 @@ public sealed partial class SyntaxPrinter
             Modifiers(accessor),
             T(Utf8Literals.GetPrefix),
             N(accessor.Name),
-            Scoped(Generate(accessor.Parameters), TypeArguments(accessor.TypeParameters), Parameters(accessor.Parameters),
+            Scoped(Generate(accessor.Parameters), SignatureTypeArgumentsOrParameters(accessor, accessor.TypeParameters), Parameters(accessor.Parameters),
                 Annotation(accessor.Type), Body(accessor.Body)));
 
     private void Emit(SetAccessorDeclarationNode accessor) =>
@@ -1288,14 +1292,14 @@ public sealed partial class SyntaxPrinter
             Modifiers(accessor),
             T(Utf8Literals.SetPrefix),
             N(accessor.Name),
-            Scoped(Generate(accessor.Parameters), TypeArguments(accessor.TypeParameters), Parameters(accessor.Parameters),
+            Scoped(Generate(accessor.Parameters), SignatureTypeArgumentsOrParameters(accessor, accessor.TypeParameters), Parameters(accessor.Parameters),
                 Annotation(accessor.Type), Body(accessor.Body)));
 
     private void Emit(ConstructorDeclarationNode constructor) =>
         Push(
             Modifiers(constructor),
             T(Utf8Literals.Constructor),
-            Scoped(Generate(constructor.Parameters), TypeArguments(constructor.TypeParameters), Parameters(constructor.Parameters),
+            Scoped(Generate(constructor.Parameters), SignatureTypeArgumentsOrParameters(constructor, constructor.TypeParameters), Parameters(constructor.Parameters),
                 Annotation(constructor.Type), Body(constructor.Body)));
 
     private void Emit(ParameterDeclarationNode parameter)
@@ -1783,13 +1787,13 @@ public sealed partial class SyntaxPrinter
             predicate.Type is null ? default : S(T(Utf8Literals.Is), N(predicate.Type)));
 
     private void Emit(FunctionTypeNode function) =>
-        Push(Scoped(Generate(function.Parameters), TypeArguments(function.TypeParameters), Parameters(function.Parameters), T(Utf8Literals.ArrowSeparator), N(function.Type)));
+        Push(Scoped(Generate(function.Parameters), SignatureTypeArgumentsOrParameters(function, function.TypeParameters), Parameters(function.Parameters), T(Utf8Literals.ArrowSeparator), N(function.Type)));
 
     private void Emit(ConstructorTypeNode function) =>
         Push(
             Modifiers(function),
             T(Utf8Literals.NewPrefix),
-            Scoped(Generate(function.Parameters), TypeArguments(function.TypeParameters),
+            Scoped(Generate(function.Parameters), SignatureTypeArgumentsOrParameters(function, function.TypeParameters),
             Parameters(function.Parameters),
             T(Utf8Literals.ArrowSeparator),
             N(function.Type)));
@@ -1809,18 +1813,18 @@ public sealed partial class SyntaxPrinter
             Modifiers(method),
             N(method.Name),
             N(method.PostfixToken),
-            Scoped(Generate(method.Parameters), TypeArguments(method.TypeParameters),
+            Scoped(Generate(method.Parameters), SignatureTypeArgumentsOrParameters(method, method.TypeParameters),
             Parameters(method.Parameters),
             Annotation(method.Type),
             Semicolon()));
 
     private void Emit(CallSignatureDeclarationNode signature) =>
-        Push(Scoped(Generate(signature.Parameters), TypeArguments(signature.TypeParameters), Parameters(signature.Parameters), Annotation(signature.Type), Semicolon()));
+        Push(Scoped(Generate(signature.Parameters), SignatureTypeArgumentsOrParameters(signature, signature.TypeParameters), Parameters(signature.Parameters), Annotation(signature.Type), Semicolon()));
 
     private void Emit(ConstructSignatureDeclarationNode signature) =>
         Push(
             T(Utf8Literals.NewPrefix),
-            Scoped(Generate(signature.Parameters), TypeArguments(signature.TypeParameters),
+            Scoped(Generate(signature.Parameters), SignatureTypeArgumentsOrParameters(signature, signature.TypeParameters),
             Parameters(signature.Parameters),
             Annotation(signature.Type),
             Semicolon()));

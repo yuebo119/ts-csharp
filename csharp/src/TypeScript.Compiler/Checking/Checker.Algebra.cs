@@ -104,7 +104,7 @@ internal sealed partial class Checker : ITypeAlgebraHost
                 return false;
             var resolved = await Members.ResolveAsync(objectType, cancellation).ConfigureAwait(false);
             return resolved.CallSignatures.Count != 0 || resolved.ConstructSignatures.Count != 0
-                || resolved.Members?.ContainsKey(Utf8Literals.Bind) == true
+                || Members.HasMember(resolved, Utf8Literals.Bind)
                     && await Relations.RelatedAsync(source, GlobalFunction, RelationKind.Subtype, cancellation).ConfigureAwait(false);
         }
         return await Bases.HasBaseAsync(

@@ -37,15 +37,33 @@ public sealed partial class ModuleResolver
         {
             if (CompilerPath.BaseName(candidate).Contains((byte)'.'))
             {
-                Utf8String original = Extension(candidate);
-                if (!IsTypeScript(original) && !(original == ".js"u8 || original == ".jsx"u8 || original == ".mjs"u8 || original == ".cjs"u8 || original == ".json"u8))
-                    original = resolver.extraExtensions.FirstOrDefault(e => candidate.EndsWith(e, StringComparison.Ordinal), original);
+                if ((ext & Extensions.TypeScript) != 0 && resolver.AllContentMapperExtensions.Length > resolver.extraExtensions.Length)
+                {
+                    var (allStem, allExtension) = SplitExtension(candidate, resolver.AllContentMapperExtensions);
+                    if (!resolver.IsOwnExtension(allExtension) && resolver.IsProjectReferenceExtension(allExtension)
+                        && TryMappedProjectReferenceSource(allStem, allExtension) is { } mapped)
+                        return mapped;
+                }
+                var (stem, original) = SplitExtension(candidate, resolver.extraExtensions);
                 Trace(Utf8Literals.Extension, candidate, original);
                 Message(Messages.File_name_0_has_a_1_extension_stripping_it, candidate, original);
-                if (AddExtensions(ext, candidate[..^original.Length], original) is { } file)
+                if (AddExtensions(ext, stem, original) is { } file)
                     return file;
             }
             return !esm && implicitExtensions ? AddExtensions(ext, candidate, Utf8String.Empty) : null;
+        }
+
+        private (Utf8String Stem, Utf8String Extension) SplitExtension(Utf8String candidate, IReadOnlyList<Utf8String> extensions)
+        {
+            Utf8String extension = Extension(candidate);
+            if (!IsTypeScript(extension) && !(extension == ".js"u8 || extension == ".jsx"u8 || extension == ".mjs"u8 || extension == ".cjs"u8 || extension == ".json"u8))
+            {
+                Utf8String longest = extensions.Count == 0 ? default
+                    : ContentMapperMatcher.LongestExtension(candidate, extensions, caseSensitive: resolver.fs.CaseSensitive);
+                if (!longest.IsEmpty)
+                    extension = longest;
+            }
+            return (candidate[..^extension.Length], extension);
         }
 
         private ResolvedModule? AddExtensions(Extensions ext, Utf8String stem, Utf8String original)
@@ -65,10 +83,22 @@ public sealed partial class ModuleResolver
                 candidates = [Utf8Literals.Json];
             if (candidates.Length == 0)
             {
-                if (resolver.extraExtensions.Contains(original) && TryFile(stem + original) is { } extra)
+                if ((ext & Extensions.TypeScript) != 0 && resolver.IsOwnExtension(original)
+                    && TryFile(stem + original) is { } extra)
                     return new(extra, original, UsingExtraExtension: true);
                 if ((ext & Extensions.Declaration) != 0 && !CompilerPath.IsDeclarationFile(stem + original))
-                    candidates = [Utf8Literals.D + original + Utf8Literals.Ts];
+                {
+                    // Overlapping registrations can emit declaration names using different extensions.
+                    Utf8String fileName = stem + original;
+                    for (Utf8String extension = original; extension.Length != 0;
+                         extension = ContentMapperMatcher.LongestExtension(extension[1..], resolver.extraExtensions, caseSensitive: resolver.fs.CaseSensitive))
+                    {
+                        Utf8String declaration = ".d"u8 + extension + ".ts"u8;
+                        if (TryFile(fileName[..^extension.Length] + declaration) is { } file)
+                            return External(new(file, declaration));
+                    }
+                }
+                return null;
             }
             foreach (Utf8String extension in candidates)
             {
@@ -90,8 +120,8 @@ public sealed partial class ModuleResolver
             Utf8String ext = Extension(candidate);
             if (!IsTypeScript(ext) && !(ext == ".js"u8 || ext == ".jsx"u8 || ext == ".mjs"u8 || ext == ".cjs"u8 || ext == ".json"u8))
                 ext = Utf8String.Empty;
-            if (ext.IsEmpty && resolver.extraExtensions.Length != 0)
-                ext = ContentMapperMatcher.LongestExtension(candidate, resolver.extraExtensions, caseSensitive: resolver.fs.CaseSensitive);
+            if (ext.IsEmpty && resolver.AllContentMapperExtensions.Length != 0)
+                ext = ContentMapperMatcher.LongestExtension(candidate, resolver.AllContentMapperExtensions, caseSensitive: resolver.fs.CaseSensitive);
             Utf8String[]? suffixes = options.ModuleSuffixes;
             foreach (Utf8String suffix in suffixes is { Length: > 0 } ? suffixes : [Utf8String.Empty])
             {
@@ -101,9 +131,12 @@ public sealed partial class ModuleResolver
                 bool exists = resolver.FileExists(path);
                 if (exists && UnclaimedContentMapperFile(path) is { IsEmpty: false } unclaimed)
                 {
-                    Message(Messages.File_0_has_a_registered_content_mapper_extension_but_does_not_match_any_content_mapper_s_include, unclaimed);
-                    if (unclaimedCandidate.IsEmpty)
-                        unclaimedCandidate = unclaimed;
+                    if (resolver.ContentMapperFileMatcher?.HasRegisteredExtension(unclaimed) == true)
+                    {
+                        Message(Messages.File_0_has_a_registered_content_mapper_extension_but_does_not_match_any_content_mapper_s_include, unclaimed);
+                        if (unclaimedCandidate.IsEmpty)
+                            unclaimedCandidate = unclaimed;
+                    }
                     exists = false;
                 }
                 Trace(Utf8Literals.File, path, exists ? Utf8Literals.Exists : Utf8Literals.Missing);
@@ -114,16 +147,44 @@ public sealed partial class ModuleResolver
             return null;
         }
 
-        private Utf8String UnclaimedContentMapperFile(Utf8String fileName)
+        private Utf8String LoadedPath(Utf8String fileName)
         {
-            var matcher = resolver.ContentMapperFileMatcher;
-            if (matcher is null || !matcher.HasRegisteredExtension(fileName))
-                return default;
             bool resolveSymlink = options.PreserveSymlinks != true
                 && fileName.Contains("/node_modules/"u8, StringComparison.OrdinalIgnoreCase)
                 && !Relative(name);
-            Utf8String loaded = resolveSymlink ? fs.RealPath(fileName) : fileName;
-            return matcher.IsUnclaimed(loaded) ? loaded : default;
+            return CompilerPath.Normalize(resolveSymlink ? fs.RealPath(fileName) : fileName);
+        }
+
+        private ResolvedModule? TryMappedProjectReferenceSource(Utf8String extensionless, Utf8String extension)
+        {
+            Utf8String[] suffixes = options.ModuleSuffixes is { Length: > 0 } value ? value : [Utf8String.Empty];
+            foreach (Utf8String suffix in suffixes)
+            {
+                Utf8String path = extensionless + suffix + extension;
+                if (!resolver.FileExists(path))
+                {
+                    Message(Messages.File_0_does_not_exist, path);
+                    continue;
+                }
+                if (!resolver.IsProjectReferenceSource(LoadedPath(path)))
+                    continue;
+                Message(Messages.File_0_exists_use_it_as_a_name_resolution_result, path);
+                return new(path, extension, UsingExtraExtension: true);
+            }
+            return null;
+        }
+
+        private Utf8String UnclaimedContentMapperFile(Utf8String fileName)
+        {
+            var matcher = resolver.ContentMapperFileMatcher;
+            if (ContentMapperMatcher.LongestExtension(fileName, resolver.AllContentMapperExtensions, caseSensitive: resolver.fs.CaseSensitive).IsEmpty)
+                return default;
+            fileName = LoadedPath(fileName);
+            if (matcher is null && !ContentMapperMatcher.LongestExtension(fileName, resolver.extraExtensions, caseSensitive: resolver.fs.CaseSensitive).IsEmpty
+                || matcher?.GetMapperForFileName(fileName) is not null
+                || resolver.IsProjectReferenceSource(fileName))
+                return default;
+            return fileName;
         }
 
         private ResolvedModule? LoadDirectory(Extensions ext, Utf8String candidate, PackageJson? package)

@@ -52,7 +52,7 @@ public sealed partial class LanguageServiceDocument
             {
                 cancellation.ThrowIfCancellationRequested();
                 if (node.End == node.Pos || (node.Flags & NodeFlags.Reparsed) != 0 || node.Pos > end || node.End < start
-                    || SemanticSyntax.TypeNode(node) && node is not ExpressionWithTypeArgumentsNode) continue;
+                    || SemanticSyntax.TypeNode(node)) continue;
                 if (preferences.VariableTypes == true && node is VariableDeclarationNode
                     || preferences.PropertyTypes == true && node is PropertyDeclarationNode) await VariableAsync(node);
                 else if (preferences.EnumValues == true && node is EnumMemberNode { Initializer: null } member)
@@ -131,20 +131,37 @@ public sealed partial class LanguageServiceDocument
             if (arguments is null or { Count: 0 }) return;
             var signature = await checker.GetResolvedSignatureAsync(node, cancellation);
             if (signature is null) return;
+            // A spread makes the effective argument count unknown, but explicit arguments after the last
+            // spread still have a known offset from the end.
+            int argumentCount = arguments.Count;
+            int lastSpreadIndex = -1;
+            for (int i = 0; i < arguments.Count; i++)
+                if (SkipParentheses(arguments[i]) is SpreadElementNode)
+                {
+                    argumentCount = -1;
+                    lastSpreadIndex = i;
+                }
             int index = 0;
-            foreach (var original in arguments)
+            bool hasUncertainTupleSpread = false;
+            for (int i = 0; i < arguments.Count; i++)
             {
+                var original = arguments[i];
                 var argument = SkipParentheses(original);
-                if (preferences.ParameterNames == "literals"u8 && !HintableLiteral(argument)) { index++; continue; }
                 int spread = 0;
+                bool skipSpreadHint = false;
                 if (argument is SpreadElementNode expression && await checker.GetTypeAtLocationAsync(expression.Expression!, cancellation) is TypeReference { Target: TupleType tuple })
                 {
-                    if (tuple.FixedLength == 0) continue;
-                    spread = tuple.ElementInfos.TakeWhile(info => (info.Flags & ElementFlags.Required) != 0).Count();
+                    spread = RequiredTupleElementCount(tuple);
+                    // Optional or variable tuple elements make subsequent positional hints ambiguous.
+                    hasUncertainTupleSpread |= spread < tuple.ElementInfos.Count;
+                    skipSpreadHint = tuple.FixedLength == 0;
                 }
-                var info = await ParameterAsync(signature, index);
+                if (preferences.ParameterNames == "literals"u8 && !HintableLiteral(argument)) { index++; continue; }
+                if (skipSpreadHint) continue;
+                int offsetFromEnd = lastSpreadIndex >= 0 && i > lastSpreadIndex ? arguments.Count - i : -1;
+                var info = await ParameterAsync(signature, index, argumentCount, offsetFromEnd, hasUncertainTupleSpread && argument is not SpreadElementNode);
                 index += spread > 0 ? spread : 1;
-                if (info is null) return;
+                if (info is null) continue;
                 var (parameter, name, rest) = info.Value;
                 if (preferences.ParameterNamesWhenArgumentMatches != true && !rest
                     && (argument is IdentifierNode id && id.Text == name || argument is PropertyAccessExpressionNode access && Text(access.Name!) == name)) continue;
@@ -154,20 +171,76 @@ public sealed partial class LanguageServiceDocument
             }
         }
 
-        private async ValueTask<(SyntaxNode Node, Utf8String Name, bool IsRest)?> ParameterAsync(Signature signature, int index)
+        private static int RequiredTupleElementCount(TupleType tuple)
+        {
+            int fixedLength = tuple.FixedLength;
+            var elements = tuple.ElementInfos;
+            for (int i = 0; i < fixedLength && i < elements.Count; i++)
+                if ((elements[i].Flags & ElementFlags.Required) == 0) return i;
+            return fixedLength;
+        }
+
+        private static int EndElementCount(TupleType tuple, ElementFlags flags)
+        {
+            var elements = tuple.ElementInfos;
+            for (int i = elements.Count; i > 0; i--)
+                if ((elements[i - 1].Flags & flags) == 0)
+                    return elements.Count - i;
+            return elements.Count;
+        }
+
+        private async ValueTask<(SyntaxNode Node, Utf8String Name, bool IsRest)?> ParameterAsync(Signature signature, int index,
+            int argumentCount, int offsetFromEnd, bool uncertainTupleSpread)
         {
             int count = signature.Parameters.Count - (signature.HasRestParameter ? 1 : 0);
             if (index < count)
+            {
+                // In g(a, b?, ...rest), g(...x, "end") can't assign "end" to b when x is [number, number?].
+                if (uncertainTupleSpread) return null;
                 return signature.Parameters[index].ValueDeclaration is ParameterDeclarationNode { Name: IdentifierNode name } ? (name, name.Text, false) : null;
+            }
             if (count == signature.Parameters.Count || signature.Parameters[count].ValueDeclaration is not ParameterDeclarationNode { Name: IdentifierNode restName }) return null;
             var symbol = signature.Parameters[count];
             var type = await checker.GetTypeOfSymbolAtLocationAsync(symbol, null, cancellation);
             if (type is TypeReference { Target: TupleType tuple })
             {
-                if (index - count < tuple.ElementInfos.Count && tuple.ElementInfos[index - count].LabeledDeclaration is { DeclarationName: IdentifierNode name } declaration)
+                var elementInfos = tuple.ElementInfos;
+                int tupleIndex = index - count;
+                int restArgumentCount = argumentCount - count;
+                int firstVariableIndex = tuple.FixedLength;
+                int trailingFixedCount = EndElementCount(tuple, ElementFlags.Fixed);
+                // Optional trailing elements may be omitted, so only required ones can be aligned from the end.
+                int requiredTrailingCount = EndElementCount(tuple, ElementFlags.Required);
+                // With [...head: T, first?: number], optional<T>(...x, 1) might consume 1 in T.
+                if (uncertainTupleSpread && (offsetFromEnd <= 0 || offsetFromEnd > requiredTrailingCount)) return null;
+                int variableCount = elementInfos.Count - firstVariableIndex - trailingFixedCount;
+                if (trailingFixedCount > 0 && variableCount > 0)
+                {
+                    if (offsetFromEnd > 0 && offsetFromEnd <= requiredTrailingCount)
+                        // In [...middle: string[], last: string], f(...xs, "end") has a known last argument.
+                        tupleIndex = elementInfos.Count - offsetFromEnd;
+                    else if (offsetFromEnd > trailingFixedCount)
+                        // In f(...xs, "middle", "end"), "middle" cannot be the trailing last element.
+                        return null;
+                    else if (argumentCount >= 0 && restArgumentCount >= firstVariableIndex + trailingFixedCount)
+                    {
+                        // With no spread, [...middle: string[], last: string] assigns the last argument to last.
+                        int trailingStart = restArgumentCount - trailingFixedCount;
+                        if (tupleIndex >= trailingStart)
+                            // fn(true, 1, "a", "b", "end") associates "end" with last, not middle.
+                            tupleIndex = elementInfos.Count - (restArgumentCount - tupleIndex);
+                        // In [...middle: string[], last: string], only the first middle argument gets a hint;
+                        // with multiple variadics, none can be assigned to a particular rest element.
+                        else if (tupleIndex >= firstVariableIndex && (variableCount > 1 || tupleIndex > firstVariableIndex))
+                            return null;
+                    }
+                }
+                if (tupleIndex >= 0 && tupleIndex < elementInfos.Count && elementInfos[tupleIndex].LabeledDeclaration is { DeclarationName: IdentifierNode name } declaration)
                     return (name, name.Text, declaration is NamedTupleMemberNode { DotDotDotToken: not null } or ParameterDeclarationNode { DotDotDotToken: not null });
                 return null;
             }
+            // In g(...x, "end") with x: [number, number?], the rest position of "end" is uncertain.
+            if (uncertainTupleSpread) return null;
             return index == count ? (restName, symbol.Name, true) : null;
         }
 

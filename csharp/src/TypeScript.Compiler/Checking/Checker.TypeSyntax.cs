@@ -13,6 +13,12 @@ namespace TypeScript.Compiler.Checking;
 
 internal sealed partial class Checker
 {
+    private const NodeBuilderFlags HoverOnlyNodeBuilderFlags =
+        NodeBuilderFlags.WriteTypeArgumentsOfSignature | NodeBuilderFlags.UseInstantiationExpressions;
+    private const NodeBuilderFlags DisplayTypeArgumentFlags =
+        NodeBuilderFlags.WriteTypeArgumentsOfSignature | NodeBuilderFlags.UseInstantiationExpressions
+        | NodeBuilderFlags.WriteTypeParametersInQualifiedName;
+
     internal async ValueTask<Utf8String> GetTypeDisplayAsync(Type type, SyntaxNode? enclosing = null,
         TypeFormatFlags flags = TypeFormatFlags.AllowUniqueESSymbolType | TypeFormatFlags.UseAliasDefinedOutsideCurrentScope,
         CancellationToken cancellation = default)
@@ -78,7 +84,8 @@ internal sealed partial class Checker
                 enclosing is null ? null : SemanticSyntax.Source(enclosing),
                 noAsciiEscape: state.NoAsciiEscape,
                 singleLine: state.SingleLine,
-                multiline: (flags & NodeBuilderFlags.MultilineObjectLiterals) != 0);
+                multiline: (flags & NodeBuilderFlags.MultilineObjectLiterals) != 0,
+                displayTypeArguments: state.DisplayTypeArguments);
         }, cancellation), cancellation), cancellation);
 
     private sealed class TypeSyntaxContext
@@ -145,6 +152,7 @@ internal sealed partial class Checker
         internal Dictionary<(bool Constructor, Symbol? Symbol, SyntaxNode? Node), int> SymbolDepth { get; } = [];
         internal List<Symbol> ReverseMappedProperties { get; } = [];
         internal IReadOnlyList<TypeParameter>? InferParameters { get; set; }
+        internal Dictionary<SyntaxNode, NodeList> DisplayTypeArguments { get; } = [];
     }
 
     internal ValueTask<Utf8String> SerializeTypeSyntaxAsync(Type type, SyntaxNode? enclosing = null, bool expandAlias = false,
@@ -158,12 +166,18 @@ internal sealed partial class Checker
         NodeBuilderInternalFlags internalFlags = NodeBuilderInternalFlags.None)
         => BuildTypeSyntaxAsync(type, enclosing, flags, tracker, internalFlags, (node, state) => node is null ? Utf8String.Empty
             : PrintDiagnosticNode(node, enclosing is SourceFileNode, cancellation,
-                enclosing is null ? null : SemanticSyntax.Source(enclosing), state.NoAsciiEscape, state.SingleLine), cancellation);
+                enclosing is null ? null : SemanticSyntax.Source(enclosing), state.NoAsciiEscape, state.SingleLine,
+                displayTypeArguments: state.DisplayTypeArguments), cancellation);
 
     internal ValueTask<SyntaxNode?> TypeToTypeNodeAsync(Type type, SyntaxNode? enclosing, NodeBuilderFlags flags,
         CancellationToken cancellation = default, NodeBuilderInternalFlags internalFlags = NodeBuilderInternalFlags.None, EmitContext? emitContext = null,
         Dictionary<SyntaxNode, Symbol>? identifierSymbols = null)
-        => BuildTypeSyntaxAsync(type, enclosing, flags, null, internalFlags, (node, state) => TypeSyntaxWithEmitFlags(node, state, emitContext), cancellation, identifierSymbols);
+    {
+        // Hover-only flags affect printed text, not returned type syntax trees.
+        flags &= ~HoverOnlyNodeBuilderFlags;
+        return BuildTypeSyntaxAsync(type, enclosing, flags, null, internalFlags,
+            (node, state) => TypeSyntaxWithEmitFlags(node, state, emitContext), cancellation, identifierSymbols);
+    }
 
     private static SyntaxNode? TypeSyntaxWithEmitFlags(SyntaxNode? node, TypeSyntaxContext state, EmitContext? emitContext)
     {
@@ -173,6 +187,7 @@ internal sealed partial class Checker
             foreach (var child in state.NoAsciiEscape) emitContext.AddFlags(child, EmitFlags.NoAsciiEscaping);
             foreach (var child in state.Elided) emitContext.AddLeadingComment(child, new(K.MultiLineCommentTrivia, "elided"u8));
             foreach (var (child, comment) in state.TrailingElisions) emitContext.AddTrailingComment(child, new(K.MultiLineCommentTrivia, comment));
+            foreach (var (child, arguments) in state.DisplayTypeArguments) emitContext.SetDisplayTypeArguments(child, arguments);
         }
         return node;
     }
@@ -403,13 +418,15 @@ internal sealed partial class Checker
                     return await ObjectTypeSyntaxAsync(await Members.ResolveAsync((StructuredType)type, cancellation), state, cancellation);
                 }
                 if ((state.Flags & NodeBuilderFlags.WriteClassExpressionAsTypeLiteral) != 0 && reference.Symbol is { } classSymbol
-                    && classSymbol.ValueDeclaration is ClassDeclarationNode or ClassExpressionNode
-                    && (await SymbolAccessibilityAsync(classSymbol, state.Symbols.Enclosing, SymbolFlags.Value, false, true,
-                        cancellation)).Accessibility != SymbolAccessibility.Accessible)
+                    && classSymbol.ValueDeclaration is ClassDeclarationNode or ClassExpressionNode)
                 {
-                    if (!state.Active.Add(reference)) return await RecursiveTypeSyntaxAsync(reference, state, cancellation);
-                    try { return await ObjectTypeSyntaxAsync(await Members.ResolveAsync(reference, cancellation), state, cancellation); }
-                    finally { state.Active.Remove(reference); }
+                    var declared = (InterfaceType)await Declared.GetAsync(classSymbol, cancellation);
+                    var meaning = reference == declared || (reference.ObjectFlags & ObjectFlags.IsClassInstanceClone) != 0
+                        ? SymbolFlags.Type : SymbolFlags.Value;
+                    if (classSymbol.ValueDeclaration is ClassExpressionNode
+                        || (await SymbolAccessibilityAsync(classSymbol, state.Symbols.Enclosing, meaning, false, true,
+                            cancellation)).Accessibility != SymbolAccessibility.Accessible)
+                        return await ObjectTypeSyntaxAsync(await Members.ResolveAsync(reference, cancellation), state, cancellation);
                 }
                 return reference.Node is null ? await ReferenceTypeSyntaxAsync(reference, state, cancellation)
                     : await CachedTypeSyntaxAsync(reference, state,
@@ -855,8 +872,9 @@ internal sealed partial class Checker
         foreach (var index in type.IndexInfos)
             members.AddRange(await ObjectIndexSyntaxAsync(index, (type.ObjectFlags & ObjectFlags.ReverseMapped) != 0
                 && (state.Flags & NodeBuilderFlags.AllowAnonymousIdentifier) != 0 ? ElidedTypeSyntax(state) : null, state, cancellation));
-        IReadOnlyList<Symbol> properties = state.Verbosity is null ? type.Properties ?? []
-            : (type.Properties ?? []).Where(property => (property.Flags & SymbolFlags.Prototype) == 0).ToArray();
+        var allProperties = await Members.GetPropertiesAsync(type, cancellation).ConfigureAwait(false);
+        IReadOnlyList<Symbol> properties = state.Verbosity is null ? allProperties
+            : allProperties.Where(property => (property.Flags & SymbolFlags.Prototype) == 0).ToArray();
         for (int propertyIndex = 0; propertyIndex < properties.Count; propertyIndex++)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -985,7 +1003,7 @@ internal sealed partial class Checker
             {
                 var group = await TypeSyntaxListAsync(arguments.Skip(start).Take(i - start).ToArray(), state, cancellation);
                 var node = await SymbolTypeNodeAsync(parent!, SymbolFlags.Type, group, state.Symbols, true, cancellation);
-                outer = outer is null ? node : AppendTypeReference(outer, node, f, state.Symbols.InstantiationExpressions);
+                outer = outer is null ? node : AppendTypeReference(outer, node, f, state);
             }
         }
         var nodes = await TypeSyntaxListAsync(
@@ -993,7 +1011,7 @@ internal sealed partial class Checker
             state,
             cancellation);
         var final = await SymbolTypeNodeAsync(reference.Symbol, SymbolFlags.Type, nodes, state.Symbols, true, cancellation);
-        return outer is null ? final : AppendTypeReference(outer, final, f, state.Symbols.InstantiationExpressions);
+        return outer is null ? final : AppendTypeReference(outer, final, f, state);
 
         Symbol? ParameterOwner(Type type)
         {
@@ -1006,7 +1024,7 @@ internal sealed partial class Checker
         SyntaxNode root,
         SyntaxNode reference,
         NodeFactory factory,
-        bool instantiationExpressions = false)
+        TypeSyntaxContext state)
     {
         if (reference is not TypeReferenceNode typeReference)
             throw new InvalidOperationException("Outer type argument composition requires a named reference");
@@ -1018,23 +1036,23 @@ internal sealed partial class Checker
             current = qualified.Left;
         }
         names.Push((IdentifierNode)current!);
-        if (root is not ImportTypeNode && (root is not TypeReferenceNode
-            || instantiationExpressions && root is TypeReferenceNode { TypeArguments.Count: > 0 }))
+        if (root is ImportTypeNode import)
         {
-            SyntaxNode expression = root is TypeReferenceNode rootReference
-                ? factory.NewExpressionWithTypeArguments(TypeNameExpression(rootReference.TypeName!, factory), rootReference.TypeArguments)
-                : TypeNameExpression(root, factory);
+            SyntaxNode? name = import.Qualifier;
             foreach (var part in names)
-                expression = factory.NewPropertyAccessExpression(expression, null, part, NodeFlags.None);
-            return expression;
+                name = name is null ? part : factory.NewQualifiedName(name, part);
+            return factory.NewImportTypeNode(import.IsTypeOf, import.Argument, import.Attributes, name, typeReference.TypeArguments);
         }
-        SyntaxNode? name = root is ImportTypeNode import ? import.Qualifier : ((TypeReferenceNode)root).TypeName;
-        foreach (var part in names)
-            name = name is null ? part : factory.NewQualifiedName(name, part);
-        // The pinned builder discards the outer argument list when appending a reference.
-        return root is ImportTypeNode imported
-            ? factory.NewImportTypeNode(imported.IsTypeOf, imported.Argument, imported.Attributes, name, typeReference.TypeArguments)
-            : factory.NewTypeReferenceNode(name, typeReference.TypeArguments);
+        if (root is TypeReferenceNode rootReference)
+        {
+            var typeName = rootReference.TypeName!;
+            if (state.Symbols.InstantiationExpressions && rootReference.TypeArguments is { Count: > 0 } rootArguments)
+                state.DisplayTypeArguments[LastIdentifier(typeName)] = rootArguments;
+            foreach (var part in names)
+                typeName = factory.NewQualifiedName(typeName, part);
+            return factory.NewTypeReferenceNode(typeName, typeReference.TypeArguments);
+        }
+        throw new InvalidOperationException("Outer type argument composition requires a named reference");
     }
 
     private static SyntaxNode ParenthesizeType(SyntaxNode node, NodeFactory f, bool postfix = false) =>

@@ -25,7 +25,8 @@ internal sealed partial class Checker
         var symbol = program.Symbols.Declaration(node)!;
         if (!checkedEnums.Add(symbol))
             return;
-        bool constant = SemanticSyntax.HasModifier(node, SyntaxKind.ConstKeyword), missing = false;
+        var firstEnum = symbol.Declarations.OfType<EnumDeclarationNode>().FirstOrDefault() ?? node;
+        bool constant = SemanticSyntax.HasModifier(firstEnum, SyntaxKind.ConstKeyword), missing = false;
         foreach (var declaration in symbol.Declarations.OfType<EnumDeclarationNode>())
         {
             if (SemanticSyntax.HasModifier(declaration, SyntaxKind.ConstKeyword) != constant)

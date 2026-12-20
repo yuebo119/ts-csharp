@@ -231,7 +231,7 @@ internal sealed class ReverseMappedInference(TypeContext context, TypeAlgebra al
         type.CallSignatures = [];
         type.ConstructSignatures = [];
         type.IndexInfos = indexes;
-        type.ObjectFlags = type.ObjectFlags & ~ObjectFlags.UnresolvedMembers | ObjectFlags.MembersResolved;
+        type.ObjectFlags |= ObjectFlags.MembersResolved;
     }
 
     internal async ValueTask<Type> SymbolAsync(Symbol symbol, CancellationToken cancellation = default)

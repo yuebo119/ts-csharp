@@ -34,8 +34,7 @@ public sealed partial class IncrementalProgram
             {
                 checkerPool ??= await Program.CreateCheckerPoolAsync(Options.SingleThreaded == true, cancellation).ConfigureAwait(false);
                 using (CompilationCapture.Measure("phase:globalDiag"u8, traced: false))
-                using (var lease = await checkerPool.AcquireAsync(cancellation: cancellation).ConfigureAwait(false))
-                    globalDiagnostics = lease.Checker.DetailedDiagnosticsForFile(null).ToArray();
+                    globalDiagnostics = await checkerPool.GetGlobalDiagnosticsAsync(cancellation).ConfigureAwait(false);
                 result.AddRange(globalDiagnostics);
                 if (result.Count == initial && Options.NoCheck != true)
                 {
@@ -45,14 +44,14 @@ public sealed partial class IncrementalProgram
                     var selected = Program.SourceFiles.Where(file => !snapshot.SemanticDiagnostics.ContainsKey(file.Syntax.FileName)).Select(file => file.Syntax).ToHashSet();
                     if (selected.Count != 0)
                     {
-                        var current = await checkerPool.GetDiagnosticsAsync(cancellation, selected).ConfigureAwait(false);
-                        var grouped = current.Semantic.ToLookup(diagnostic => diagnostic.FileName ?? default, comparer);
+                        var current = await checkerPool.GetDiagnosticsForIncrementalAsync(cancellation, selected).ConfigureAwait(false);
                         foreach (var file in selected)
                         {
-                            snapshot.SemanticDiagnostics[file.FileName] = grouped[file.FileName]
+                            snapshot.SemanticDiagnostics[file.FileName] = (current.Semantic.GetValueOrDefault(file) ?? [])
                                 .Where(diagnostic => !Program.IncludeDiagnostics.Contains(diagnostic)).ToArray();
                             checkedFiles.Add(file.FileName);
                         }
+                        // Kept for build-info error flags; semantic diagnostics already carry checking globals.
                         globalDiagnostics = current.Global;
                         snapshot.BuildInfoPending = true;
                     }
@@ -70,7 +69,6 @@ public sealed partial class IncrementalProgram
                             result.AddRange(lease.Checker.IncludeDiagnosticsForProgramFile(file.Syntax));
                         }
                     }
-                    result.AddRange(globalDiagnostics);
                 }
                 if (Options.NoEmit == true && (Options.Declaration == true || Options.Composite == true) && result.Count == initial)
                     result.AddRange(await GetDeclarationDiagnosticsCoreAsync(cancellation).ConfigureAwait(false));

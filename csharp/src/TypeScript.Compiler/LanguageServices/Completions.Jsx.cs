@@ -41,7 +41,10 @@ public sealed partial class LanguageServiceDocument
                         jsxInitializer = previous.Kind == K.EqualsToken;
                         jsxIdentifier = true;
                         if (parent != previous!.Parent && attribute.Initializer is null && await SyntaxNavigation.FindChildOfKindAsync(parent, K.EqualsToken, File, cancellation) is not null)
+                        {
+                            jsxInitializer = true;
                             jsxInitializerNode = previous;
+                        }
                     }
                     break;
             }

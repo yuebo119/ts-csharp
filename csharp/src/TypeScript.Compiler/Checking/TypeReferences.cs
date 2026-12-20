@@ -53,19 +53,30 @@ internal sealed class TypeReferences(TypeContext context, CheckerLinks links, Ch
             return intended;
         var symbol = await SymbolAsync(node, cancellation).ConfigureAwait(false);
         var type = await ReferenceAsync(node, symbol, cancellation).ConfigureAwait(false);
-        if (type is TypeParameter { IsDistributed: false } parameter)
-            for (var parent = node.Parent; parent is not null && !TypeNodeFlow.Statement(parent); parent = parent.Parent)
-            {
-                cancellation.ThrowIfCancellationRequested();
-                if (parent is ConditionalTypeNode { CheckType: TypeReferenceNode { TypeName: IdentifierNode, TypeArguments: null } check }
-                    && await SymbolAsync(check, cancellation).ConfigureAwait(false) == parameter.Symbol)
-                {
-                    if (parameter.DistributedType is null)
-                        parameter.DistributedType = new(context, parameter.Symbol) { IsDistributed = true, Constraint = parameter };
-                    return parameter.DistributedType;
-                }
-            }
+        if (type is TypeParameter { IsDistributed: false } parameter
+            && await IsInDistributiveContextAsync(node, parameter.Symbol, cancellation).ConfigureAwait(false))
+        {
+            if (parameter.DistributedType is null)
+                parameter.DistributedType = new(context, parameter.Symbol) { IsDistributed = true, Constraint = parameter };
+            return parameter.DistributedType;
+        }
         return type;
+    }
+
+    internal async ValueTask<bool> IsInDistributiveContextAsync(SyntaxNode node, Symbol? symbol, CancellationToken cancellation)
+    {
+        for (var parent = node; parent is not null && !TypeNodeFlow.Statement(parent); parent = parent.Parent)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (parent is ConditionalTypeNode { CheckType: TypeReferenceNode { TypeName: IdentifierNode, TypeArguments: null } check })
+            {
+                var checkSymbol = await SymbolAsync(check, cancellation).ConfigureAwait(false);
+                if (checkSymbol != symbols.UnknownSymbol && (checkSymbol.Flags & SymbolFlags.TypeParameter) != 0
+                    && (symbol is null || checkSymbol == symbol))
+                    return true;
+            }
+        }
+        return false;
     }
 
     internal async ValueTask<Symbol> SymbolAsync(SyntaxNode node, CancellationToken cancellation = default)

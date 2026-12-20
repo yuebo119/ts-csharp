@@ -33,6 +33,9 @@ public static partial class TokenFacts
         return true;
     }
 
+    internal static bool IsIntrinsicJsxName(Utf8String name) =>
+        name.Length != 0 && (name[0] is >= (byte)'a' and <= (byte)'z' || name.Span.IndexOf((byte)'-') >= 0);
+
     private static bool InRanges(ReadOnlySpan<int> boundaries, int ch)
     {
         int index = boundaries.BinarySearch(ch);

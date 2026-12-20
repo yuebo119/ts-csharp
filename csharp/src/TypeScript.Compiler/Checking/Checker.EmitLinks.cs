@@ -32,6 +32,17 @@ internal sealed partial class Checker
         transaction.Commit();
     }
 
+    private static bool IsImportTypeQualifierPart(SyntaxNode node)
+    {
+        var parent = node.Parent;
+        while (parent is QualifiedNameNode)
+        {
+            node = parent;
+            parent = parent.Parent;
+        }
+        return parent is ImportTypeNode importType && importType.Qualifier == node;
+    }
+
     private async ValueTask MarkLinkedReferenceForEmitAsync(SyntaxNode node, CancellationToken cancellation)
     {
         if (!CollectEmitAliases
@@ -57,7 +68,9 @@ internal sealed partial class Checker
         if (node is PropertyAccessExpressionNode or QualifiedNameNode)
         {
             for (var current = node; current is PropertyAccessExpressionNode or QualifiedNameNode; current = current.Parent!)
-                if (QuerySyntax.PartOfType(current))
+                // Names in an import type's qualifier (`ns.y` in `typeof import("./b").ns.y`) are exports
+                // of the imported module, not references to this file's imports.
+                if (QuerySyntax.PartOfType(current) || IsImportTypeQualifierPart(current))
                     return;
             await MarkEmitPropertyAliasAsync(node, cancellation);
             return;

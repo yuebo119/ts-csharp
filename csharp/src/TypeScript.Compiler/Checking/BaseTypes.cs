@@ -138,6 +138,7 @@ internal sealed class BaseTypes(TypeContext context, TypeAlgebra algebra, TypeCo
         context.RequireOwned(type);
         context.RequireOwned(target);
         var pending = new Stack<Type>();
+        var visited = new HashSet<Type>();
         pending.Push(type);
         while (pending.TryPop(out var current))
         {
@@ -147,13 +148,19 @@ internal sealed class BaseTypes(TypeContext context, TypeAlgebra algebra, TypeCo
                 var source = (current.ObjectFlags & ObjectFlags.Reference) != 0 ? ((TypeReference)current).ReferencedType : current;
                 if (source == target)
                     return true;
+                if (!visited.Add(source))
+                    continue;
                 var bases = await GetAsync((InterfaceType)source, cancellation).ConfigureAwait(false);
                 for (int i = bases.Count - 1; i >= 0; i--)
                     pending.Push(bases[i]);
             }
             else if (current is IntersectionType intersection)
+            {
+                if (!visited.Add(current))
+                    continue;
                 for (int i = intersection.Types.Count - 1; i >= 0; i--)
                     pending.Push(intersection.Types[i]);
+            }
         }
         return false;
     }

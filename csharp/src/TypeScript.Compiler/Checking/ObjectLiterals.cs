@@ -497,37 +497,45 @@ internal sealed class ObjectLiterals(TypeContext context, CheckerLinks links, Ch
         return type;
     }
 
-    internal async ValueTask<Type> ComputedAsync(ComputedPropertyNameNode node, CancellationToken cancellation = default)
+    internal async ValueTask<Type> ComputedAsync(ComputedPropertyNameNode node, CancellationToken cancellation = default,
+        bool bypassInProgress = false)
     {
         cancellation.ThrowIfCancellationRequested();
         var data = links.TypeNodes.Get(node);
-        if (data.ResolvedType is { } cached)
+        bool inProgress = data.ResolvedType is { } existing && ReferenceEquals(existing, context.CircularConstraintType);
+        if (data.ResolvedType is { } cached && !(bypassInProgress && inProgress))
             return cached;
-        data.ResolvedType = context.CircularConstraintType;
+        bool owner = !(bypassInProgress && inProgress);
+        if (owner)
+            data.ResolvedType = context.CircularConstraintType;
         try
         {
             if (node.Parent?.Parent is TypeLiteralNode or ClassDeclarationNode or ClassExpressionNode or InterfaceDeclarationNode
                 && node.Expression is BinaryExpressionNode { OperatorToken.Kind: SyntaxKind.InKeyword }
                 && node.Parent is not GetAccessorDeclarationNode and not SetAccessorDeclarationNode)
-                return data.ResolvedType = context.ErrorType;
+                return owner ? data.ResolvedType = context.ErrorType : context.ErrorType;
             var type = await algebra.RegularTypeAsync(
                 await host.CheckExpressionAsync(node.Expression!, 0, cancellation).ConfigureAwait(false), cancellation).ConfigureAwait(false);
-            data.ResolvedType = type;
-            if ((type.Flags & TypeFlags.Nullable) != 0
-                || !await predicates.AssignableAsync(type, TypeFlags.StringLike | TypeFlags.NumberLike | TypeFlags.ESSymbolLike,
-                    cancellation: cancellation).ConfigureAwait(false)
-                    && !await relations.RelatedAsync(
-                        type,
-                        context.StringNumberSymbolType,
-                        RelationKind.Assignable,
-                        cancellation).ConfigureAwait(false))
-                host.ExpressionError(node, DiagnosticCode.AComputedPropertyNameMustBeOfTypeStringNumberSymbolOrAny);
+            if (owner)
+            {
+                data.ResolvedType = type;
+                if ((type.Flags & TypeFlags.Nullable) != 0
+                    || !await predicates.AssignableAsync(type, TypeFlags.StringLike | TypeFlags.NumberLike | TypeFlags.ESSymbolLike,
+                        cancellation: cancellation).ConfigureAwait(false)
+                        && !await relations.RelatedAsync(
+                            type,
+                            context.StringNumberSymbolType,
+                            RelationKind.Assignable,
+                            cancellation).ConfigureAwait(false))
+                    host.ExpressionError(node, DiagnosticCode.AComputedPropertyNameMustBeOfTypeStringNumberSymbolOrAny);
+            }
             cancellation.ThrowIfCancellationRequested();
             return type;
         }
         catch
         {
-            data.ResolvedType = null;
+            if (owner)
+                data.ResolvedType = null;
             throw;
         }
     }

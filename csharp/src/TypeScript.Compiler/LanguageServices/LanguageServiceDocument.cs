@@ -1,6 +1,7 @@
 using TypeScript.Compiler.Ast;
 using TypeScript.Compiler.Mapping;
 using TypeScript.Compiler.Programs;
+using TypeScript.Compiler.Projects;
 
 namespace TypeScript.Compiler.LanguageServices;
 
@@ -11,15 +12,25 @@ public sealed partial class LanguageServiceDocument
     private readonly IReadOnlyDictionary<SourceFileNode, DocumentProjection>? relatedProjections;
 
     public LanguageServiceDocument(CompilerProgram program, ProgramFile file, PositionEncoding encoding = PositionEncoding.Utf8)
+        : this(program, file, encoding, null) { }
+
+    internal LanguageServiceDocument(CompilerProgram program, ProgramFile file, PositionEncoding encoding,
+        IReadOnlyList<WorkspaceFolder>? workspaceFolders)
         : this([new(file.Syntax, file.Mapping, encoding), .. file.SupplementalSourceFiles
             .Select(name => program.GetFile(name) ?? throw new InvalidOperationException($"Missing supplemental source {name}"))
-            .Select(extra => new DocumentProjection(extra.Syntax, extra.Mapping, encoding, file.Syntax.FileName))]) { }
+            .Select(extra => new DocumentProjection(extra.Syntax, extra.Mapping, encoding, file.Syntax.FileName))], null, workspaceFolders) { }
 
     public LanguageServiceDocument(SourceFileNode file, PositionEncoding encoding = PositionEncoding.Utf8)
-        : this([new(file, null, encoding)]) { }
+        : this(file, encoding, null) { }
 
-    internal LanguageServiceDocument(DocumentProjection[] projections, IReadOnlyDictionary<SourceFileNode, DocumentProjection>? relatedProjections = null)
-    { this.projections = projections; this.relatedProjections = relatedProjections; }
+    internal LanguageServiceDocument(SourceFileNode file, PositionEncoding encoding, IReadOnlyList<WorkspaceFolder>? workspaceFolders)
+        : this([new(file, null, encoding)], null, workspaceFolders) { }
+
+    internal LanguageServiceDocument(DocumentProjection[] projections, IReadOnlyDictionary<SourceFileNode, DocumentProjection>? relatedProjections = null,
+        IReadOnlyList<WorkspaceFolder>? workspaceFolders = null)
+    { this.projections = projections; this.relatedProjections = relatedProjections; WorkspaceFolders = workspaceFolders ?? []; }
+
+    internal IReadOnlyList<WorkspaceFolder> WorkspaceFolders { get; }
 
     public async ValueTask<SelectionRange[]?> GetSelectionRangesAsync(IReadOnlyList<DocumentPosition> positions, CancellationToken cancellation = default)
     {

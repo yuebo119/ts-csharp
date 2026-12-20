@@ -11,6 +11,9 @@ public sealed record ProjectFileRedirect(Utf8String Source, Utf8String Output, P
 public sealed class ProjectReferences
 {
     private readonly IFileSystem fs;
+    private readonly Utf8String currentDirectory;
+    private readonly ParsedConfig rootConfig;
+    private readonly List<ParsedConfig> orderedProjects;
     private readonly bool preserveSymlinks;
     private readonly Dictionary<Utf8String, ParsedConfig> projects;
     private readonly Dictionary<Utf8String, ProjectFileRedirect> sources, outputs;
@@ -43,6 +46,9 @@ public sealed class ProjectReferences
         CancellationToken cancellation = default)
     {
         fs = fileSystem;
+        this.currentDirectory = currentDirectory;
+        rootConfig = root;
+        orderedProjects = [];
         preserveSymlinks = root.Options.PreserveSymlinks == true;
         UseSources = useSources && root.Options.DisableSourceOfProjectReferenceRedirect != true;
         var comparer = fs.CaseSensitive ? Utf8StringComparer.Ordinal : Utf8StringComparer.OrdinalIgnoreCase;
@@ -63,6 +69,8 @@ public sealed class ProjectReferences
             if (!visited.Add(config.FileName))
                 continue;
             projects[config.FileName] = config;
+            if (config != root)
+                orderedProjects.Add(config);
             var children = new List<ParsedConfig>();
             var paths = new List<Utf8String>();
             foreach (var reference in config.References)
@@ -111,11 +119,7 @@ public sealed class ProjectReferences
                         sources[source] = new(source, default, config);
                         continue;
                     }
-                    Utf8String ext = ModuleResolver.Extension(source);
-                    Utf8String suffix = (ext == ".mts"u8 || ext == ".mjs"u8) ? Utf8Literals.DMts : (ext == ".cts"u8 || ext == ".cjs"u8) ? Utf8Literals.DCts : Utf8Literals.DTs;
-                    Utf8String output = source[..^ext.Length] + suffix;
-                    if ((config.Options.DeclarationDir ?? config.Options.OutDir) is { } folder)
-                        output = CompilerPath.Resolve(folder, CompilerPath.Relative(rootDir, output, fs.CaseSensitive));
+                    Utf8String output = DeclarationOutputPath(config, source, rootDir);
                     var redirect = new ProjectFileRedirect(source, output, config);
                     sources[source] = redirect;
                     outputs[output] = redirect;
@@ -126,6 +130,72 @@ public sealed class ProjectReferences
         }
         Diagnostics = errors.ToArray();
     }
+
+    private Utf8String DeclarationOutputPath(ParsedConfig config, Utf8String source, Utf8String rootDir)
+    {
+        Utf8String path = source;
+        if ((config.Options.DeclarationDir ?? config.Options.OutDir) is { IsEmpty: false } folder)
+            path = CompilerPath.Resolve(folder, CompilerPath.Relative(rootDir, source, fs.CaseSensitive));
+        if (config.ContentMappers.Length != 0)
+        {
+            var matcher = config.MapperMatcher ?? new ContentMapperMatcher(config.ContentMappers, BaseDirectoryFor(config), fs.CaseSensitive);
+            Utf8String mapperExtension = matcher.ExtensionForFileName(source);
+            if (!mapperExtension.IsEmpty)
+            {
+                var rewrites = ContentMapperRewrites.FilterForExtension(
+                    ContentMapperRewrites.Compute(config.ContentMappers, !fs.CaseSensitive), mapperExtension, fs.CaseSensitive);
+                Utf8String rewritten = ContentMapperRewrites.RewriteFileName(path, rewrites, fs.CaseSensitive, out bool didRewrite);
+                if (didRewrite)
+                    return ChangeToDeclarationExtension(rewritten);
+                return path[..^mapperExtension.Length] + ".d"u8 + mapperExtension + ".ts"u8;
+            }
+        }
+        return ChangeToDeclarationExtension(path);
+    }
+
+    private Utf8String BaseDirectoryFor(ParsedConfig config) => config.BaseDirectory.IsEmpty
+        ? config.FileName.IsEmpty ? currentDirectory : CompilerPath.DirectoryName(config.FileName)
+        : config.BaseDirectory;
+
+    private static Utf8String ChangeToDeclarationExtension(Utf8String path)
+    {
+        Utf8String ext = ModuleResolver.Extension(path);
+        Utf8String suffix = (ext == ".mts"u8 || ext == ".mjs"u8) ? Utf8Literals.DMts
+            : (ext == ".cts"u8 || ext == ".cjs"u8) ? Utf8Literals.DCts : Utf8Literals.DTs;
+        return path[..^ext.Length] + suffix;
+    }
+
+    // contentMappedSources returns referenced projects' content-mapped source files and
+    // extensions. These sources must resolve whether the program loads them directly or
+    // redirects to outputs.
+    internal (HashSet<Utf8String>? Sources, Utf8String[] Extensions) ContentMappedSources()
+    {
+        HashSet<Utf8String>? result = null;
+        var extensions = new List<Utf8String>();
+        foreach (var config in orderedProjects)
+        {
+            if (config.ContentMappers.Length == 0)
+                continue;
+            var configExtensions = config.ContentMappers.SelectMany(mapper => mapper.Extensions).ToArray();
+            if (configExtensions.Length == 0)
+                continue;
+            extensions.AddRange(configExtensions);
+            var matcher = config.MapperMatcher ?? new ContentMapperMatcher(config.ContentMappers, BaseDirectoryFor(config), fs.CaseSensitive);
+            foreach (Utf8String source in config.FileNames)
+            {
+                if (matcher.GetMapperForFileName(source) is null)
+                    continue;
+                result ??= new(fs.CaseSensitive ? Utf8StringComparer.Ordinal : Utf8StringComparer.OrdinalIgnoreCase);
+                result.Add(source);
+            }
+        }
+        return (result, extensions.ToArray());
+    }
+
+    // getContentMapperConfigForSource returns the config that owns a source path, regardless
+    // of whether the program loads that source or its declaration output.
+    internal ParsedConfig GetContentMapperConfigForSource(Utf8String path) =>
+        sources.TryGetValue(path, out var redirect) ? redirect.Project : rootConfig;
 
     public ProjectFileRedirect? Find(Utf8String path) => sources.GetValueOrDefault(path) ?? outputs.GetValueOrDefault(path)
         ?? (preserveSymlinks && path.Contains("/node_modules/"u8, StringComparison.Ordinal)

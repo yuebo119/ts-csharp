@@ -372,7 +372,15 @@ internal static class OptionValues
                 return null;
             }
             if (element ? definition.ElementIsFilePath : definition.IsFilePath)
-                return String(PathValue(text, directory));
+            {
+                Utf8String path = PathValue(text, directory);
+                if (CompilerPath.IsNetworkPath(path) || CompilerPath.IsNetworkPath(CompilerPath.NormalizeSlashes(text)))
+                {
+                    error(Messages.Network_path_0_is_not_supported, [text]);
+                    return null;
+                }
+                return String(path);
+            }
         }
         return value;
     }

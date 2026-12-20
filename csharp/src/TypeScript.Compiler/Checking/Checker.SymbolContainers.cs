@@ -276,11 +276,12 @@ internal sealed partial class Checker
             && await SameSymbolReferenceAsync(exported, symbol, cancellation))
             return container;
         var exports = await ExportsAsync(container, cancellation);
-        if (exports.GetValueOrDefault(symbol.Name) is { } quick && await SameSymbolReferenceAsync(quick, symbol, cancellation))
+        if (TokenFacts.IsIdentifierText(symbol.Name) && exports.GetValueOrDefault(symbol.Name) is { } quick
+            && await SameSymbolReferenceAsync(quick, symbol, cancellation))
             return quick;
         Symbol? best = null;
-        foreach (var candidate in exports.Values)
-            if (await SameSymbolReferenceAsync(candidate, symbol, cancellation)
+        foreach (var (name, candidate) in exports)
+            if (TokenFacts.IsIdentifierText(name) && await SameSymbolReferenceAsync(candidate, symbol, cancellation)
                 && (best is null || Algebra.Order.CompareSymbols(candidate, best) < 0))
                 best = candidate;
         return best;

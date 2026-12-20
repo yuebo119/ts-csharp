@@ -85,8 +85,12 @@ public sealed partial class IncrementalProgram
             snapshot.SemanticErrors = previous.SemanticErrors;
             snapshot.PackageJsons = previous.PackageJsons;
             snapshot.MissingPackageJsons = previous.MissingPackageJsons;
-            snapshot.Changed.UnionWith(previous.Changed);
-            foreach (var pending in previous.PendingEmit) snapshot.PendingEmit[pending.Key] = pending.Value;
+            foreach (var path in previous.Changed)
+                if (Program.GetFile(path) is not null) snapshot.Changed.Add(path);
+                else snapshot.BuildInfoPending = true;
+            foreach (var pending in previous.PendingEmit)
+                if (Program.GetFile(pending.Key) is not null) snapshot.PendingEmit[pending.Key] = pending.Value;
+                else snapshot.BuildInfoPending = true;
             if (Options.Composite == true) snapshot.LatestChangedDeclaration = previous.LatestChangedDeclaration;
         }
         else snapshot.BuildInfoPending = IncrementalOptions.IsIncremental(Options);
@@ -136,7 +140,15 @@ public sealed partial class IncrementalProgram
         bool globalRemoved = previous.Files.Any(entry => entry.Value.AffectsGlobalScope
             && (!snapshot.Files.TryGetValue(entry.Key, out var file) || !file.AffectsGlobalScope));
         if (globalRemoved)
-            foreach (var file in Program.SourceFiles.Where(file => !file.Library)) AddChanged(file.Syntax.FileName);
+        {
+            snapshot.BuildInfoPending = true;
+            bool skipLibraryCheck = Options.SkipLibCheck == true || Options.SkipDefaultLibCheck == true;
+            foreach (var file in Program.SourceFiles)
+            {
+                if (!file.Library) AddChanged(file.Syntax.FileName);
+                else if (!skipLibraryCheck) snapshot.SemanticDiagnostics.Remove(file.Syntax.FileName);
+            }
+        }
         if (previous.Files.Keys.Any(path => !snapshot.Files.ContainsKey(path))) snapshot.BuildInfoPending = true;
         if (!globalRemoved)
         {

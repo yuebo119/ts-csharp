@@ -54,7 +54,8 @@ internal static partial class ProjectTests
                 "Opening an overlay does not mutate its predecessor");
             var saved = opened.FileSystem.Apply([new(FileChangeKind.Save, "/src/f.ts"u8)]);
             Check(saved.Summary.Changed.Count == 0 && saved.Summary.DiskChanged.Contains("/src/f.ts"u8)
-                && saved.FileSystem.GetDocument("/src/f.ts"u8)!.MatchesDiskText, "Save only updates disk-match metadata");
+                && !saved.FileSystem.GetDocument("/src/f.ts"u8)!.MatchesDiskText,
+                "Save refreshes disk-match metadata by comparing overlay with host content");
             var edited = saved.FileSystem.Apply([new(FileChangeKind.Change, "/src/f.ts"u8, 2,
                 Edits: [new("X"u8, new(new(0, 1), new(0, 3)))])], PositionEncoding.Utf16);
             Check(edited.Summary.Changed.Contains("/src/f.ts"u8) && edited.FileSystem.GetDocument("/src/f.ts"u8)!.Text == "aXb"u8,

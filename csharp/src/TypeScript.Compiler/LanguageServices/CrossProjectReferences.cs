@@ -22,10 +22,12 @@ internal sealed class CrossProjectReferences(ProjectSession session, PositionEnc
     private Utf8String defaultProject;
     private Utf8String[] initialProjects = [];
     private Definition? definition;
+    private IReadOnlyList<WorkspaceFolder> workspaceFolders = [];
 
     internal async ValueTask<IReadOnlyList<ProjectResult>> SearchAsync(ProjectWorkspaceSnapshot initial, Utf8String fileName, DocumentPosition position,
         (SourceFileNode File, int Position)? sourcePosition = null)
     {
+        workspaceFolders = initial.WorkspaceFolders;
         snapshots.Add(initial.Acquire());
         if (initial.GetDefaultProject(fileName) is not { } project) return [];
         defaultProject = project.Id;
@@ -41,7 +43,7 @@ internal sealed class CrossProjectReferences(ProjectSession session, PositionEnc
                 if (item.Project.Program?.GetFile(item.Target.FileName) is not { } file) continue;
                 var request = new ProjectRequest(cancellation); checkerResources.Add(request);
                 var lease = await item.Project.Resource!.Checkers.AcquireAsync(ProjectCheckerLifetime.Query, request); checkerResources.Add(lease);
-                var service = new LanguageServiceDocument(item.Project.Program, file, encoding);
+                var service = new LanguageServiceDocument(item.Project.Program, file, encoding, workspaceFolders);
                 var data = await service.ReferenceDataAsync(item.Project, item.Target.Position, options, lease.Checker, cancellation,
                     item.Project.Id == defaultProject ? sourcePosition : null);
                 results[item.Project.Id] = new(item.Project, service, lease.Checker, data, item.Original);
@@ -136,7 +138,7 @@ internal sealed class CrossProjectReferences(ProjectSession session, PositionEnc
         Utf8String fileName, DocumentPosition position, PositionEncoding encoding, CancellationToken cancellation)
     {
         if (snapshot.GetDefaultProject(fileName) is not { Program: { } program } project || program.GetFile(fileName) is not { } file) return null;
-        var service = new LanguageServiceDocument(program, file, encoding);
+        var service = new LanguageServiceDocument(program, file, encoding, snapshot.WorkspaceFolders);
         DocumentLocation[] targets;
         using (var request = new ProjectRequest(cancellation))
         using (var lease = await project.Resource!.Checkers.AcquireAsync(ProjectCheckerLifetime.Query, request))

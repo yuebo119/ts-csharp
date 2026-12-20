@@ -152,7 +152,9 @@ public sealed class PhysicalFileSystem : IFileSystem
     {
         try
         {
-            if (!File.Exists(path.ToString()) && !Directory.Exists(path.ToString())) return path;
+            bool reserved = OperatingSystem.IsWindows() && HasReservedPathComponent(path.ToString());
+            string Probe(Utf8String value) => reserved ? ExtendedWindowsPath(value.ToString()) : value.ToString();
+            if (!File.Exists(Probe(path)) && !Directory.Exists(Probe(path))) return path;
             Utf8String absolute = Utf8String.FromString(Path.GetFullPath(path.ToString()));
             Utf8String root = absolute[..CompilerPath.RootLength(absolute)];
             Utf8String current = root;
@@ -160,18 +162,19 @@ public sealed class PhysicalFileSystem : IFileSystem
             foreach (Utf8String component in absolute[root.Length..].Split((byte)Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
             {
                 Utf8String next = CompilerPath.Combine(current, component);
-                FileSystemInfo info = Directory.Exists(next.ToString()) ? new DirectoryInfo(next.ToString()) : new FileInfo(next.ToString());
+                string probe = Probe(next);
+                FileSystemInfo info = Directory.Exists(probe) ? new DirectoryInfo(probe) : new FileInfo(probe);
                 if (info.LinkTarget is not null)
                 {
                     if (info.ResolveLinkTarget(true)?.FullName is { } target)
-                        next = Utf8String.FromString(target);
+                        next = Utf8String.FromString(StripExtendedWindowsPrefix(target));
                 }
-                else if (!CaseSensitive && Directory.Exists(current.ToString()))
+                else if (!CaseSensitive && Directory.Exists(Probe(current)))
                 {
-                    var actual = Directory.EnumerateFileSystemEntries(current.ToString()).FirstOrDefault(
-                        p => Utf8StringComparer.OrdinalIgnoreCase.Equals(CompilerPath.BaseName(Utf8String.FromString(p)), component));
+                    var actual = Directory.EnumerateFileSystemEntries(Probe(current)).FirstOrDefault(
+                        p => Utf8StringComparer.OrdinalIgnoreCase.Equals(CompilerPath.BaseName(Utf8String.FromString(StripExtendedWindowsPrefix(p))), component));
                     if (actual is not null)
-                        next = Utf8String.FromString(actual);
+                        next = Utf8String.FromString(StripExtendedWindowsPrefix(actual));
                 }
                 current = next;
             }
@@ -181,6 +184,38 @@ public sealed class PhysicalFileSystem : IFileSystem
         {
             return path;
         }
+    }
+
+    // Windows treats components such as CON, PRN, AUX, NUL, COM0-9 and LPT0-9 as devices
+    // even inside paths. The normal namespace fails to open them; retry with the extended
+    // path syntax, which treats every component literally.
+    private static bool HasReservedPathComponent(string path)
+    {
+        foreach (string component in path.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            int dot = component.IndexOf('.');
+            string baseName = (dot >= 0 ? component[..dot] : component).ToUpperInvariant();
+            if (baseName is "CON" or "PRN" or "AUX" or "NUL"
+                || baseName.Length == 4 && baseName[..3] is "COM" or "LPT" && char.IsAsciiDigit(baseName[3]))
+                return true;
+        }
+        return false;
+    }
+
+    private static string ExtendedWindowsPath(string path)
+    {
+        if (path.Length >= 4 && (path.StartsWith(@"\\?\", StringComparison.Ordinal) || path.StartsWith(@"\\.\", StringComparison.Ordinal)))
+            return path;
+        string full = Path.GetFullPath(path).Replace('/', '\\');
+        return full.StartsWith(@"\\", StringComparison.Ordinal)
+            ? @"\\?\UNC\" + full[2..] : @"\\?\" + full;
+    }
+
+    private static string StripExtendedWindowsPrefix(string path)
+    {
+        if (path.StartsWith(@"\\?\UNC\", StringComparison.Ordinal))
+            return @"\\" + path[8..];
+        return path.StartsWith(@"\\?\", StringComparison.Ordinal) ? path[4..] : path;
     }
 }
 

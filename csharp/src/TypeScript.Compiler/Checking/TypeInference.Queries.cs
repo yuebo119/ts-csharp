@@ -65,7 +65,7 @@ internal sealed partial class TypeInference
 
     private async ValueTask<bool> UnmatchedAsync(Type source, Type target, bool discriminants, CancellationToken cancellation)
     {
-        foreach (var property in await host.PropertiesAsync(target, cancellation).ConfigureAwait(false))
+        foreach (var property in await host.LayoutPropertiesAsync(target, cancellation).ConfigureAwait(false))
         {
             if (property.ValueDeclaration is INamedNode { Name: PrivateIdentifierNode }
                 && SemanticSyntax.HasModifier(property.ValueDeclaration, SyntaxKind.StaticKeyword))
@@ -77,7 +77,8 @@ internal sealed partial class TypeInference
                 return true;
             if (discriminants)
             {
-                var targetType = await host.SymbolTypeAsync(property, cancellation).ConfigureAwait(false);
+                var targetProperty = await host.PropertyAsync(target, property.Name, cancellation).ConfigureAwait(false) ?? property;
+                var targetType = await host.SymbolTypeAsync(targetProperty, cancellation).ConfigureAwait(false);
                 if ((targetType.Flags & TypeFlags.Unit) != 0)
                 {
                     var sourceType = await host.SymbolTypeAsync(sourceProperty, cancellation).ConfigureAwait(false);

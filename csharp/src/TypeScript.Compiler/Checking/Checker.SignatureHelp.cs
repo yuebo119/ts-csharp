@@ -102,6 +102,7 @@ internal sealed partial class Checker
         var emit = new EmitContext();
         foreach (var node in state.NoAsciiEscape) emit.AddFlags(node, EmitFlags.NoAsciiEscaping);
         foreach (var node in state.SingleLine) emit.AddFlags(node, EmitFlags.SingleLine);
+        foreach (var (node, arguments) in state.DisplayTypeArguments) emit.SetDisplayTypeArguments(node, arguments);
         return emit;
     }
 }

@@ -492,6 +492,8 @@ internal readonly struct TypeCacheKey : IEquatable<TypeCacheKey>
         v5 = values.Length > 5 ? values[5] : 0;
     }
 
+    internal static TypeCacheKey Sequence(ReadOnlySpan<long> values) => new(values);
+
     internal static TypeCacheKey Union(ReadOnlySpan<Type> types, Type? origin, TypeAlias? alias)
     {
         int length = UnionValueLength(types, origin, alias, suffixLength: 0);

@@ -47,11 +47,11 @@ internal sealed partial class TypeInstantiation
             : context.NewIndexInfo(info.KeyType, value, info.IsReadonly, info.Declaration, info.Components.ToArray());
     }
 
-    internal async ValueTask<Symbol?> SymbolAsync(Symbol? symbol, TypeMapper mapper, CancellationToken cancellation = default)
+    internal async ValueTask<Symbol?> SymbolAsync(Symbol? symbol, TypeMapper? mapper, CancellationToken cancellation = default)
     {
         cancellation.ThrowIfCancellationRequested();
-        if (symbol is null)
-            return null;
+        if (symbol is null || mapper is null)
+            return symbol;
         var data = links.Values.Get(symbol);
         if (mapper.MapsThisOnly && Thisless(symbol))
             return symbol;

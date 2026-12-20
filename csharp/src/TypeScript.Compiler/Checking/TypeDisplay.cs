@@ -67,7 +67,15 @@ internal sealed class TypeDisplay(TypeContext context, CheckerLinks links, bool 
 
     internal Utf8String SymbolName(Symbol symbol)
     {
-        var name = SemanticSyntax.Name(symbol.ValueDeclaration ?? symbol.Declarations.FirstOrDefault());
+        var declaration = symbol.ValueDeclaration ?? symbol.Declarations.FirstOrDefault();
+        if (symbol.Name.Length != 0 && symbol.Name[0] == 0xFE && SemanticSyntax.Name(declaration) is null)
+        {
+            if (declaration is ClassExpressionNode or ClassDeclarationNode)
+                return Utf8Literals.AnonymousClass;
+            if (declaration is FunctionExpressionNode or FunctionDeclarationNode or ArrowFunctionNode)
+                return Utf8Literals.AnonymousFunction;
+        }
+        var name = SemanticSyntax.Name(declaration);
         if (name is IdentifierNode && CheckerDiagnostic.DeclarationName(name) is { } written && written.Span.Contains((byte)'\\'))
             return written;
         if (name is StringLiteralNode or NumericLiteralNode && SemanticSyntax.Source(name) is { } file)

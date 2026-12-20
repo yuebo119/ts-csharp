@@ -19,7 +19,7 @@ internal sealed partial class ImportEditor
                 bool moved = false;
                 if (elements.Count > 1)
                 {
-                    var replacement = F.NewImportSpecifier(false, specifier.PropertyName is { } property ? F.NewIdentifier(SyntaxNameText.Get(property)) : null,
+                    var replacement = F.NewImportSpecifier(false, specifier.PropertyName is { } property ? property.DeepClone<SyntaxNode>(F) : null,
                         F.NewIdentifier(SyntaxNameText.Get(specifier.Name)));
                     var (compare, _) = ImportSorter.DetectSpecifiers((ImportDeclarationNode)named.Parent!.Parent!, file, preferences);
                     int index = ImportSorter.InsertionIndex(elements, replacement, compare);

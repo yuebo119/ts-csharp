@@ -177,6 +177,8 @@ internal sealed class InstantiationFixtureHost : ITypeInstantiationHost, ITupleT
         TypeAlias? alias, CancellationToken cancellation)
         => Mapped.InstantiateAsync(type, typeParameters, mapper, alias, cancellation);
 
+    public ValueTask<bool> IsInDistributiveContextAsync(SyntaxNode node, CancellationToken cancellation) => ValueTask.FromResult(false);
+
     public ValueTask<TypeParameter> DeclaredParameterAsync(TypeParameterDeclarationNode declaration, CancellationToken cancellation)
         => source is null ? ValueTask.FromResult(Parameters[declaration]) : source.ParameterAsync(declaration, cancellation);
 

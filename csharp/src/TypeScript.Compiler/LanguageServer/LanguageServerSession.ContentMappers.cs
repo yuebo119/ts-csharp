@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Threading.Channels;
 using TypeScript.Compiler.Configuration;
+using TypeScript.Compiler.Hosts;
 using TypeScript.Compiler.LanguageServices;
 using TypeScript.Compiler.Projects;
 using TypeScript.Compiler.Protocol;
@@ -10,8 +11,8 @@ namespace TypeScript.Compiler.LanguageServer;
 
 internal sealed partial class LanguageServerSession
 {
-    private readonly Channel<(ulong Snapshot, Utf8String[] Extensions, TaskCompletionSource? Completion)> contentMapperUpdates =
-        Channel.CreateUnbounded<(ulong, Utf8String[], TaskCompletionSource?)>(new() { SingleReader = true, AllowSynchronousContinuations = false });
+    private readonly Channel<(ulong Snapshot, ContentMapperSelector[] Selectors, TaskCompletionSource? Completion)> contentMapperUpdates =
+        Channel.CreateUnbounded<(ulong, ContentMapperSelector[], TaskCompletionSource?)>(new() { SingleReader = true, AllowSynchronousContinuations = false });
     private Task contentMapperRegistrar = Task.CompletedTask;
 
     private void StartContentMapperRegistrations()
@@ -22,9 +23,8 @@ internal sealed partial class LanguageServerSession
 
     private void QueueContentMapperRegistration(ProjectWorkspaceSnapshot snapshot, TaskCompletionSource? completion = null)
     {
-        var extensions = snapshot.Configurations.Values.SelectMany(config => config.ContentMappers).Concat(snapshot.InferredContentMappers)
-            .SelectMany(mapper => mapper.Extensions).Distinct().Order().ToArray();
-        if (!contentMapperUpdates.Writer.TryWrite((snapshot.Id, extensions, completion))) completion?.TrySetCanceled(apiLifetime.Token);
+        var selectors = ContentMapperSelectors.Collect(snapshot).ToArray();
+        if (!contentMapperUpdates.Writer.TryWrite((snapshot.Id, selectors, completion))) completion?.TrySetCanceled(apiLifetime.Token);
     }
 
     private async ValueTask<RpcResponse> SetContentMapperContributionsAsync(JsonElement parameters, CancellationToken cancellation)
@@ -43,7 +43,7 @@ internal sealed partial class LanguageServerSession
     private async Task RegisterContentMappersAsync()
     {
         ulong registeredSnapshot = 0;
-        Utf8String[] registeredExtensions = [];
+        ContentMapperSelector[] registeredSelectors = [];
         bool registered = false;
         try
         {
@@ -52,7 +52,7 @@ internal sealed partial class LanguageServerSession
                 try
                 {
                     if (update.Snapshot <= registeredSnapshot) continue;
-                    if (!update.Extensions.SequenceEqual(registeredExtensions)
+                    if (!update.Selectors.SequenceEqual(registeredSelectors)
                         && Boolean(Get(Get(capabilities, "textDocument"u8), "synchronization"u8), "dynamicRegistration"u8))
                     {
                         if (registered)
@@ -60,13 +60,13 @@ internal sealed partial class LanguageServerSession
                             await CallClientAsync("client/unregisterCapability"u8, ContentMapperRegistrations([], unregister: true).Data, apiLifetime.Token).ConfigureAwait(false);
                             registered = false;
                         }
-                        if (update.Extensions.Length > 0)
+                        if (update.Selectors.Length > 0)
                         {
-                            await CallClientAsync("client/registerCapability"u8, ContentMapperRegistrations(update.Extensions).Data, apiLifetime.Token).ConfigureAwait(false);
+                            await CallClientAsync("client/registerCapability"u8, ContentMapperRegistrations(update.Selectors).Data, apiLifetime.Token).ConfigureAwait(false);
                             registered = true;
                         }
                     }
-                    registeredExtensions = update.Extensions; registeredSnapshot = update.Snapshot;
+                    registeredSelectors = update.Selectors; registeredSnapshot = update.Snapshot;
                 }
                 catch (RpcException) { } // Retain the previous revision so the next update retries.
                 catch (IOException) { }
@@ -98,9 +98,10 @@ internal sealed partial class LanguageServerSession
         new("call-hierarchy"u8, "prepareCallHierarchy"u8, "callHierarchy"u8), new("will-rename-files"u8, "willRenameFiles"u8, "fileOperations"u8),
     ];
 
-    private RpcResponse ContentMapperRegistrations(Utf8String[] extensions, bool unregister = false) => RpcResponse.Json(writer =>
+    private RpcResponse ContentMapperRegistrations(ContentMapperSelector[] selectors, bool unregister = false) => RpcResponse.Json(writer =>
     {
         writer.WriteStartObject(); writer.WriteStartArray(unregister ? "unregisterations"u8 : "registrations"u8);
+        bool relativePatternSupport = Boolean(Get(Get(capabilities, "textDocument"u8), "filters"u8), "relativePatternSupport"u8);
         foreach (var (id, method, capability) in contentMapperRegistrations)
         {
             bool workspace = capability == "fileOperations"u8;
@@ -114,18 +115,20 @@ internal sealed partial class LanguageServerSession
                 if (workspace)
                 {
                     writer.WriteStartArray("filters"u8);
-                    foreach (var extension in extensions)
+                    var seenExtensions = new HashSet<Utf8String>(Utf8StringComparer.Ordinal);
+                    foreach (var selector in selectors)
                     {
+                        if (!seenExtensions.Add(selector.Extension)) continue;
                         writer.WriteStartObject(); writer.WriteString("scheme"u8, "file"u8); writer.WriteStartObject("pattern"u8);
-                        String(writer, "glob"u8, "**/*"u8 + extension); writer.WriteEndObject(); writer.WriteEndObject();
+                        String(writer, "glob"u8, ContentMapperSelectors.ExtensionPattern(selector.Extension)); writer.WriteEndObject(); writer.WriteEndObject();
                     }
                     writer.WriteEndArray();
                 }
                 else
                 {
                     writer.WriteStartArray("documentSelector"u8);
-                    foreach (var extension in extensions)
-                    { writer.WriteStartObject(); String(writer, "pattern"u8, "**/*"u8 + extension); writer.WriteEndObject(); }
+                    foreach (var selector in selectors)
+                        WriteDocumentPattern(writer, selector, relativePatternSupport);
                     writer.WriteEndArray();
                 }
                 if (method == "didChange"u8) writer.WriteNumber("syncKind"u8, 2);
@@ -161,4 +164,25 @@ internal sealed partial class LanguageServerSession
         void Strings(ReadOnlySpan<byte> name, IEnumerable<Utf8String> values)
         { writer.WriteStartArray(name); foreach (var value in values) JsonStrings.WriteString(writer, value); writer.WriteEndArray(); }
     });
+
+    private static void WriteDocumentPattern(Utf8JsonWriter writer, ContentMapperSelector selector, bool relativePatternSupport)
+    {
+        writer.WriteStartObject();
+        writer.WritePropertyName("pattern"u8);
+        if (selector.Base.IsEmpty)
+            JsonStrings.WriteString(writer, selector.Pattern);
+        else if (relativePatternSupport)
+        {
+            writer.WriteStartObject();
+            writer.WritePropertyName("relativePattern"u8);
+            writer.WriteStartObject();
+            String(writer, "baseUri"u8, DocumentUris.FromFileName(selector.Base));
+            String(writer, "pattern"u8, selector.Pattern);
+            writer.WriteEndObject();
+            writer.WriteEndObject();
+        }
+        else
+            JsonStrings.WriteString(writer, CompilerPath.Combine(selector.Base, selector.Pattern));
+        writer.WriteEndObject();
+    }
 }

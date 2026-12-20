@@ -116,7 +116,29 @@ internal static class SymbolDisplay
             if ((flags & (S.Variable | S.Property | S.Accessor)) != 0)
             {
                 NewLine();
-                if ((value.CheckFlags & CheckFlags.IndexSymbol) == 0)
+                if ((value.CheckFlags & CheckFlags.IndexSymbol) != 0)
+                {
+                    text.Label("index"u8);
+                    if (value.Parent is { } indexOwner)
+                        await WriteSymbolName(indexOwner, container);
+                    text.Punctuation("["u8);
+                    IReadOnlyList<Symbol> siblings = [];
+                    if (value.Parent is { } ownerForMembers)
+                    {
+                        var members = await checker.MembersAsync(ownerForMembers, cancellation);
+                        var list = members.Values.ToList();
+                        checker.Algebra.Order.SortSymbols(list);
+                        siblings = list;
+                    }
+                    var infos = await checker.IndexInfosAsync(value, siblings, cancellation);
+                    for (int i = 0; i < infos.Count; i++)
+                    {
+                        if (i != 0) text.Punctuation(" | "u8);
+                        await WriteType(infos[i].KeyType, container);
+                    }
+                    text.Punctuation("]: "u8);
+                }
+                else
                 {
                     if ((flags & S.Property) != 0) text.Label("property"u8);
                     else if ((flags & S.Accessor) != 0) text.Label("accessor"u8);

@@ -114,6 +114,7 @@ public sealed partial class LanguageServiceDocument
                 var completePrefix = fragmentHasPath ? root : CompilerPath.EnsureTrailingSeparator(root) + prefixBase;
                 foreach (var file in FileMatcher.ReadDirectory(FileSystem, root, program.CurrentDirectory, pathOptions.Extensions, includes: includes, cancellation: cancellation))
                 {
+                    if (!ShouldIncludeFile(file, pathOptions.AmbientExtensions)) continue;
                     Utf8String trimmed = default;
                     var normalizedFile = CompilerPath.Normalize(file);
                     foreach (var ending in suffixes)

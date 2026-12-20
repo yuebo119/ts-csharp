@@ -56,8 +56,8 @@ internal sealed partial class Checker
             if (bases.Count != 0)
             {
                 var baseType = bases[0];
-                await CheckDocumentationBaseAsync(node, baseNode, baseType, cancellation).ConfigureAwait(false);
                 var constructor = await ClassBases.ConstructorAsync(type, cancellation).ConfigureAwait(false);
+                await CheckDocumentationBaseAsync(node, baseNode, baseType, cancellation).ConfigureAwait(false);
                 var staticBase = await Views.ApparentAsync(constructor, cancellation).ConfigureAwait(false);
                 var constructors = await SignaturesAsync(staticBase, true, cancellation).ConfigureAwait(false);
                 foreach (var signature in constructors)
@@ -216,8 +216,8 @@ internal sealed partial class Checker
             if (resolved.CallSignatures.Count != 0 || resolved.ConstructSignatures.Count != 0)
             {
                 var result = context.NewObjectType(ObjectFlags.Anonymous | ObjectFlags.MembersResolved, type.Symbol);
-                result.Members = resolved.Members;
-                result.Properties = resolved.Properties;
+                result.Members = await Members.GetMembersAsync(resolved, cancellation).ConfigureAwait(false);
+                result.Properties = await Members.GetPropertiesAsync(resolved, cancellation).ConfigureAwait(false);
                 return result;
             }
         }

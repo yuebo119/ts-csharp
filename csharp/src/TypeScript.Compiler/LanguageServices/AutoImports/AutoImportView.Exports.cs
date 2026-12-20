@@ -29,7 +29,7 @@ internal sealed partial class AutoImportView
             cancellation.ThrowIfCancellationRequested();
             var name = export.Name;
             if (ExcludedFile(export.Path) || !Identifier(name)
-                || jsx && !GoUnicode.IsUpper(name[0]) && !export.Renameable) continue;
+                || jsx && TokenFacts.IsIntrinsicJsxName(name) && !export.Renameable) continue;
             Utf8String package = CompilerPath.IsAbsolute(export.Id.Module) ? export.PackageName : export.Id.Module;
             if ((export.PackageName == "@types/node"u8 || export.Path.Contains("/node_modules/@types/node/"u8))
                 && NodeCoreModules.Contains(package) && !package.StartsWith("node:"u8)) package = "node:"u8 + package;

@@ -11,6 +11,10 @@ internal interface ILateMemberHost
 {
     ValueTask<Type> ComputedNameAsync(ComputedPropertyNameNode node, CancellationToken cancellation);
 
+    ValueTask<Type> ComputedNameForLateBindingAsync(ComputedPropertyNameNode node, CancellationToken cancellation);
+
+    bool IsCircularConstraintType(Type type);
+
     ValueTask<Type> ConstAssertionAsync(SyntaxNode expression, CancellationToken cancellation);
 
     ValueTask<bool> LateIndexTypeAsync(Type type, CancellationToken cancellation);
@@ -230,10 +234,16 @@ internal sealed class LateMembers(CheckerSymbols symbols, CheckerLinks links, IL
         _ => false
     };
 
-    private ValueTask<Type> NameTypeAsync(SyntaxNode name, CancellationToken cancellation) => name is ElementAccessExpressionNode element
-            ? host.ConstAssertionAsync(
-                element.ArgumentExpression!,
-                cancellation) : host.ComputedNameAsync((ComputedPropertyNameNode)name, cancellation);
+    private async ValueTask<Type> NameTypeAsync(SyntaxNode name, CancellationToken cancellation)
+    {
+        if (name is ElementAccessExpressionNode element)
+            return await host.ConstAssertionAsync(element.ArgumentExpression!, cancellation).ConfigureAwait(false);
+        var node = (ComputedPropertyNameNode)name;
+        var type = await host.ComputedNameAsync(node, cancellation).ConfigureAwait(false);
+        if (host.IsCircularConstraintType(type))
+            type = await host.ComputedNameForLateBindingAsync(node, cancellation).ConfigureAwait(false);
+        return type;
+    }
 
     private static bool HasLateMember(Symbol symbol, bool exports)
     {

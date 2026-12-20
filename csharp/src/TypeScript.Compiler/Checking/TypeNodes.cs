@@ -34,6 +34,8 @@ internal interface ITypeNodeHost
     ValueTask<Type> ImportTypeAsync(ImportTypeNode node, CancellationToken cancellation);
 
     ValueTask<Type> DeclaredTypeFromNamedTypeNodeAsync(SyntaxNode node, CancellationToken cancellation);
+
+    ValueTask<bool> IsInDistributiveContextAsync(SyntaxNode node, Symbol? symbol, CancellationToken cancellation);
 }
 
 internal sealed class TypeNodes(TypeContext context, CheckerLinks links, CheckerSymbols symbols, TypeParameterScopes scopes,
@@ -418,7 +420,11 @@ internal sealed class TypeNodes(TypeContext context, CheckerLinks links, Checker
                     root.InferTypeParameters = null;
                 result = await host.ConditionalAsync(root, cancellation).ConfigureAwait(false);
                 if (captured is not null)
-                    root.Instantiations = new() { [TypeCacheKey.Instantiation(captured.ToArray(), null, false)] = result };
+                {
+                    root.Instantiations = new();
+                    if (!await host.IsInDistributiveContextAsync(node, null, cancellation).ConfigureAwait(false))
+                        root.Instantiations[TypeCacheKey.Instantiation(captured.ToArray(), null, false)] = result;
+                }
                 break;
             case ImportTypeNode import:
                 result = await host.ImportTypeAsync(import, cancellation).ConfigureAwait(false);

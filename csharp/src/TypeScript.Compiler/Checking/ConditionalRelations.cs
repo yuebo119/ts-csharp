@@ -7,7 +7,8 @@ internal interface IConditionalRelationHost
 }
 
 internal sealed class ConditionalRelations(TypeContext context, TypeInstantiation instantiation, TypeConstraints constraints,
-    ObjectInstantiation objects, TypeRelations relations, TypeRecursion recursion, IConditionalRelationHost host)
+    ObjectInstantiation objects, ConditionalTypes conditionals, TypeRelations relations, TypeRecursion recursion,
+    IConditionalRelationHost host)
 {
     internal async ValueTask<Ternary?> TargetAsync(RelationOperation operation, Type source, ConditionalType target,
         IntersectionState intersection, CancellationToken cancellation = default)
@@ -60,13 +61,15 @@ internal sealed class ConditionalRelations(TypeContext context, TypeInstantiatio
             return Ternary.Maybe;
         if (target is ConditionalType conditional)
         {
-            var sourceExtends = source.ExtendsType;
+            var s = await conditionals.NonDistributedAsync(source, cancellation).ConfigureAwait(false);
+            var t = await conditionals.NonDistributedAsync(conditional, cancellation).ConfigureAwait(false);
+            var sourceExtends = s.ExtendsType;
             TypeMapper? mapper = null;
-            if (source.Root.InferTypeParameters is { Count: > 0 } parameters)
+            if (s.Root.InferTypeParameters is { Count: > 0 } parameters)
             {
                 mapper = await host.InferConditionalRelationAsync(
                     parameters,
-                    conditional.ExtendsType,
+                    t.ExtendsType,
                     sourceExtends,
                     operation,
                     cancellation).ConfigureAwait(false);
@@ -74,29 +77,29 @@ internal sealed class ConditionalRelations(TypeContext context, TypeInstantiatio
             }
             if (await relations.RelatedAsync(
                 sourceExtends,
-                conditional.ExtendsType,
+                t.ExtendsType,
                 RelationKind.Identity,
                 cancellation).ConfigureAwait(false)
                 && (await operation.CompareWithoutErrorsAsync(
-                    source.CheckType,
-                    conditional.CheckType,
+                    s.CheckType,
+                    t.CheckType,
                     cancellation: cancellation).ConfigureAwait(false) != Ternary.False
                     || await operation.CompareWithoutErrorsAsync(
-                        conditional.CheckType,
-                        source.CheckType,
+                        t.CheckType,
+                        s.CheckType,
                         cancellation: cancellation).ConfigureAwait(false) != Ternary.False))
             {
                 var result = await operation.CompareAsync(
                     await InstantiateAsync(
-                        await constraints.ConditionalTrueAsync(source, cancellation: cancellation).ConfigureAwait(false),
+                        await constraints.ConditionalTrueAsync(s, cancellation: cancellation).ConfigureAwait(false),
                         mapper,
                         cancellation).ConfigureAwait(false),
-                    await constraints.ConditionalTrueAsync(conditional, cancellation: cancellation).ConfigureAwait(false),
+                    await constraints.ConditionalTrueAsync(t, cancellation: cancellation).ConfigureAwait(false),
                     cancellation: cancellation).ConfigureAwait(false);
                 if (result != Ternary.False)
                     result &= await operation.CompareAsync(
-                        await constraints.ConditionalFalseAsync(source, cancellation).ConfigureAwait(false),
-                        await constraints.ConditionalFalseAsync(conditional, cancellation).ConfigureAwait(false),
+                        await constraints.ConditionalFalseAsync(s, cancellation: cancellation).ConfigureAwait(false),
+                        await constraints.ConditionalFalseAsync(t, cancellation: cancellation).ConfigureAwait(false),
                         cancellation: cancellation).ConfigureAwait(false);
                 if (result != Ternary.False)
                     return result;

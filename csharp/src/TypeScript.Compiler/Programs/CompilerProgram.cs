@@ -75,9 +75,12 @@ public sealed partial class CompilerProgram
     internal bool SkipModuleResolution { get; }
     internal ExtensionRewrite[] ContentMapperExtensionRewrites => mapperRewrites;
     internal bool UseCaseSensitiveFileNames => fileSystem.CaseSensitive;
+    private ParsedConfig ContentMapperConfigFor(Utf8String fileName) =>
+        ProjectReferences.GetContentMapperConfigForSource(
+            CompilerPath.Resolve(CurrentDirectory, CanonicalSourceFileName(fileName)));
     internal ContentMapper? ContentMapperForFileName(Utf8String fileName)
     {
-        var config = ProjectReferences.Find(CompilerPath.Resolve(CurrentDirectory, fileName))?.Project ?? Configuration;
+        var config = ContentMapperConfigFor(fileName);
         var baseDirectory = config.BaseDirectory.IsEmpty
             ? config.FileName.IsEmpty ? CurrentDirectory : CompilerPath.DirectoryName(config.FileName)
             : config.BaseDirectory;
@@ -88,7 +91,7 @@ public sealed partial class CompilerProgram
         GetFile(source.FileName)?.Mapping is { VirtualFileName: { IsEmpty: false } virtualName } ? virtualName : source.FileName;
     internal Utf8String ContentMapperExtensionForFileName(Utf8String fileName)
     {
-        var config = ProjectReferences.Find(CompilerPath.Resolve(CurrentDirectory, fileName))?.Project ?? Configuration;
+        var config = ContentMapperConfigFor(fileName);
         var baseDirectory = config.BaseDirectory.IsEmpty
             ? config.FileName.IsEmpty ? CurrentDirectory : CompilerPath.DirectoryName(config.FileName)
             : config.BaseDirectory;
@@ -294,7 +297,10 @@ public sealed partial class CompilerProgram
         private readonly HashSet<Utf8String> seen;
         private readonly Dictionary<Utf8String, int> loadedDepth;
         private ContentMapperProject? mapperProject;
+        private readonly HashSet<Utf8String>? projectReferenceContentMapperSources;
+        private readonly Utf8String[] projectReferenceContentMapperExtensions;
         private readonly ConcurrentDictionary<Utf8String, MappedSourceFile> supplemental;
+        private readonly Dictionary<Utf8String, Utf8String> supplementalFileOwners;
         private readonly ProjectParseCache? parseCache;
 
         private ContentMapperMatcher MapperMatcherFor(ParsedConfig project) =>
@@ -358,11 +364,13 @@ public sealed partial class CompilerProgram
             seen = new(comparer);
             loadedDepth = new(comparer);
             supplemental = new(comparer);
+            supplementalFileOwners = new(comparer);
             this.mapperProject = mapperProject;
             this.parseCache = parseCache;
             this.resolverFactory = resolverFactory;
             filePackages = new(comparer);
             references = new(fs, cwd, config, useSources, sharedConfig, cancellation);
+            (projectReferenceContentMapperSources, projectReferenceContentMapperExtensions) = references.ContentMappedSources();
             resolutionFs = references.ResolutionFileSystem();
             diagnostics.AddRange(config.Diagnostics);
             diagnostics.AddRange(references.Diagnostics);
@@ -398,12 +406,14 @@ public sealed partial class CompilerProgram
                             cwd,
                             project.FileName,
                             typingsLocation: GlobalTypingsCache,
-                            extraExtensions: config.ContentMappers.SelectMany(m => m.Extensions))
+                            extraExtensions: project.ContentMappers.SelectMany(m => m.Extensions))
                         {
                             RedirectConfig = project == config ? default : project.FileName,
                             TraceOverride = config.Options.TraceResolution == true,
                             Packages = packages,
-                            ContentMapperFileMatcher = MapperMatcherFor(project)
+                            ContentMapperFileMatcher = MapperMatcherFor(project),
+                            ProjectReferenceSources = projectReferenceContentMapperSources,
+                            ProjectReferenceExtensions = projectReferenceContentMapperExtensions
                         };
                     }
                     resolvers[project.FileName] = resolver;
@@ -665,7 +675,7 @@ public sealed partial class CompilerProgram
                                 if (files.TryGetValue(path, out var existing))
                                 {
                                     var existingDependencies = existing.Dependencies.ToList();
-                                    var projectOptions = (references.Find(path)?.Project ?? config).Options;
+                                    var projectOptions = (references.Find(supplementalFileOwners.GetValueOrDefault(path, path))?.Project ?? config).Options;
                                     foreach (var reference in existing.Resolutions.Where(r => r.Resolution.IsResolved && !r.Augmentation))
                                     {
                                         var resolution = reference.Resolution;
@@ -702,7 +712,7 @@ public sealed partial class CompilerProgram
                             continue;
                         }
                         loadedDepth[path] = item.Depth;
-                        var project = references.Find(path)?.Project ?? config;
+                        var project = references.Find(supplementalFileOwners.GetValueOrDefault(path, path))?.Project ?? config;
                         // Resolution starts as soon as this file's parse finishes, so the
                         // module lookups of later files overlap instead of queueing behind the
                         // publish loop. Publication still consumes the results in discovery
@@ -744,7 +754,19 @@ public sealed partial class CompilerProgram
                     {
                         foreach (var reference in syntax.ReferencedFiles)
                         {
-                            Utf8String path = RootPath(CompilerPath.Resolve(CompilerPath.DirectoryName(entry.Path), reference.FileName));
+                            Utf8String resolvedReference = CompilerPath.Resolve(CompilerPath.DirectoryName(entry.Path), reference.FileName);
+                            if (CompilerPath.IsNetworkPath(resolvedReference) || CompilerPath.IsNetworkPath(reference.FileName))
+                            {
+                                AddIncludeDiagnostic(
+                                    new(
+                                        Messages.Network_path_0_is_not_supported,
+                                        reference.Pos,
+                                        reference.End - reference.Pos,
+                                        [CompilerPath.NormalizeSlashes(reference.FileName)])
+                                    { FileName = entry.Path });
+                                continue;
+                            }
+                            Utf8String path = RootPath(resolvedReference);
                             if (files.Comparer.Equals(path, entry.Path))
                                 AddIncludeDiagnostic(
                                     new(
@@ -845,6 +867,7 @@ public sealed partial class CompilerProgram
                         foreach (var mapped in mappedFiles.Supplemental)
                         {
                             supplemental[mapped.Syntax.FileName] = mapped;
+                            supplementalFileOwners.TryAdd(mapped.Syntax.FileName, entry.Path);
                             Include(mapped.Syntax.FileName, FileIncludeKind.MapperSupplemental, 0);
                         }
                     files.Add(entry.Path, new(syntax, parsed.Binding!, parsed.Options, parsed.Format, parsed.PackageDirectory, parsed.PackageType,
@@ -885,7 +908,8 @@ public sealed partial class CompilerProgram
             var parsed = prepared.Parsed;
             var options = project.Options;
             var resolver = Resolver(project);
-            Utf8String resolutionFile = references.Find(path)?.Source ?? path;
+            Utf8String resolutionSource = supplementalFileOwners.TryGetValue(path, out var owner) ? owner : path;
+            Utf8String resolutionFile = references.Find(resolutionSource)?.Source ?? path;
             // A content-mapped virtual file's module format is determined by its virtual name.
             Utf8String formatFileName = parsed.Mapping?.Canonical.VirtualFileName is { IsEmpty: false } virtualName
                 ? virtualName : syntax.FileName;
@@ -1052,6 +1076,7 @@ public sealed partial class CompilerProgram
             if (mapper is not null)
                 return await ParseMapped(
                     mapper,
+                    project,
                     parseOptions,
                     source ?? SourceText.FromOwnedBytes(bytes!),
                     format,

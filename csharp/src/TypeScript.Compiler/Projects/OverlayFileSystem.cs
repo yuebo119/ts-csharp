@@ -175,27 +175,24 @@ public sealed class OverlayFileSystem : IFileSystem
             {
                 summary.Closed.Add(path); next.Remove(path); document = null;
             }
-            if (events.WatchChanged)
-            {
-                if (document is null) summary.Changed.Add(path);
-                else if (!events.Saved)
-                {
-                    byte[]? disk = BaseFileSystem.ReadFile(document.FileName);
-                    bool matches = disk is not null && document.Text.Span.SequenceEqual(SourceEncoding.DecodeBytes(disk));
-                    next[path] = document = document.WithDiskMatch(matches);
-                }
-            }
+            if (events.WatchChanged && document is null)
+                summary.Changed.Add(path);
             if (events.Changes.Count > 0 && document is not null)
             {
                 summary.Changed.Add(path);
                 foreach (var change in events.Changes)
                     next[path] = document = document.Apply(change.Edits ?? [], change.Version, encoding);
             }
-            if (events.Saved)
+            if (document is not null && (events.WatchObserved || events.SaveObserved))
             {
-                if (document is not null) next[path] = document = document.WithDiskMatch(true);
-                else if (!events.WatchChanged) summary.Changed.Add(path);
+                byte[]? disk = BaseFileSystem.ReadFile(document.FileName);
+                bool matches = disk is not null && document.Text.Span.SequenceEqual(SourceEncoding.DecodeBytes(disk));
+                if (matches != document.MatchesDiskText)
+                    next[path] = document = document.WithDiskMatch(matches);
             }
+            else if (events.Saved && document is null && !events.WatchChanged)
+                // File was saved but never opened via didOpen; treat as a disk change.
+                summary.Changed.Add(path);
             if (events.Created && document is null) summary.Created.Add(path);
             if (events.Deleted && document is null) summary.Deleted.Add(path);
         }

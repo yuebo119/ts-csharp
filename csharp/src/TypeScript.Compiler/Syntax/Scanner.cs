@@ -1074,4 +1074,34 @@ public sealed partial class Scanner(SourceText source, bool skipTrivia = true, b
                 ArrayPool<byte>.Shared.Return(rented);
         }
     }
+
+    // GetStringLiteralSourceOffset maps a value offset inside a string literal's contents
+    // to the corresponding byte offset in the raw source text, accounting for escapes.
+    internal static int GetStringLiteralSourceOffset(Utf8String contents, int valueOffset, bool isTemplate)
+    {
+        var scanner = new Scanner(new SourceText(contents), skipTrivia: false);
+        int value = 0;
+        while (value < valueOffset && scanner.pos < scanner.end)
+        {
+            if (scanner.input[scanner.pos] == (byte)'\\')
+            {
+                var decoded = new Utf8StringBuilder();
+                scanner.Escape(decoded, false);
+                value += decoded.Length;
+            }
+            else if (isTemplate && scanner.input[scanner.pos] == (byte)'\r')
+            {
+                scanner.pos++;
+                if (scanner.Char() == '\n')
+                    scanner.pos++;
+                value++;
+            }
+            else
+            {
+                scanner.pos++;
+                value++;
+            }
+        }
+        return value != valueOffset ? -1 : scanner.pos;
+    }
 }

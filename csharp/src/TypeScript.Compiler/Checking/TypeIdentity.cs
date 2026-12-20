@@ -105,8 +105,10 @@ internal sealed class TypeIdentity(TypeContext context, CheckerLinks links, Stru
                 && await mapped.IsGenericAsync(first, cancellation).ConfigureAwait(false)
                 && await mapped.IsGenericAsync(second, cancellation).ConfigureAwait(false)
                     ? await host.MappedRelationAsync(operation, first, second, cancellation).ConfigureAwait(false) : Ternary.False;
-        var sourceProperties = (await members.ResolveAsync(sourceObject, cancellation).ConfigureAwait(false)).Properties ?? [];
-        var targetProperties = (await members.ResolveAsync(targetObject, cancellation).ConfigureAwait(false)).Properties ?? [];
+        var sourceProperties = await members.GetPropertiesAsync(
+            await members.ResolveAsync(sourceObject, cancellation).ConfigureAwait(false), cancellation).ConfigureAwait(false);
+        var targetProperties = await members.GetPropertiesAsync(
+            await members.ResolveAsync(targetObject, cancellation).ConfigureAwait(false), cancellation).ConfigureAwait(false);
         if (sourceProperties.Count != targetProperties.Count)
             return Ternary.False;
         result = Ternary.True;
