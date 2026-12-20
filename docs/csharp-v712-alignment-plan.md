@@ -146,8 +146,8 @@
 - [~] **M4-1** content mapper 子系统对齐：阶段 15 完成 `c9b2c8e29c`（LSP contribution outputExtensions 解析/校验与保留扩展校验）、`6d32887ee8`（API/SourceDefinitions resolver 注入 matcher、大小写敏感后缀剥离）、`753fc92a62`（Builder 虚拟文件名决定模块格式）、`fe4714c574`（补充源 composite/rootDir 规范路径）、`71956e9735`（声明包可达性检查前移）、`ad24728023` 部分（manifest.extensions 回退；relative selector 待办）；项目引用动态 mapper 路由、LSP relative selector、schema 类型生成等待办
 - [~] **M4-2** 构建/监听/增量对齐：阶段 15 完成 `85f9dfb992`（程序文件目录近根监视豁免与祖先回退守卫）、`98add1bbed`（虚拟文件路径 O(1) 判定）、`bb9afd2bbf`（无用户缓存禁用 ATA）；增量全局删除、选项失效、输出事件抑制、空闲清理等待办
 - [~] **M4-3** 宿主/路径/ATA 对齐：无缓存禁用 ATA 已完成；网络路径全面拦截、Windows 保留段 realpath、kqueue/fswatch 平台项待办
-- [ ] **M5-1** 冻结元数据与 corrections 重录（待办；`csharp/compatibility` 旧 pin `f29aeb9f` 尚未按 v7.1.2 重录）
-- [ ] **M5-2** v7.1.2 oracle 差分套件全量通过（待办；oracle 已移除且本机 Go 1.27.5 与 freeze-reference 要求的 1.27.1 不一致）
+- [x] **M5-1** 冻结元数据与 corrections 重录完成：`csharp/compatibility` 全部活动文件的 `referenceRevision` 已为 `715a8bf8d1`（v7.1.2）；`csharp/data/manifest.json` 记录 `goVersion: go1.27.5`、`localeModule: golang.org/x/text@v0.44.0`
+- [~] **M5-2** v7.1.2 oracle 差分部分通过：`checker-corpus --mode single` 14110 配置中 14048 graph/诊断全匹配，candidateFailures 0、graphMismatches 0、diagnosticMismatches 62；剩余 1 项为 `selfReferencingObjectLiteralErrorSharedChecker`（跨文件共享检查器延迟诊断去重），61 项为 `checkorder=` 变体（harness 仅支持 `reverse`，`typesfirst`/`editorfirst`/`isolated` 查询序列尚未实现）；`freeze-reference.mjs` 期望 Go 版本已统一为 1.27.5
 - [~] **M5-3** 当前已通过：`Release` 0 警告 0 错误、架构门禁 171 edges/305 types、安全套件 96/96；阶段 15 记录的生成器 19/33 与客户端 497 文件一致、API 客户端 async 462/462 与 sync 451/451 仍有效；逐字节夹具、全量 oracle 差分与冻结元数据待收口
 - [~] **M5-4** 方案与账本阶段 17 已更新（251 `[x]` / 125 `[-]` / 3 待办）；报告与最终收口待完成
 
