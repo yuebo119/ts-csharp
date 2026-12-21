@@ -462,6 +462,9 @@ internal sealed partial class Checker : ITypeNodeHost, IDeclaredTypeHost, ITypeR
 
     private void Error(SyntaxNode node, DiagnosticCode code, params Utf8String[] arguments)
     {
+        // Match the reference's addDiagnostic guard during recursive TypeToString calls.
+        if (TypeDisplay.AtRecursionLimit)
+            return;
 #if DEBUG
         System.Diagnostics.Debug.Assert(DiagnosticLocalization.GetMessage(code).Category != DiagnosticCategory.Message,
             "Cannot report a Message-category diagnostic as an error.");
@@ -478,6 +481,8 @@ internal sealed partial class Checker : ITypeNodeHost, IDeclaredTypeHost, ITypeR
 
     private void Error(SyntaxNode node, Diagnostic diagnostic)
     {
+        if (TypeDisplay.AtRecursionLimit)
+            return;
 #if DEBUG
         System.Diagnostics.Debug.Assert(diagnostic.Message.Category != DiagnosticCategory.Message,
             "Cannot report a Message-category diagnostic as an error.");

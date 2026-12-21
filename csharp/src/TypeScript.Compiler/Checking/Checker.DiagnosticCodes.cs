@@ -127,9 +127,18 @@ internal sealed partial class Checker
     }
 
     internal void TrackDiagnostic(SyntaxNode? node, DiagnosticCode code, params Utf8String[] arguments)
-        => diagnosticFiles.Add((node, CheckerDiagnostic.Create(node, DiagnosticLocalization.GetMessage(code), arguments)));
+    {
+        if (TypeDisplay.AtRecursionLimit)
+            return;
+        diagnosticFiles.Add((node, CheckerDiagnostic.Create(node, DiagnosticLocalization.GetMessage(code), arguments)));
+    }
 
-    internal void TrackDiagnostic(SyntaxNode? node, Diagnostic diagnostic) => diagnosticFiles.Add((node, diagnostic));
+    internal void TrackDiagnostic(SyntaxNode? node, Diagnostic diagnostic)
+    {
+        if (TypeDisplay.AtRecursionLimit)
+            return;
+        diagnosticFiles.Add((node, diagnostic));
+    }
 
     private void ListError(SyntaxNode node, NodeList list, DiagnosticCode code, params Utf8String[] arguments)
     {

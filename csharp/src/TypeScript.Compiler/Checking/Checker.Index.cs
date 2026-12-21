@@ -8,7 +8,6 @@ namespace TypeScript.Compiler.Checking;
 
 internal sealed partial class Checker : ITypeKeyHost, IIndexedTypeHost
 {
-    private readonly HashSet<(SyntaxNode, Type?, Type?, DiagnosticCode)> indexErrors = [];
     internal TypeKeys Keys { get; }
     internal IndexedTypes Indexed { get; }
 
@@ -42,14 +41,9 @@ internal sealed partial class Checker : ITypeKeyHost, IIndexedTypeHost
         Type? fullIndex = null,
         Utf8String? suggestion = null)
     {
-        var key = (node, code == DiagnosticCode.ATupleTypeCannotBeIndexedWithANegativeValue
-            ? null
-            : objectType, code == DiagnosticCode.ATupleTypeCannotBeIndexedWithANegativeValue ? null : fullIndex ?? indexType, code);
-        if (!indexErrors.Add(key))
+        if (TypeDisplay.AtRecursionLimit)
             return;
-        try
-        {
-            Utf8String receiver = code is DiagnosticCode.ATupleTypeCannotBeIndexedWithANegativeValue
+        Utf8String receiver = code is DiagnosticCode.ATupleTypeCannotBeIndexedWithANegativeValue
                 or DiagnosticCode.Type0CannotBeUsedAsAnIndexType
                 or DiagnosticCode.ElementImplicitlyHasAnAnyTypeBecauseIndexExpressionIsNotOfTypeNumber
                 ? Utf8String.Empty
@@ -116,11 +110,5 @@ Utf8String.ConcatMany(receiver, Utf8Literals.OpenBracket, CheckerDiagnostic.Decl
             cancellation.ThrowIfCancellationRequested();
             Diagnostics.Add(code);
             diagnosticFiles.Add((node, diagnostic));
-        }
-        catch
-        {
-            indexErrors.Remove(key);
-            throw;
-        }
     }
 }
