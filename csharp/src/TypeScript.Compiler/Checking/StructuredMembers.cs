@@ -193,7 +193,7 @@ internal sealed class StructuredMembers(TypeContext context, CheckerSymbols symb
         // Declared members are available while resolving base types and late-bound member names,
         // as their expressions can refer back to this type.
         var resolving = new ResolvingObjectType { Type = type, Mapper = mapper };
-        resolvingObjectTypes.Add(resolving);
+        bool resolvingAdded = false;
         try
         {
             await ResolveDeclaredAsync(source, cancellation).ConfigureAwait(false);
@@ -206,6 +206,10 @@ internal sealed class StructuredMembers(TypeContext context, CheckerSymbols symb
                 indexes = await InstantiateIndexesAsync(indexes, mapper, cancellation).ConfigureAwait(false);
             }
             var bases = await host.BaseTypesAsync(source, cancellation).ConfigureAwait(false);
+            // Go resolves base types before pushing the resolving-type frame; declared members
+            // are only visible while those base types are instantiated and the layout is built.
+            resolvingObjectTypes.Add(resolving);
+            resolvingAdded = true;
             Type[] instantiatedBaseTypes;
             if (bases.Count != 0)
             {
@@ -276,7 +280,8 @@ internal sealed class StructuredMembers(TypeContext context, CheckerSymbols symb
         }
         finally
         {
-            resolvingObjectTypes.RemoveAt(resolvingObjectTypes.Count - 1);
+            if (resolvingAdded)
+                resolvingObjectTypes.RemoveAt(resolvingObjectTypes.Count - 1);
         }
     }
 
