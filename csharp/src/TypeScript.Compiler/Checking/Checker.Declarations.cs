@@ -39,7 +39,11 @@ internal sealed partial class Checker
                 bool identical = true;
                 if (bases.Count >= 2)
                 {
-                    await Members.ResolveAsync(type, cancellation).ConfigureAwait(false);
+                    // Go 的 checkInheritedPropertiesAreIdentical 只调用 resolveDeclaredMembers，
+                    // 不调用 resolveStructuredTypeMembers；声明成员解析期间若有重入（索引签名值类型
+                    // 引用 keyof 自身），重入者会以空索引集完成解析并置 MembersResolved，此处不能再
+                    // 用 ResolveAsync 把索引签名补回，否则与参考实现的分层结果不一致。
+                    await Members.ResolveDeclaredAsync(type, cancellation).ConfigureAwait(false);
                     var seen = new Dictionary<Utf8String, (Symbol Property, Type Owner)>(Utf8StringComparer.Ordinal);
                     if (type.DeclaredMembers is { } declaredMembers)
                         foreach (var (name, property) in declaredMembers)
