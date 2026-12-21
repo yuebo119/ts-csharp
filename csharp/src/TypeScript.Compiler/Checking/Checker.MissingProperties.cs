@@ -77,6 +77,9 @@ internal sealed partial class Checker
     {
         if (!missingPropertiesByFile.TryGetValue(file, out var deferred))
             return;
+        checkingMissingProperties = true;
+        try
+        {
         for (int i = 0; i < deferred.Count; i++)
         {
             var (node, type, suggestion) = deferred[i];
@@ -197,6 +200,11 @@ internal sealed partial class Checker
                 Error(node, diagnostic);
         }
         missingPropertiesByFile.Remove(file);
+        }
+        finally
+        {
+            checkingMissingProperties = false;
+        }
     }
 
     private async ValueTask<bool> EmptyDomTypeAsync(Type type, CancellationToken cancellation)

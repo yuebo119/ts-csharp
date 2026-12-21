@@ -37,6 +37,7 @@ internal sealed partial class Checker : IAccessExpressionHost, IIndexedAccessVal
     // Bucketed per source file at registration; the per-file tail (CheckMissingPropertiesAsync)
     // consumes and removes its own bucket instead of scanning one checker-global list per file.
     private readonly Dictionary<SourceFileNode, List<(SyntaxNode Node, Type Type, bool Suggestion)>> missingPropertiesByFile = [];
+    private bool checkingMissingProperties;
 
     internal IReadOnlyList<(SyntaxNode Node, Type Type, bool Suggestion)> DeferredMissingProperties
         => missingPropertiesByFile.SelectMany(pair => pair.Value).ToArray();
@@ -122,6 +123,10 @@ internal sealed partial class Checker : IAccessExpressionHost, IIndexedAccessVal
 
     public void MissingProperty(SyntaxNode node, Type type, bool suggestion)
     {
+        // Go's produceDeferredDiagnostics clears its callback queue after iterating, so
+        // registrations made while a deferred diagnostic is materialized are dropped.
+        if (checkingMissingProperties)
+            return;
         var file = SemanticSyntax.Source(node);
         if (file is null)
             return;
