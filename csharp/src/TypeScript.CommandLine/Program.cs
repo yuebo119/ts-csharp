@@ -19,7 +19,7 @@ ConsoleCancelEventHandler cancel = (_, signal) => { signal.Cancel = true; cancel
 Console.CancelKeyPress += cancel;
 try
 {
-    if (Environment.GetEnvironmentVariable("TSHARP_STARTUP_FAST") != "legacy" && args is ["--version"] or ["-v"])
+    if (args is ["--version"] or ["-v"])
     {
         Console.Out.Write(Messages.Version_0.Format(null, BuildInfo.CompilerVersion).ToString() + "\n");
         return 0;

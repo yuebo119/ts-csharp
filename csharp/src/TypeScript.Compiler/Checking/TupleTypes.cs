@@ -212,8 +212,7 @@ internal sealed class TupleTypes(TypeContext context, TypeAlgebra algebra, Check
                     host.TupleTooLarge();
                     return context.ErrorType;
                 }
-                if (Environment.GetEnvironmentVariable("TSHARP_TUPLE_SPREAD") != "legacy"
-                    && spread.CombinedFlags == E.Required && spreadTypes.Count != 0
+                if (spread.CombinedFlags == E.Required && spreadTypes.Count != 0
                     && (spread.ElementInfos[^1].Flags & E.Required) != 0)
                 {
                     types.AddRange(spreadTypes);

@@ -100,8 +100,8 @@ public sealed partial class ProjectBuilder
         if (options.Verbose) messages.Add(new(Messages.Building_project_0, 0, 0, [Relative(task.Path)]));
         await using var capture = CompilationCapture.Start(fileSystem, currentDirectory, task.Config!, allowTrace: false);
         ParsedConfig? SharedConfig(Utf8String path) => projects.TryGetValue(path, out var shared) ? shared.Config : null;
-        Func<Utf8String, ParsedConfig?>? sharedConfig = Environment.GetEnvironmentVariable("TSHARP_BUILD_CONFIG_REUSE") == "legacy" ? null : SharedConfig;
-        ProjectParseCache? libraryCache = Environment.GetEnvironmentVariable("TSHARP_BUILD_LIB_CACHE") == "legacy" ? null : parseCache ??= new();
+        Func<Utf8String, ParsedConfig?>? sharedConfig = SharedConfig;
+        ProjectParseCache? libraryCache = parseCache ??= new();
         var program = await CompilerProgram.CreateAsync(fileSystem, currentDirectory, task.Config!,
             WatchMode && !options.Force ? task.Previous?.Program : null, false, -1,
             libraryDirectory, task.Mapper, cancellation, default, false, sharedConfig, libraryCache).ConfigureAwait(false);

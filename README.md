@@ -2,7 +2,7 @@
 
 TypeScript 编译器的 C#/.NET 11 原生移植：完整实现扫描、解析、绑定、类型检查、发射与语言服务，产物与参考实现逐字节一致，可 NativeAOT 发布。
 
-- 编译器库约 18 万行、702 个 C# 文件，覆盖 tsc 的四个阶段与全部语言服务面
+- 编译器库约 19.6 万行、718 个 C# 文件，覆盖 tsc 的四个阶段与全部语言服务面
 - Release 构建在 analyzer 与 AOT 兼容验证全开、警告视为错误的配置下 0 警告 0 错误
 - 文本层为 UTF-8/WTF-8 字节域，扫描与发射全程零拷贝切片，与参考实现的字节语义一致
 - 内置逐字节产物门禁与 96 项安全套件，变更的正确性由机械断言而非人工检查保证
@@ -21,9 +21,9 @@ TypeScript 编译器的 C#/.NET 11 原生移植：完整实现扫描、解析、
 
 ## 特性
 
-**完整的编译器管线。** 扫描器（含正则字面量与 JSDoc 单遍标签检测）、递归下降解析器（TS/TSX/JS/JSX/JSON，错误恢复与顶层 await 重解析）、绑定器（符号表、合并声明、控制流图）、类型检查器（泛型、条件类型、映射类型、模板字面量类型、结构化关系引擎与可配置复杂度预算）、发射器（JS、声明、source map、ES 降级变换、helpers）。单次全量编译覆盖 200 个文件、13.5 万行（含 108 个内嵌 lib.d.ts）。
+**完整的编译器管线。** 扫描器（含正则字面量与 JSDoc 单遍标签检测）、递归下降解析器（TS/TSX/JS/JSX/JSON，错误恢复与顶层 await 重解析）、绑定器（符号表、合并声明、控制流图）、类型检查器（泛型、条件类型、映射类型、模板字面量类型、结构化关系引擎与可配置复杂度预算）、发射器（JS、声明、source map、ES 降级变换、helpers）。单次全量编译覆盖 200 个文件、13.5 万行（含 116 个内嵌 lib.d.ts）。
 
-**语言服务与 API。** `--lsp` 语言服务器（补全、悬停、诊断、格式化、自动导入、签名帮助、inlay hints），`--api` 同步 MessagePack 与异步 JSON-RPC 双传输，项目快照与检查器租约支持长驻编辑会话；二进制 AST 编解码器使用 UTF-8 字节坐标的版本 9 格式。
+**语言服务与 API。** `--lsp` 语言服务器（补全、悬停、诊断、格式化、自动导入、签名帮助、inlay hints），`--api` 同步 MessagePack 与异步 JSON-RPC 双传输，项目快照与检查器租约支持长驻编辑会话；二进制 AST 编解码器使用 UTF-8 字节坐标的版本 10 格式。
 
 **增量与监听。** 持久 buildinfo 与参考实现互操作，按声明签名判定失效范围，空转轮不重复检查与发射；监听模式基于原生 FileSystemWatcher 去抖，项目引用构建（`-b`）支持上游下游顺序与跳过。
 
@@ -31,7 +31,7 @@ TypeScript 编译器的 C#/.NET 11 原生移植：完整实现扫描、解析、
 
 **原生性能工程。** NativeAOT 产品形态；.NET 11 `runtime-async` 让递归深的海量异步调用点免于状态机分配；扫描器用 `SearchValues` 做 ASCII 快路径；parse/bind/check/emit 四阶段各自并行（解析与检查按文件分区，发射按文件借用检查器）；打印器的工作栈与节点状态池化，部件容器按需特化；增量轮内同一文件的声明变换只做一次。
 
-**机械化的质量门禁。** 逐字节产物门禁（10 个生成式负载夹具，门禁脚本断言退出码、stdout 与发射文件哈希全等）；96 项 safety 套件逐个运行，失败集合须等于文档基线；架构门禁冻结跨目录依赖边与手写 public 面（`architecture-check.mjs`），新增债务即红；`--extendedDiagnostics` 输出分阶段时间、分配与类型计数；仓库自带夹具生成、逐字节门禁与确定性测量三支脚本，数字可复现。
+**机械化的质量门禁。** 逐字节产物门禁（15 个生成式负载夹具，默认校验 10 个、`--all` 全部 15 个，断言退出码、stdout 与发射文件哈希全等）；96 项 safety 套件逐个运行，失败集合须等于文档基线；架构门禁冻结跨目录依赖边与手写 public 面（`architecture-check.mjs`），新增债务即红；`--extendedDiagnostics` 输出分阶段时间、分配与类型计数；仓库自带夹具生成、逐字节门禁与确定性测量三支脚本，数字可复现。
 
 ## 快速开始
 
@@ -81,7 +81,7 @@ tsc --project . --extendedDiagnostics --pretty false   # 分阶段时间/分配�
 | `csharp/tools/`                              | 构建与验证脚本：夹具生成、逐字节门禁、确定性测量、safety 套件驱动                                                                                                   |
 | `csharp/compatibility/`                      | 兼容契约、生成式清单与证据（见 [contracts.md](csharp/compatibility/contracts.md)）                                                                     |
 | `csharp/oracle/`                             | 归档的 Go 参考后端（仅兼容性调查使用，产品构建不经过）                                                                                                          |
-| `csharp/external/tsc/`                       | 内嵌数据：108 个 lib.d.ts 与 13 个本地化诊断                                                                                                        |
+| `csharp/external/tsc/`                       | 内嵌数据：116 个 lib.d.ts 与 13 个本地化诊断                                                                                                        |
 | `csharp/data/`                               | 数据驱动语义表：枚举值、大小写、规范化、正则属性、本地化                                                                                                           |
 | `csharp/distribution/`                       | NativeAOT 平台矩阵与打包配置                                                                                                                    |
 | `docs/`                                      | 设计与兼容性文档（管线、语言服务、宿主、AST 编解码、增量等）                                                                                                       |
@@ -112,7 +112,7 @@ flowchart LR
 ## 兼容性与验证
 
 - **契约面**：[csharp/compatibility/contracts.md](csharp/compatibility/contracts.md) 逐面列出与参考实现（Go 移植）必须一致的范围：CLI 与进程、语言语义、API、二进制 AST、LSP、增量状态、宿主与内容映射、打包与诊断；差异必须分类而非默认照抄或忽略。
-- **逐字节产物门禁**：`node csharp/tools/perf-fixtures.mjs` 生成 10 个负载夹具，`node csharp/tools/perf-verify.mjs --label post --binary <构建输出目录> --compare pre` 对 10 个夹具断言退出码、stdout 与发射文件哈希全等。
+- **逐字节产物门禁**：`node csharp/tools/perf-fixtures.mjs` 生成 15 个负载夹具，`node csharp/tools/perf-verify.mjs --label post --binary <构建输出目录> --compare pre [--all]` 对 10 个（`--all` 15 个）夹具断言退出码、stdout 与发射文件哈希全等。
 - **安全套件**：`node csharp/tools/run-safety-suite.mjs` 逐个运行 96 个 `--*-safety` 旗标，失败集合须落在文档基线内。
 - **确定性测量**：`node csharp/tools/perf-measure.mjs --fixture <夹具> --binary <目录> --runs N` 输出分阶段时间、分配字节与类型计数，可多二进制对照。
 - **证据归档**：`csharp/compatibility/evidence/` 保存诊断枚举校验、增量检查器复用等机器可读证据。
@@ -150,7 +150,7 @@ tsrs 项目信息整理自 Cloudflare 博客[《Introducing tsrs: a Port of Type
 
 ## 已知边界
 
-- `csharp/external/tsc/` 的内嵌数据（108 个 lib.d.ts、13 个本地化诊断 json.gz）复制自原仓库 `tsc/` 树（Apache-2.0，出处见 [LICENSE.txt](LICENSE.txt) 与 [NOTICE.txt](NOTICE.txt)）。
+- `csharp/external/tsc/` 的内嵌数据（116 个 lib.d.ts、13 个本地化诊断 json.gz）复制自原仓库 `tsc/` 树（Apache-2.0，出处见 [LICENSE.txt](LICENSE.txt) 与 [NOTICE.txt](NOTICE.txt)）。
 - `csharp/oracle/` 与 `csharp/tools/` 中的部分脚本引用原 monorepo 的 `tsc/`、根 Node 工作区与本地 git 历史，在本仓库不可用；产品构建（dotnet）不经过它们。
 - `.github/workflows/csharp.yml` 保留原样；其面向原 monorepo 的步骤在本仓库运行前需改造，本仓库的构建与门禁命令以上文各节为准。
 
