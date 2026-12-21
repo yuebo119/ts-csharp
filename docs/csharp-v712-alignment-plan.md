@@ -147,7 +147,7 @@
 - [~] **M4-2** 构建/监听/增量对齐：阶段 15 完成 `85f9dfb992`（程序文件目录近根监视豁免与祖先回退守卫）、`98add1bbed`（虚拟文件路径 O(1) 判定）、`bb9afd2bbf`（无用户缓存禁用 ATA）；增量全局删除、选项失效、输出事件抑制、空闲清理等待办
 - [~] **M4-3** 宿主/路径/ATA 对齐：无缓存禁用 ATA 已完成；网络路径全面拦截、Windows 保留段 realpath、kqueue/fswatch 平台项待办
 - [x] **M5-1** 冻结元数据与 corrections 重录完成：`csharp/compatibility` 全部活动文件的 `referenceRevision` 已为 `715a8bf8d1`（v7.1.2）；`csharp/data/manifest.json` 记录 `goVersion: go1.27.5`、`localeModule: golang.org/x/text@v0.44.0`
-- [~] **M5-2** v7.1.2 oracle 差分部分通过：`checker-corpus --mode single` 14110 配置中 14065 graph/诊断全匹配，candidateFailures 0、graphMismatches 0、diagnosticMismatches 45；harness 已支持 `reverse` 与简化 `typesfirst` 检查顺序；剩余 1 项为 `selfReferencingObjectLiteralErrorSharedChecker`（跨文件共享检查器延迟诊断去重），44 项为 `checkorder=` 变体（`editorfirst` 的 LS 查询序列、`isolated` 独立 program 与部分深层循环/顺序敏感诊断仍未实现）；`freeze-reference.mjs` 期望 Go 版本已统一为 1.27.5
+- [~] **M5-2** v7.1.2 oracle 差分部分通过：`checker-corpus --mode single` 14110 配置中 14088 graph/诊断全匹配，candidateFailures 0、graphMismatches 0、diagnosticMismatches 22（editorfirst 9、default 6、typesfirst 4、isolated 1、reverse 1、none 1）；harness 已按 Go `queryNodes` 重写 `typesfirst` 节点查询并支持 `reverse`；剩余差异集中在 `editorfirst` 的 LS 查询序列（hover/signatureHelp/inlayHints）、跨文件共享检查器延迟诊断去重与若干深层循环/关系缓存语义；`freeze-reference.mjs` 期望 Go 版本已统一为 1.27.5
 - [~] **M5-3** 当前已通过：`Release` 0 警告 0 错误、架构门禁 171 edges/305 types、安全套件 96/96；阶段 15 记录的生成器 19/33 与客户端 497 文件一致、API 客户端 async 462/462 与 sync 451/451 仍有效；逐字节夹具、全量 oracle 差分与冻结元数据待收口
 - [~] **M5-4** 方案与账本阶段 17 已更新（251 `[x]` / 125 `[-]` / 3 待办）；报告与最终收口待完成
 
