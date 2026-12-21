@@ -3,7 +3,7 @@
 上游范围：`f29aeb9f825d96feea27841f3f7342dbf0df68a8`（2026-09-19）→ `v7.1.2` = `715a8bf8d11b6ffac48be74167ea8caefa09e7a7`（2026-12-17）。
 本账本收录触及编译器/客户端/生成脚本、且非纯测试的 379 个上游提交。状态：`[ ]` 待处理 / `[~]` 部分移植 / `[x]` 已验证对齐 / `[-]` 判定无需 C# 改动（附理由）。
 
-本轮已移植并验证（2026-12-20 阶段 18）：累计 254 项 [x] + 125 项 [-] + 0 项 [~]，待办 0(379 项总计)；阶段 15 基础 209/58/6/106，阶段 16 新增 LS/checker/content mapper 批次，阶段 17 新增增量/声明/格式化/配置/保留路径批次，阶段 18 完成最后 3 项（显示类型参数与无效类型语法、类/接口懒成员解析、全局诊断收集与编辑器过滤）。新增验证：`closureNarrowingAssignmentInClassExtends` 夹具 TS2339 与 Go 一致；quickInfoLocalTypeInGenericFunctionCrash 四个悬停基线全部匹配；懒成员布局 6 个 Go 夹具错误集合一致且 lateBoundAssert/lazyAssert 通过；增量全局 TS2318 首次/缓存/编辑/无变更/删除 buildinfo 与 @ts-ignore/JS 过滤场景通过；Release 0/0、safety 96/96、架构 171/305、生成器 19/33 通过。阶段 18 详情见文末判定说明。
+本轮已移植并验证（2026-12-22 阶段 21 收口）：累计 261 项 [x] + 133 项 [-] + 0 项 [~]，待办 0（379 项总计）；阶段 15 基础 209/58/6/106，阶段 16 新增 LS/checker/content mapper 批次，阶段 17 新增增量/声明/格式化/配置/保留路径批次，阶段 18 完成显示类型参数与无效类型语法、类/接口懒成员解析、全局诊断收集与编辑器过滤，阶段 19~21 完成 checker-corpus editorfirst/关系溢出/延迟诊断与最后 3 项代码级差分 + 25 项详细诊断差分，checker-corpus single --diagnostics 14110/14110 全匹配（detailedDiagnosticMismatches 0）。新增验证：closureNarrowingAssignmentInClassExtends 夹具 TS2339 与 Go 一致；quickInfoLocalTypeInGenericFunctionCrash 四个悬停基线全部匹配；懒成员布局 6 个 Go 夹具错误集合一致且 lateBoundAssert/lazyAssert 通过；增量全局 TS2318 首次/缓存/编辑/无变更/删除 buildinfo 与 @ts-ignore/JS 过滤场景通过；Release 0/0、safety 96/96、架构 171/305、生成器 19/33、15 夹具逐字节通过。阶段 18~21 详情见文末判定说明。
 
 | 状态 | 提交 | 日期 | 领域 | 上游提交说明 |
 | --- | --- | --- | --- | --- |
