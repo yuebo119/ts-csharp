@@ -84,6 +84,10 @@ internal sealed partial class Checker
             if ((links.Nodes.Get(node).Flags & NodeCheckFlags.TypeChecked) != 0)
                 continue;
             links.Nodes.Get(node).Flags |= NodeCheckFlags.TypeChecked;
+            // Go reportNonexistentProperty skips nodes inside JSDoc name references and links.
+            if ((node.Flags & NodeFlags.JSDoc) != 0 && DeclarationOrder.Ancestor(node, n => n.Kind is
+                SyntaxKind.JSDocNameReference or SyntaxKind.JSDocLink or SyntaxKind.JSDocLinkCode or SyntaxKind.JSDocLinkPlain) is not null)
+                continue;
             Utf8String name = SyntaxNameText.Get(node);
             Utf8String displayedName = CheckerDiagnostic.DeclarationName(node);
             Utf8String receiver = await TypeDisplay.GetAsync(await Views.ReducedAsync(type, cancellation), cancellation);

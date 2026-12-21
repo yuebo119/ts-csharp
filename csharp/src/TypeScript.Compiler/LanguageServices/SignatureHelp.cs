@@ -56,6 +56,32 @@ public sealed partial class LanguageServiceDocument
         return null;
     }
 
+    // Harness entry point used by checkorder=editorfirst queries: runs the same query
+    // logic against a checker supplied by the caller instead of the project checker pool.
+    internal async ValueTask<SignatureHelp?> GetSignatureHelpForCheckerAsync(CompilerProgram program, Checker checker,
+        DocumentPosition position, SignatureHelpOptions? options = null, CancellationToken cancellation = default)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        options ??= new();
+        foreach (var (projection, mapped) in FromPosition(position, MappingFeature.SignatureHelp))
+        {
+            if (mapped.Fidelity is not (MappingFidelity.Exact or MappingFidelity.Atom)) continue;
+            if (await new SignatureHelpQuery(checker, program, projection.File, options, cancellation, MapLocation)
+                .GetAsync(mapped.Position) is { } result) return result;
+
+            (Utf8String, DocumentRange, MappingFidelity) MapLocation(SourceFileNode source, int start, int end)
+            {
+                var programFile = program.GetFile(source.FileName);
+                var name = programFile?.Mapping is null ? source.FileName : program.SourceFiles
+                    .FirstOrDefault(file => file.SupplementalSourceFiles.Contains(source.FileName))?.Syntax.FileName ?? source.FileName;
+                var range = new DocumentProjection(source, programFile?.Mapping, projection.Encoding, name)
+                    .ToRange(start, end, MappingFeature.SignatureHelp);
+                return (DocumentUris.FromFileName(name), range.Range, range.Fidelity);
+            }
+        }
+        return null;
+    }
+
     private sealed partial class SignatureHelpQuery(Checker checker, CompilerProgram program, SourceFileNode file, SignatureHelpOptions options,
         CancellationToken cancellation, DocumentationLocationMapper mapper)
     {

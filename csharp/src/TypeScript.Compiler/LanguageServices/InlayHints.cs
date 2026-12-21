@@ -5,6 +5,7 @@ using TypeScript.Compiler.Checking;
 using TypeScript.Compiler.Emission;
 using TypeScript.Compiler.Mapping;
 using TypeScript.Compiler.Projects;
+using TypeScript.Compiler.Programs;
 using TypeScript.Compiler.Semantics;
 using TypeScript.Compiler.Syntax;
 using K = TypeScript.Compiler.Syntax.SyntaxKind;
@@ -34,6 +35,26 @@ public sealed partial class LanguageServiceDocument
                 using var lease = await project.Resource!.Checkers.AcquireAsync(ProjectCheckerLifetime.Query, request, projection.File).ConfigureAwait(false);
                 var query = new InlayHintQuery(lease.Checker, projection, preferences.InlayHints, quote,
                     source => ProjectionForFile(project.Program, source), cancellation);
+                result.AddRange(await query.GetAsync(span.Start, span.End));
+            }
+        return result;
+    }
+
+    // Harness entry point used by checkorder=editorfirst queries: runs the same query
+    // logic against a checker supplied by the caller instead of the project checker pool.
+    internal async ValueTask<IReadOnlyList<InlayHint>?> GetInlayHintsForCheckerAsync(CompilerProgram program, Checker checker,
+        DocumentRange range, UserPreferences? preferences = null, CancellationToken cancellation = default)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        preferences ??= new();
+        if (!preferences.InlayHints.Enabled) return null;
+        List<InlayHint> result = [];
+        char quote = RenameQuote(projections[0].File, preferences) == "'"u8 ? '\'' : '"';
+        foreach (var projection in projections)
+            foreach (var span in projection.FromRange(range, MappingFeature.InlayHints))
+            {
+                var query = new InlayHintQuery(checker, projection, preferences.InlayHints, quote,
+                    source => ProjectionForFile(program, source), cancellation);
                 result.AddRange(await query.GetAsync(span.Start, span.End));
             }
         return result;

@@ -1,14 +1,17 @@
 using TypeScript.Compiler.Ast;
 using TypeScript.Compiler.Binding;
+using TypeScript.Compiler.LanguageServices;
+using TypeScript.Compiler.Programs;
 using TypeScript.Compiler.Syntax;
 
 namespace TypeScript.Compiler.Checking;
 
-// Mirrors the Go harness checkorder=typesfirst queryNodes: every node of a file is
-// queried in reverse traversal order so checker caches are populated in that order.
+// Mirrors the Go harness checkorder=typesfirst queryNodes and checkorder=editorfirst
+// makeEditorRequests: checker caches are populated in the same order as the reference
+// before diagnostics are collected.
 internal static class CheckerOrderQueries
 {
-    internal static async ValueTask QueryNodesAsync(Checker checker, SourceFileNode file, CancellationToken cancellation)
+    private static List<SyntaxNode> QueryNodes(SourceFileNode file)
     {
         var nodes = new List<SyntaxNode>();
         void Visit(SyntaxNode node)
@@ -20,6 +23,12 @@ internal static class CheckerOrderQueries
         }
         for (int i = 0; i < file.ChildCount; i++)
             Visit(file.GetChild(i));
+        return nodes;
+    }
+
+    internal static async ValueTask QueryNodesAsync(Checker checker, SourceFileNode file, CancellationToken cancellation)
+    {
+        var nodes = QueryNodes(file);
         for (int n = nodes.Count - 1; n >= 0; n--)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -45,6 +54,51 @@ internal static class CheckerOrderQueries
                 await checker.GetSignatureDisplayAsync(signature, null, TypeFormatFlags.None, cancellation).ConfigureAwait(false);
             }
         }
+    }
+
+    internal static async ValueTask EditorFirstAsync(Checker checker, CompilerProgram program, SourceFileNode file, CancellationToken cancellation)
+    {
+        var nodes = QueryNodes(file);
+        nodes.RemoveAll(node => node.Pos < 0);
+        var service = new LanguageServiceDocument(file);
+        var map = new DocumentLineMap(file.Source.Text);
+        PositionEncoding encoding = PositionEncoding.Utf8;
+        var preferences = new UserPreferences
+        {
+            InlayHints = new(ParameterNames: "all"u8, ParameterTypes: true, VariableTypes: true,
+                PropertyTypes: true, ReturnTypes: true, EnumValues: true)
+        };
+        for (int n = nodes.Count - 1; n >= 0; n--)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var node = nodes[n];
+            bool callArgument = node.Parent switch
+            {
+                CallExpressionNode call => node != call.Expression,
+                NewExpressionNode construct => node != construct.Expression,
+                _ => false
+            };
+            if (callArgument)
+                await service.GetSignatureHelpForCheckerAsync(program, checker,
+                    map.ToPosition(TokenPos(file, node), encoding), cancellation: cancellation).ConfigureAwait(false);
+        }
+        var range = new DocumentRange(map.ToPosition(0, encoding), map.ToPosition(file.Source.Length, encoding));
+        await service.GetInlayHintsForCheckerAsync(program, checker, range, preferences, cancellation).ConfigureAwait(false);
+        for (int n = nodes.Count - 1; n >= 0; n--)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (nodes[n] is IdentifierNode identifier)
+                await service.GetHoverForCheckerAsync(program, checker,
+                    map.ToPosition(TokenPos(file, identifier), encoding), cancellation: cancellation).ConfigureAwait(false);
+        }
+    }
+
+    private static int TokenPos(SourceFileNode file, SyntaxNode node)
+    {
+        if (node.Pos == node.End && node.Pos >= 0 && node.Kind != SyntaxKind.EndOfFile) return node.Pos;
+        if (node is JSDocNode || node.Kind == SyntaxKind.JsxText)
+            return new Scanner(file.Source).SkipTriviaAt(node.Pos, stopAtComments: true);
+        return new Scanner(file.Source).SkipTriviaAt(node.Pos, inJSDoc: (node.Flags & NodeFlags.JSDoc) != 0);
     }
 
     private static bool IsDeclarationName(SyntaxNode node) =>

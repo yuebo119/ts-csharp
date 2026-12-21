@@ -4,6 +4,7 @@ using TypeScript.Compiler.Checking;
 using TypeScript.Compiler.Emission;
 using TypeScript.Compiler.Mapping;
 using TypeScript.Compiler.Projects;
+using TypeScript.Compiler.Programs;
 using K = TypeScript.Compiler.Syntax.SyntaxKind;
 
 namespace TypeScript.Compiler.LanguageServices;
@@ -66,6 +67,68 @@ public sealed partial class LanguageServiceDocument
                 var originalName = sourceProjection?.OriginalFileName ?? source.FileName;
                 if (sourceProjection is null && programFile?.Mapping is not null)
                     originalName = project.Program.SourceFiles.FirstOrDefault(f => f.SupplementalSourceFiles.Contains(source.FileName))?.Syntax.FileName ?? originalName;
+                sourceProjection ??= new(source, programFile?.Mapping, projection.Encoding, originalName);
+                var range = sourceProjection.ToRange(start, end, MappingFeature.Hover);
+                return (DocumentUris.FromFileName(originalName), range.Range, range.Fidelity);
+            }
+        }
+        if (results.Count == 0) return null;
+        if (results.Count == 1) return results[0];
+        var first = results[0];
+        var values = results.Select(result => result.Value.TrimEnd((byte)'\n')).Distinct();
+        return first with
+        {
+            Value = Utf8String.Join(options.Markdown ? "\n\n---\n\n"u8 : "\n\n"u8, values),
+            Range = results.All(result => result.Range == first.Range) ? first.Range : null,
+            CanIncreaseVerbosity = results.Any(result => result.CanIncreaseVerbosity),
+            Displays = results.DistinctBy(result => result.Value.TrimEnd((byte)'\n')).SelectMany(result => result.Displays ?? []).ToArray(),
+        };
+    }
+
+    // Harness entry point used by checkorder=editorfirst queries: runs the same query
+    // logic against a checker supplied by the caller instead of the project checker pool.
+    internal async ValueTask<Hover?> GetHoverForCheckerAsync(CompilerProgram program, Checker checker, DocumentPosition position,
+        HoverOptions? options = null, CancellationToken cancellation = default)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        options ??= new();
+        List<Hover> results = [];
+        foreach (var (projection, mapped) in FromPosition(position, MappingFeature.Hover))
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (mapped.Fidelity is not (MappingFidelity.Exact or MappingFidelity.Atom)) continue;
+            var file = projection.File;
+            var node = await SyntaxNavigation.GetTouchingPropertyNameAsync(file, mapped.Position, cancellation);
+            if (node is SourceFileNode || node is PropertyAccessExpressionNode or QualifiedNameNode && !await InCommentAsync(file, mapped.Position, node, cancellation)) continue;
+            var rangeNode = QuickInfoNode(node);
+            var symbol = await QuickInfoSymbolAsync(checker, rangeNode, cancellation);
+            var verbosity = new HoverVerbosity(options.VerbosityLevel, options.MaximumLength > 0 ? options.MaximumLength : 500);
+            var info = await SymbolDisplay.QuickInfoAsync(checker, symbol, rangeNode, verbosity, options.SupportsVisualStudio, cancellation);
+            if (info.Text.IsEmpty) continue;
+            var docs = new SymbolDocumentation(checker);
+            var documentation = await docs.HoverAsync(symbol, rangeNode, info.Declaration,
+                options.Markdown, false, MapLocation, cancellation);
+            HoverDisplay[]? displays = options.SupportsVisualStudio && info.Runs.Count != 0
+                ? [new(await HoverImageAsync(checker, symbol, rangeNode, cancellation), info.Runs,
+                    (await docs.HoverAsync(symbol, rangeNode, info.Declaration, false, true, MapLocation, cancellation)).TrimStart((byte)'\n'))] : null;
+            var text = new Utf8StringBuilder();
+            if (options.Markdown) SymbolDocumentation.WriteCode(text, "typescript"u8, info.Text);
+            else text.Append(info.Text);
+            text.Append(documentation);
+            int start = await SyntaxNavigation.GetStartAsync(rangeNode, file, cancellation: cancellation), end = rangeNode.End;
+            if (rangeNode is StringLiteralNode or NoSubstitutionTemplateLiteralNode && end - start > 2) { start++; end--; }
+            var mappedRange = projection.ToRange(start, end, MappingFeature.Hover);
+            results.Add(new(options.Markdown ? "markdown"u8 : "plaintext"u8, text.ToUtf8String(),
+                mappedRange.Fidelity is MappingFidelity.Exact or MappingFidelity.Atom ? mappedRange.Range : null,
+                options.SupportsVerbosity && verbosity.CanIncrease && !verbosity.Truncated, displays));
+
+            (Utf8String, DocumentRange, MappingFidelity) MapLocation(SourceFileNode source, int start, int end)
+            {
+                var sourceProjection = projections.FirstOrDefault(p => p.File == source) ?? relatedProjections?.GetValueOrDefault(source);
+                var programFile = program.GetFile(source.FileName);
+                var originalName = sourceProjection?.OriginalFileName ?? source.FileName;
+                if (sourceProjection is null && programFile?.Mapping is not null)
+                    originalName = program.SourceFiles.FirstOrDefault(f => f.SupplementalSourceFiles.Contains(source.FileName))?.Syntax.FileName ?? originalName;
                 sourceProjection ??= new(source, programFile?.Mapping, projection.Encoding, originalName);
                 var range = sourceProjection.ToRange(start, end, MappingFeature.Hover);
                 return (DocumentUris.FromFileName(originalName), range.Range, range.Fidelity);

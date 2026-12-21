@@ -28,13 +28,15 @@ internal sealed class CheckerPool
     private readonly List<int>[] filesByChecker;
     private readonly bool reverseOrder;
     private readonly bool typesFirst;
+    private readonly bool editorFirst;
 
-    private CheckerPool(CompilerProgram program, Checker[] checkers, int[] assignments, bool reverseOrder, bool typesFirst)
+    private CheckerPool(CompilerProgram program, Checker[] checkers, int[] assignments, bool reverseOrder, bool typesFirst, bool editorFirst)
     {
         this.program = program;
         this.checkers = checkers;
         this.reverseOrder = reverseOrder;
         this.typesFirst = typesFirst;
+        this.editorFirst = editorFirst;
         gates = checkers.Select(_ => new SemaphoreSlim(1, 1)).ToArray();
         associations = new(program.SourceFiles.Count);
         filesByChecker = checkers.Select(_ => new List<int>()).ToArray();
@@ -51,7 +53,7 @@ internal sealed class CheckerPool
     internal int Count => checkers.Length;
 
     internal static async ValueTask<CheckerPool> CreateAsync(CompilerProgram program, bool singleThreaded,
-        CancellationToken cancellation = default, bool reverseOrder = false, bool typesFirst = false)
+        CancellationToken cancellation = default, bool reverseOrder = false, bool typesFirst = false, bool editorFirst = false)
     {
         cancellation.ThrowIfCancellationRequested();
         using var capture = CompilationCapture.Measure("phase:checkConstruct"u8, traced: false);
@@ -65,7 +67,7 @@ internal sealed class CheckerPool
             await Task.WhenAll(Enumerable.Range(0, count).Select(index => Task.Run(async () =>
                 checkers[index] = await program.CreateCheckerAsync(cancellation), cancellation)));
         cancellation.ThrowIfCancellationRequested();
-        return new(program, checkers, assignments, reverseOrder, typesFirst);
+        return new(program, checkers, assignments, reverseOrder, typesFirst, editorFirst);
     }
 
     internal int OwnerOf(SourceFileNode file) => associations.TryGetValue(file, out int owner)
@@ -141,6 +143,19 @@ internal sealed class CheckerPool
                         if (selected is not null && !selected.Contains(file) || checker.SkipProgramFile(file))
                             continue;
                         await CheckerOrderQueries.QueryNodesAsync(checker, file, cancellation).ConfigureAwait(false);
+                    }
+                }
+                if (editorFirst)
+                {
+                    // Go harness checkorder=editorfirst: signature help, inlay hints and hover
+                    // over every file in reverse file order before checking files normally.
+                    for (int k = filesByChecker[index].Count - 1; k >= 0; k--)
+                    {
+                        int i = filesByChecker[index][k];
+                        var file = program.SourceFiles[i].Syntax;
+                        if (selected is not null && !selected.Contains(file) || checker.SkipProgramFile(file))
+                            continue;
+                        await CheckerOrderQueries.EditorFirstAsync(checker, program, file, cancellation).ConfigureAwait(false);
                     }
                 }
                 foreach (int i in filesByChecker[index])
