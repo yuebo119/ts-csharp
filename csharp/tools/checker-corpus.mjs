@@ -198,7 +198,7 @@ for (const mode of modes) {
                     accept(JSON.parse(line));
                     if (processed < ready.length) {
                         const source = ready[processed];
-                        const checkOrder = source.name.match(/ checkorder=(\w+)$/)?.[1] ?? "";
+                        const checkOrder = source.name.match(/ checkorder=(\w+)/)?.[1] ?? "";
                         child.stdin.write(JSON.stringify({ ...source, checkOrder, includeDiagnosticDetails }) + "\n");
                     }
                     else {

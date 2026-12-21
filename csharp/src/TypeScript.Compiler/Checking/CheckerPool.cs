@@ -132,37 +132,15 @@ internal sealed class CheckerPool
             {
                 if (typesFirst)
                 {
-                    // Go harness checkorder=typesfirst: before checking files in program order,
-                    // query every node of every file in reverse order so checker caches are
-                    // populated in that order.
-                    var ordered = filesByChecker[index].AsEnumerable();
-                    if (reverseOrder) ordered = ordered.Reverse();
-                    foreach (int i in ordered)
+                    // Go harness checkorder=typesfirst: query every node of every file in reverse
+                    // file order before checking files in program order.
+                    for (int k = filesByChecker[index].Count - 1; k >= 0; k--)
                     {
+                        int i = filesByChecker[index][k];
                         var file = program.SourceFiles[i].Syntax;
                         if (selected is not null && !selected.Contains(file) || checker.SkipProgramFile(file))
                             continue;
-                        foreach (var node in file.DescendantsAndSelf())
-                        {
-                            cancellation.ThrowIfCancellationRequested();
-                            if ((node.Flags & NodeFlags.Reparsed) != 0)
-                                continue;
-                            if (node is TypeScript.Compiler.Ast.IdentifierNode or CallExpressionNode or NewExpressionNode
-                                or PropertyAccessExpressionNode or ElementAccessExpressionNode or BinaryExpressionNode)
-                            {
-                                await checker.GetTypeAtLocationAsync(node, cancellation).ConfigureAwait(false);
-                                if (node is TypeScript.Compiler.Ast.IdentifierNode)
-                                {
-                                    var symbol = await checker.GetSymbolAtLocationAsync(node, cancellation).ConfigureAwait(false);
-                                    if (symbol is not null)
-                                        await checker.GetTypeOfSymbolAtLocationAsync(symbol, node, cancellation).ConfigureAwait(false);
-                                }
-                                else
-                                    await checker.GetSymbolAtLocationAsync(node, cancellation).ConfigureAwait(false);
-                            }
-                            if (node is CallExpressionNode or NewExpressionNode)
-                                await checker.GetResolvedSignatureAsync(node, cancellation).ConfigureAwait(false);
-                        }
+                        await CheckerOrderQueries.QueryNodesAsync(checker, file, cancellation).ConfigureAwait(false);
                     }
                 }
                 foreach (int i in filesByChecker[index])
