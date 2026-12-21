@@ -333,7 +333,16 @@ internal sealed class RelationOperation
         this.normalization = normalization;
         this.host = host;
         this.kind = kind;
-        reportOverflow = host.ComplexityOverflowAsync;
+        reportOverflow = OverflowExplanationAsync;
+    }
+
+    // Go 的 recursiveTypeRelatedTo 在命中带 Overflow 的缓存条目时通过 r.reportError 把
+    // 2859 写入错误链，而不是立即发出独立诊断；错误链最终由顶层检查在其 errorNode 上汇总。
+    private ValueTask OverflowExplanationAsync(Type source, Type target, CancellationToken cancellation)
+    {
+        if (ReportErrors)
+            Explain(DiagnosticCode.ExcessiveComplexityComparingTypes0And1, source, target);
+        return ValueTask.CompletedTask;
     }
 
     // A pooled operation must not carry state across calls: the explanation chain and the
@@ -440,7 +449,9 @@ internal sealed class RelationOperation
                     Explanation = current with { Next = Explanation };
             }
             Explanation = result == Ternary.False
-                ? new(
+                ? Explanation is { Code: DiagnosticCode.ExcessiveComplexityComparingTypes0And1, Next: null }
+                    ? Explanation
+                    : new(
                     kind == RelationKind.Comparable
                         ? DiagnosticCode.Type0IsNotComparableToType1
                         : DiagnosticCode.Type0IsNotAssignableToType1,

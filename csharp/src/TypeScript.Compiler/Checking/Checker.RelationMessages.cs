@@ -350,7 +350,8 @@ internal sealed partial class Checker
                         or DiagnosticCode.CallSignatureReturnTypes0And1AreIncompatible
                         or DiagnosticCode.ConstructSignatureReturnTypes0And1AreIncompatible
                         or DiagnosticCode.CallSignaturesWithNoArgumentsHaveIncompatibleReturnTypes0And1
-                        or DiagnosticCode.ConstructSignaturesWithNoArgumentsHaveIncompatibleReturnTypes0And1 =>
+                        or DiagnosticCode.ConstructSignaturesWithNoArgumentsHaveIncompatibleReturnTypes0And1
+                        or DiagnosticCode.ExcessiveComplexityComparingTypes0And1 =>
                         [
                             await TypeDisplay.GetAsync(explanation.Source!, cancellation),
                         await TypeDisplay.GetAsync(explanation.Target!, cancellation)
