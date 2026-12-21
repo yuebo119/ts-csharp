@@ -82,7 +82,19 @@ internal sealed partial class Checker
             or DiagnosticCode.Type0IsMissingTheFollowingPropertiesFromType1Colon2And3More
             or DiagnosticCode.Property0IsMissingInType1ButRequiredInType2))
         {
-            var explanation = preparedExplanation ?? await Relations.ExplainAsync(originalSource, target, kind, cancellation);
+            RelationExplanation? explanation = preparedExplanation;
+            if (explanation is null)
+            {
+                var relationResult = await Relations.ExplainAsync(originalSource, target, kind, cancellation);
+                if (relationResult.Overflow)
+                {
+                    RelationError(node, DiagnosticCode.ExcessiveComplexityComparingTypes0And1,
+                        await TypeDisplay.GetAsync(originalSource, cancellation),
+                        await TypeDisplay.GetAsync(originalTarget, cancellation));
+                    return;
+                }
+                explanation = relationResult.Explanation;
+            }
             if (await RelationChainAsync(explanation?.Next, diagnostic, cancellation) is { } chain)
             {
                 diagnostic = diagnostic with { MessageChain = [chain], RelatedInformation = chain.RelatedInformation };

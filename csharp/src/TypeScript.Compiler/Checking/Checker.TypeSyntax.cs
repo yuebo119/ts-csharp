@@ -831,7 +831,9 @@ internal sealed partial class Checker
                 if (parameter.Symbol?.Declarations.Any(d => SemanticSyntax.HasModifier(d, kind)) == true)
                     modifiers.Add(f.NewToken(kind));
             Utf8String name = TypeSyntaxParameterName(parameter, state, cancellation);
-            if (parameter.Symbol is { } referenced && (referenced.Flags & SymbolFlags.TypeParameter) != 0)
+            // Go's NodeBuilder reuse path is only reached from hover quick info queries,
+            // where it resolves reused type parameter nodes and records them as referenced.
+            if (state.Verbosity is not null && parameter.Symbol is { } referenced && (referenced.Flags & SymbolFlags.TypeParameter) != 0)
                 program.Symbols.MarkReferenced(referenced, SymbolFlags.Type);
             var identifier = f.NewIdentifier(name);
             if (state.DisplaySymbols is { } display && parameter.Symbol is { } displaySymbol) display[identifier] = displaySymbol;

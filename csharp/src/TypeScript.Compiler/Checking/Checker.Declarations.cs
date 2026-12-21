@@ -84,7 +84,14 @@ internal sealed partial class Checker
                     foreach (var baseType in bases)
                     {
                         var target = await Bases.WithThisAsync(baseType, type.ThisType, cancellation: cancellation).ConfigureAwait(false);
-                        if (await Relations.ExplainAsync(withThis, target, RelationKind.Assignable, cancellation) is { } explanation)
+                        var relationResult = await Relations.ExplainAsync(withThis, target, RelationKind.Assignable, cancellation);
+                        if (relationResult.Overflow)
+                        {
+                            RelationError(nameNode, DiagnosticCode.ExcessiveComplexityComparingTypes0And1,
+                                await TypeDisplay.GetAsync(withThis, cancellation),
+                                await TypeDisplay.GetAsync(target, cancellation));
+                        }
+                        else if (relationResult.Explanation is { } explanation)
                             await ReportRelationMessageAsync(
                                 nameNode,
                                 (baseType.Flags & TypeFlags.TypeParameter) != 0

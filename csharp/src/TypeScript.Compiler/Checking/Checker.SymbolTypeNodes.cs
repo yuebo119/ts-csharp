@@ -92,9 +92,9 @@ internal sealed partial class Checker
     private async ValueTask<SyntaxNode> SymbolTypeNodeAsync(Symbol symbol, SymbolFlags meaning, NodeList? arguments,
         SymbolDisplayContext state, bool forbidIndexed, CancellationToken cancellation)
     {
-        // Go's NodeBuilder reuses the existing type parameter node and resolves its entity
-        // name through the NameResolver, which records the reference kind on the symbol.
-        if ((symbol.Flags & SymbolFlags.TypeParameter) != 0 && (meaning & SymbolFlags.Type) != 0)
+        // Go's NodeBuilder reuse path is only reached from hover quick info queries,
+        // where it resolves reused type parameter nodes and records them as referenced.
+        if (state.Types?.Verbosity is not null && (symbol.Flags & SymbolFlags.TypeParameter) != 0 && (meaning & SymbolFlags.Type) != 0)
             program.Symbols.MarkReferenced(symbol, SymbolFlags.Type);
         var factory = new NodeFactory { OnCreate = node => node.Flags |= NodeFlags.Synthesized };
         if (state.Types is { } tracking)
