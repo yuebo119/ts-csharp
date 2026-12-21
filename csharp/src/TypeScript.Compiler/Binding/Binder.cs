@@ -194,10 +194,6 @@ public sealed partial class Binder
         }
         if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
             return VisitOnFreshStack(node);
-        // Simple keyword type literals carry no symbols, flow or diagnostics; binding their
-        // members only to have the checker discard the per-node member tables was pure overhead.
-        if (node is TypeLiteralNode simpleLiteral && SemanticSyntax.IsSimpleKeywordTypeLiteral(simpleLiteral))
-            return default;
         if (node is VariableStatementNode exportedStatement && TryFastExportedVariableStatement(exportedStatement))
             return default;
         DeclareNode(node);

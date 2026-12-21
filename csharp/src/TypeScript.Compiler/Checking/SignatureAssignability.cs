@@ -34,7 +34,7 @@ internal interface ISignatureAssignabilityHost
 }
 
 internal sealed class SignatureAssignability(TypeContext context, SignatureParameters parameters, Signatures signatures,
-    TypeInstantiation instantiation, ISignatureAssignabilityHost host)
+    TypeInstantiation instantiation, SignatureInstantiation signatureInstantiation, ISignatureAssignabilityHost host)
 {
     private readonly Dictionary<Signature, Signature> erased = [];
 
@@ -198,7 +198,10 @@ internal sealed class SignatureAssignability(TypeContext context, SignatureParam
             return Ternary.False;
         }
         if (source.TypeParameters.Count != 0 && !ReferenceEquals(source.TypeParameters, target.TypeParameters))
+        {
+            target = await signatureInstantiation.CanonicalAsync(target, cancellation).ConfigureAwait(false);
             source = await host.ContextualInstantiationAsync(source, target, operation, cancellation).ConfigureAwait(false);
+        }
         int sourceCount = await parameters.CountAsync(source, cancellation).ConfigureAwait(false);
         var sourceRest = await NonArrayRestAsync(source, cancellation).ConfigureAwait(false);
         var targetRest = await NonArrayRestAsync(target, cancellation).ConfigureAwait(false);

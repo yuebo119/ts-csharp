@@ -270,7 +270,7 @@ internal static class CheckerAssignabilityTests
         catch (OperationCanceledException) { }
         if (checker.Relations.Cache(RelationKind.Assignable).Count != cacheCount || checker.Relations.State.Reliability != reliability)
             throw new InvalidOperationException("Cancelled relation elaboration changed cache state");
-        var (explanation, _) = await checker.Relations.ExplainAsync(sourceType, targetType, RelationKind.Assignable, default);
+        var (explanation, _, _) = await checker.Relations.ExplainAsync(sourceType, targetType, RelationKind.Assignable, default);
         if (explanation?.Next is not { Code: DiagnosticCode.Type0IsNotAssignableToType1 } detail
             || detail.Source != checker.Context.NumberType
             || detail.Target != checker.Context.StringType)

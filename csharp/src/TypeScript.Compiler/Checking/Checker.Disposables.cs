@@ -33,10 +33,48 @@ internal sealed partial class Checker
             ? [asyncDisposableType!, disposableType, context.NullType, context.UndefinedType]
             : [disposableType, context.NullType, context.UndefinedType], cancellation: cancellation);
         var source = await Variables.WidenAsync(await CachedExpressionAsync(initializer, 0, cancellation), node, false, cancellation);
+        if (kind == NodeFlags.Using)
+        {
+            // Go 检查 using 初始化器时把关系诊断捕获到局部列表，若初始化器可赋予以
+            // [Symbol.asyncDispose] 方法的类型，则在诊断消息链末尾追加 await using 提示。
+            asyncDisposableType ??= await program.Globals.GetAsync(Utf8Literals.AsyncDisposable, 0, true, cancellation);
+            var diagnostics = new List<(SyntaxNode Node, Diagnostic Diagnostic)>();
+            var previousOutput = relationDiagnosticOutput;
+            relationDiagnosticOutput = diagnostics;
+            try
+            {
+                await RelationDiagnostics.CheckAsync(source, target, RelationKind.Assignable, initializer, initializer,
+                    DiagnosticCode.TheInitializerOfAUsingDeclarationMustBeEitherAnObjectWithASymbolDisposeMethodOrBeNullOrUndefined,
+                    cancellation);
+            }
+            finally
+            {
+                relationDiagnosticOutput = previousOutput;
+            }
+            foreach (var (diagnosticNode, value) in diagnostics)
+            {
+                var diagnostic = value;
+                if (asyncDisposableType != context.EmptyObjectType)
+                {
+                    var asyncTarget = await Algebra.UnionAsync(
+                        [asyncDisposableType, context.NullType, context.UndefinedType], cancellation: cancellation);
+                    if (await Relations.RelatedAsync(source, asyncTarget, RelationKind.Assignable, cancellation))
+                        diagnostic = diagnostic with
+                        {
+                            MessageChain =
+                            [
+                                .. diagnostic.MessageChain,
+                                CheckerDiagnostic.Create(null,
+                                    Messages.This_initializer_has_a_Symbol_asyncDispose_method_Did_you_mean_to_use_await_using)
+                            ]
+                        };
+                }
+                Error(diagnosticNode, diagnostic);
+            }
+            return;
+        }
         await RelationDiagnostics.CheckAsync(source, target, RelationKind.Assignable, initializer, initializer,
-            kind == NodeFlags.AwaitUsing
-                ? DiagnosticCode.TheInitializerOfAnAwaitUsingDeclarationMustBeEitherAnObjectWithASymbolAsyncDisposeOrSymbolDisposeMethodOrBeNullOrUndefined
-                : DiagnosticCode.TheInitializerOfAUsingDeclarationMustBeEitherAnObjectWithASymbolDisposeMethodOrBeNullOrUndefined,
+            DiagnosticCode.TheInitializerOfAnAwaitUsingDeclarationMustBeEitherAnObjectWithASymbolAsyncDisposeOrSymbolDisposeMethodOrBeNullOrUndefined,
             cancellation);
     }
 

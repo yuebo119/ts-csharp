@@ -9,7 +9,7 @@ namespace TypeScript.Compiler.Checking;
 
 internal sealed partial class Checker
 {
-    private async ValueTask ReportRelationMessageAsync(
+    private async ValueTask<bool> ReportRelationMessageAsync(
         SyntaxNode node,
         DiagnosticCode code,
         Type source,
@@ -29,7 +29,7 @@ internal sealed partial class Checker
             or DiagnosticCode.Type0IsNotAssignableToType1WithExactOptionalPropertyTypesColonTrueConsiderAddingUndefinedToTheTypeOfTheTarget
             or DiagnosticCode.Class0IncorrectlyExtendsBaseClass1 or DiagnosticCode.ClassStaticSide0IncorrectlyExtendsBaseClassStaticSide1
             or DiagnosticCode.TypeOfComputedPropertySValueIs0WhichIsNotAssignableToType1
-            or DiagnosticCode.Interface0IncorrectlyExtendsInterface1
+            or DiagnosticCode.Interface0IncorrectlyExtendsInterface1 or DiagnosticCode.Interface0CannotExtendTypeParameter1
             or DiagnosticCode.Class0IncorrectlyImplementsInterface1 or DiagnosticCode.Type0IsNotAssignableToType1AsImpliedByVarianceAnnotation or DiagnosticCode.Type0IsNotComparableToType1 or DiagnosticCode.TheThisContextOfType0IsNotAssignableToMethodSThisOfType1
             or DiagnosticCode.Class0IncorrectlyImplementsClass1DidYouMeanToExtend1AndInheritItsMembersAsASubclass or DiagnosticCode.Type0IsMissingTheFollowingPropertiesFromType1Colon2
             or DiagnosticCode.Type0IsMissingTheFollowingPropertiesFromType1Colon2And3More
@@ -38,7 +38,7 @@ internal sealed partial class Checker
             or DiagnosticCode.ItsElementType0IsNotAValidJSXElement or DiagnosticCode.Type0IsNotAssignableToType1AsRequiredForComputedEnumMemberValues or DiagnosticCode.ItsType0IsNotAValidJSXElementType or DiagnosticCode.TheInitializerOfAUsingDeclarationMustBeEitherAnObjectWithASymbolDisposeMethodOrBeNullOrUndefined or DiagnosticCode.TheInitializerOfAnAwaitUsingDeclarationMustBeEitherAnObjectWithASymbolAsyncDisposeOrSymbolDisposeMethodOrBeNullOrUndefined or DiagnosticCode.AnObjectSSymbolHasInstanceMethodMustReturnABooleanValueForItToBeUsedOnTheRightHandSideOfAnInstanceofExpression))
         {
             RelationError(node, code);
-            return;
+            return false;
         }
         var originalTarget = target;
         (source, target) = await RelationErrorTypesAsync(source, target, cancellation);
@@ -91,8 +91,12 @@ internal sealed partial class Checker
                     RelationError(node, DiagnosticCode.ExcessiveComplexityComparingTypes0And1,
                         await TypeDisplay.GetAsync(originalSource, cancellation),
                         await TypeDisplay.GetAsync(originalTarget, cancellation));
-                    return;
+                    return false;
                 }
+                // Go checkTypeRelatedToEx 的 error 路径只依据带 reportErrors 的那次关系结果报告：
+                // 若重算得到 True/Maybe，errorChain 为空，不产生诊断且视为相关。
+                if (relationResult.Result != Ternary.False)
+                    return true;
                 explanation = relationResult.Explanation;
             }
             if (await RelationChainAsync(explanation?.Next, diagnostic, cancellation) is { } chain)
@@ -101,7 +105,7 @@ internal sealed partial class Checker
                 if (await OmitJsxRelationHeadAsync(originalSource, target, node, cancellation))
                 {
                     Report(StripRelationMarkers(chain));
-                    return;
+                    return false;
                 }
             }
             diagnostic = ObjectRelationNote(diagnostic, originalSource, target);
@@ -124,6 +128,7 @@ internal sealed partial class Checker
             diagnostic = WithRelatedInformation(diagnostic, related);
         }
         Report(StripRelationMarkers(diagnostic));
+        return false;
 
         void Report(Diagnostic detail) => RelationError(node, head is null ? detail
             : head with { MessageChain = [detail], RelatedInformation = detail.RelatedInformation });
@@ -307,6 +312,13 @@ internal sealed partial class Checker
                 sourceText = await TypeDisplay.GetAsync(source, NodeBuilderFlags.UseFullyQualifiedType, cancellation);
             }
             diagnostic = diagnostic with { Arguments = [sourceText, targetText] };
+            if (context.ExactOptionalPropertyTypes && sourceText != targetText
+                && (await RelationDiagnostics.ExactOptionalPropertiesAsync(source, target, cancellation)).Count != 0)
+                diagnostic = diagnostic with
+                {
+                    Message = DiagnosticLocalization.GetMessage(
+                        DiagnosticCode.Type0IsNotAssignableToType1WithExactOptionalPropertyTypesColonTrueConsiderAddingUndefinedToTheTypesOfTheTargetSProperties)
+                };
             diagnostic = await PrimitiveWrapperNoteAsync(diagnostic, originalSource, target, cancellation);
             diagnostic = ObjectRelationNote(diagnostic, originalSource, target);
             diagnostic = await NeverIntersectionNoteAsync(diagnostic, explanation.Target!, cancellation);
@@ -469,6 +481,9 @@ internal sealed partial class Checker
 
     private async ValueTask<(Type Source, Type Target)> RelationErrorTypesAsync(Type source, Type target, CancellationToken cancellation)
     {
+        // Go 的对象到原始类型快速路径直接以原始源类型报告，不做归一化。
+        if ((source.Flags & TypeFlags.Object) != 0 && (target.Flags & TypeFlags.Primitive) != 0)
+            return (source, target);
         var normalizedSource = await Normalization.GetAsync(source, false, cancellation);
         var normalizedTarget = await Normalization.RelationTargetAsync(normalizedSource,
             await Normalization.GetAsync(target, true, cancellation), cancellation);
@@ -523,11 +538,13 @@ internal sealed partial class Checker
         if (diagnostic.Code != DiagnosticCode.Type0IsNotAssignableToType1)
             return diagnostic;
         if (sourceText == targetText)
+        {
             return diagnostic with
             {
                 Message = DiagnosticLocalization.GetMessage(
                 DiagnosticCode.Type0IsNotAssignableToType1TwoDifferentTypesWithThisNameExistButTheyAreUnrelated)
             };
+        }
         if (source is LiteralType { Value: Utf8String text } && target is UnionType union
             && await SymbolSuggestions.StringLiteralAsync(text, union, cancellation) is { } suggestion)
             return diagnostic with

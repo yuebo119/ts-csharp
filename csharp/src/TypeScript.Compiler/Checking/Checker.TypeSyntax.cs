@@ -1146,6 +1146,7 @@ internal sealed partial class Checker
                     && ((await ExpressionTypeForQueryAsync(element.ArgumentExpression!, cancellation)).Flags & TypeFlags.StringLike) != 0;
         }
         SyntaxNode propertyName;
+        bool numericName = TokenFacts.NumberText(JsNumber.FromString(name)) == name;
         if (computedName is not null)
             propertyName = computedName;
         else if (nameType is UniqueSymbolType)
@@ -1154,11 +1155,11 @@ internal sealed partial class Checker
             propertyName = f.NewPrivateIdentifier(privateName.Text);
         else if (IdentifierName(name))
             propertyName = f.NewIdentifier(name);
-        else if (!stringNamed && TokenFacts.NumberText(JsNumber.FromString(name)) == name && JsNumber.FromString(name) >= 0)
-            propertyName = f.NewNumericLiteral(name, TokenFlags.None);
-        else if (nameType is LiteralType && name.Span.StartsWith((byte)'-') && TokenFacts.NumberText(JsNumber.FromString(name)) == name)
+        else if (nameType is LiteralType && !stringNamed && name.Span.Length > 0 && name.Span[0] == (byte)'-' && numericName)
             propertyName = f.NewComputedPropertyName(
                 f.NewPrefixUnaryExpression(K.MinusToken, f.NewNumericLiteral(name[1..], TokenFlags.None)));
+        else if (!stringNamed && numericName && JsNumber.FromString(name) >= 0)
+            propertyName = f.NewNumericLiteral(name, TokenFlags.None);
         else
             propertyName = f.NewStringLiteral(name, singleQuote ? TokenFlags.SingleQuote : TokenFlags.None);
         state.Length.Add(Symbol.EscapeName(property.Name), 1);

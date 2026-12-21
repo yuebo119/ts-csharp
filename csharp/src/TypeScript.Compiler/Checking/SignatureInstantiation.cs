@@ -8,6 +8,35 @@ internal sealed class SignatureInstantiation(TypeContext context, TypeInstantiat
     Signatures signatures, StructuredMembers members, CheckerSymbols symbols, TypeRelations relations)
 {
     private readonly Dictionary<(Signature, TypeCacheKey), Signature> cache = [];
+    private readonly Dictionary<Signature, Signature> canonical = [];
+
+    // Canonical signatures reuse the original type identity for unconstrained type parameters.
+    // Instantiated generics clone type parameters, so comparing two unrelated instantiations of the
+    // same generic signature would otherwise fail on distinct clone identities.
+    internal async ValueTask<Signature> CanonicalAsync(Signature signature, CancellationToken cancellation = default)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        if (signature.Context != context)
+            throw new ArgumentException("Signature belongs to another checker", nameof(signature));
+        if (signature.TypeParameters.Count == 0)
+            return signature;
+        if (canonical.TryGetValue(signature, out var cached))
+            return cached;
+        var typeArguments = new Type[signature.TypeParameters.Count];
+        for (int i = 0; i < typeArguments.Length; i++)
+        {
+            var parameter = signature.TypeParameters[i];
+            typeArguments[i] = parameter.Target is { } target
+                && await constraints.ParameterConstraintAsync(target, cancellation).ConfigureAwait(false) is null
+                ? target : parameter;
+        }
+        var result = await GetAsync(
+            signature,
+            typeArguments,
+            signature.Declaration is { } declaration && (declaration.Flags & NodeFlags.JavaScriptFile) != 0,
+            cancellation: cancellation).ConfigureAwait(false);
+        return canonical[signature] = result;
+    }
 
     internal async ValueTask<IReadOnlyList<Type>> ParametersAsync(Signature signature, CancellationToken cancellation = default)
     {

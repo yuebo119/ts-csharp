@@ -278,7 +278,8 @@ internal sealed partial class Checker : IIdentifierTypeHost, IReferenceTypeNarro
                     await TypeDisplay.GetAsync(target, cancellation));
                 return false;
             }
-            if (await ExcessProperties.UnknownPropertyAsync(source, target, kind, Relations, cancellation) is { } unknown)
+            var excessTarget = await Normalization.RelationTargetAsync(source, target, cancellation);
+            if (await ExcessProperties.UnknownPropertyAsync(source, excessTarget, kind, Relations, cancellation) is { } unknown)
             {
                 var excess = unknown.Property;
                 if ((source.ObjectFlags & ObjectFlags.JsxAttributes) != 0)
@@ -314,7 +315,7 @@ internal sealed partial class Checker : IIdentifierTypeHost, IReferenceTypeNarro
                 && (await RelationDiagnostics.ExactOptionalPropertiesAsync(source, target, cancellation)).Count != 0
                 ? DiagnosticCode.Type0IsNotAssignableToType1WithExactOptionalPropertyTypesColonTrueConsiderAddingUndefinedToTheTypesOfTheTargetSProperties
                 : DiagnosticCode.Type0IsNotAssignableToType1);
-            await ReportRelationMessageAsync(node, relationDiagnosticHead ?? code, source, target, kind, cancellation);
+            related = await ReportRelationMessageAsync(node, relationDiagnosticHead ?? code, source, target, kind, cancellation);
         }
         return related;
     }

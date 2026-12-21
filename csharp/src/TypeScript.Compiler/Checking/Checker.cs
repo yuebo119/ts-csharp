@@ -111,7 +111,15 @@ internal sealed partial class Checker : ITypeNodeHost, IDeclaredTypeHost, ITypeR
             this);
         Variances = new(context, links, Declared, References, Instantiation.Engine, Instantiation.Constraints, Instantiation.Resolutions,
             new(program.Symbols.Program.SourceFiles.Select(f => f.Syntax).ToArray()), Relations.State, this);
-        SignatureAssignability = new(context, Parameters, Signatures, Instantiation.Engine, this);
+        SignatureInstantiation = new(
+            context,
+            Instantiation.Engine,
+            Instantiation.Constraints,
+            Signatures,
+            Members,
+            program.Symbols,
+            Relations);
+        SignatureAssignability = new(context, Parameters, Signatures, Instantiation.Engine, SignatureInstantiation, this);
         Facts = new(context, Algebra, Instantiation.Constraints, Views, Members, this);
         Discriminants = new(context, Algebra, Properties, Values, Instantiation.Mapped, ObjectRelations, this);
         Templates = new(context, Algebra, Instantiation.Constraints, Relations);
@@ -126,14 +134,6 @@ internal sealed partial class Checker : ITypeNodeHost, IDeclaredTypeHost, ITypeR
             new TypeRecursion(async (type, token) => await Instantiation.Members.ModifiersTypeAsync(type, token)), this);
         InferredConstraints = new(context, Algebra, Instantiation.Constraints, Instantiation.Engine, Instantiation.Tuples, this);
         Widening = new(context, Algebra, Views, links, this);
-        SignatureInstantiation = new(
-            context,
-            Instantiation.Engine,
-            Instantiation.Constraints,
-            Signatures,
-            Members,
-            program.Symbols,
-            Relations);
         Inference = new(context, Algebra, Instantiation.Constraints, Instantiation.Engine, Conditionals, Relations,
             new TypeVariables(References.TypeArgumentsAsync),
             new TypeRecursion(async (type, token) => await Instantiation.Members.ModifiersTypeAsync(type, token)),
@@ -487,11 +487,8 @@ internal sealed partial class Checker : ITypeNodeHost, IDeclaredTypeHost, ITypeR
         System.Diagnostics.Debug.Assert(diagnostic.Message.Category != DiagnosticCategory.Message,
             "Cannot report a Message-category diagnostic as an error.");
 #endif
-        if (reported.Add((node, diagnostic.Code)))
-        {
-            Diagnostics.Add(diagnostic.Code);
-            diagnosticFiles.Add((node, diagnostic));
-        }
+        Diagnostics.Add(diagnostic.Code);
+        diagnosticFiles.Add((node, diagnostic));
     }
 
     public ValueTask<Type> LiteralExpressionAsync(SyntaxNode expression, CancellationToken cancellation)

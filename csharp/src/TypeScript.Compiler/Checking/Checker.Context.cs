@@ -235,7 +235,7 @@ internal sealed partial class Checker : IBindingPatternHost, IExpressionContextH
             return false;
         var call = DeclarationOrder.Ancestor(
             options,
-            n => n is CallExpressionNode { Expression.Kind: SyntaxKind.ImportKeyword }) as CallExpressionNode;
+            n => n is CallExpressionNode call && IsImportCall(call)) as CallExpressionNode;
         if (call?.Arguments is not { Count: > 1 } arguments)
             return false;
         var expression = arguments[1];

@@ -58,7 +58,7 @@ internal sealed class TypeRelations(TypeContext context, TypeNormalization norma
 
     internal Relation Cache(RelationKind kind) => relations[(int)kind];
 
-    internal async ValueTask<(RelationExplanation? Explanation, bool Overflow)> ExplainAsync(Type source, Type target, RelationKind kind, CancellationToken cancellation)
+    internal async ValueTask<(RelationExplanation? Explanation, bool Overflow, Ternary Result)> ExplainAsync(Type source, Type target, RelationKind kind, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
         var session = RentSession(kind);
@@ -72,7 +72,7 @@ internal sealed class TypeRelations(TypeContext context, TypeNormalization norma
             // 不会同时保留普通的 2322 解释链；溢出诊断由调用方在其节点上统一报告。
             await session.CompleteAsync(source, target, static (_, _, _) => ValueTask.CompletedTask, cancellation).ConfigureAwait(false);
             bool overflow = session.Overflow;
-            return (result == Ternary.False && !overflow ? operation.Explanation : null, overflow);
+            return (result == Ternary.False && !overflow ? operation.Explanation : null, overflow, result);
         }
         catch
         {

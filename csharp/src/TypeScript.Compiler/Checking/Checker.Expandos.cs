@@ -311,7 +311,7 @@ internal sealed partial class Checker
                     {
                         var source = SemanticSyntax.Source(node);
                         var expressionText = source is not null && rawExpression.Pos >= 0 && rawExpression.End >= rawExpression.Pos
-                            ? source.Source.Text[rawExpression.Pos..rawExpression.End]
+                            ? source.Source.Text[new Scanner(source.Source).SkipTriviaAt(rawExpression.Pos)..rawExpression.End]
                             : default;
                         Error(mismatchedName, DiagnosticCode.JSDoc01DoesNotMatchTheExtends2Clause, tag.TagName!.Text, mismatchedName.Text, expressionText);
                     }

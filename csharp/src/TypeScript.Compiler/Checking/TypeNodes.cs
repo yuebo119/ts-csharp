@@ -59,8 +59,6 @@ internal sealed class TypeNodes(TypeContext context, CheckerLinks links, Checker
     private static async ValueTask<Type> AwaitAppliedAsync(ValueTask<Type> pending)
         => await pending.ConfigureAwait(false);
 
-    private readonly Dictionary<long, List<(TypeLiteralNode Literal, Type Type)>> simpleLiteralTypes = [];
-
     internal ValueTask<Type> WorkerAsync(SyntaxNode node, CancellationToken cancellation = default)
     {
         cancellation.ThrowIfCancellationRequested();
@@ -97,12 +95,6 @@ internal sealed class TypeNodes(TypeContext context, CheckerLinks links, Checker
                 return ValueTask.FromResult<Type>(((TypePredicateNode)node).AssertsModifier is null ? context.BooleanType : context.VoidType);
             case K.LiteralType when ((LiteralTypeNode)node).Literal?.Kind == K.NullKeyword:
                 return ValueTask.FromResult<Type>(context.NullType);
-        }
-        if (node is TypeLiteralNode literal && IsCacheableSimpleLiteral(literal))
-        {
-            if (TryGetCachedSimpleLiteral(literal, out var cached))
-                return ValueTask.FromResult(cached);
-            return CreateSimpleKeywordLiteralTypeAsync(literal, cancellation);
         }
         if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
             return WorkerForcedYieldAsync(node, cancellation);
@@ -158,120 +150,6 @@ internal sealed class TypeNodes(TypeContext context, CheckerLinks links, Checker
         }
     }
 
-    private bool IsCacheableSimpleLiteral(TypeLiteralNode node)
-        => (node.Flags & (NodeFlags.JavaScriptFile | NodeFlags.Reparsed | NodeFlags.JSDoc)) == 0
-            && AliasSymbol(node) is null
-            && SemanticSyntax.IsSimpleKeywordTypeLiteral(node);
-
-    private bool TryGetCachedSimpleLiteral(TypeLiteralNode node, out Type type)
-    {
-        type = null!;
-        long hash = SimpleLiteralHash(node);
-        if (!simpleLiteralTypes.TryGetValue(hash, out var bucket)) return false;
-        for (int i = 0; i < bucket.Count; i++)
-            if (SameSimpleLiteral(bucket[i].Literal, node))
-            {
-                type = bucket[i].Type;
-                return true;
-            }
-        return false;
-    }
-
-    private async ValueTask<Type> CreateSimpleKeywordLiteralTypeAsync(TypeLiteralNode node, CancellationToken cancellation, TypeAlias? alias = null)
-    {
-        await Task.CompletedTask.ConfigureAwait(RuntimeHelpers.TryEnsureSufficientExecutionStack()
-            ? ConfigureAwaitOptions.None : ConfigureAwaitOptions.ForceYielding);
-        cancellation.ThrowIfCancellationRequested();
-        var typeSymbol = new Symbol(SymbolFlags.TypeLiteral, Symbol.InternalType);
-        typeSymbol.DeclarationList = typeSymbol.DeclarationList.Add(node);
-        var members = node.Members!;
-        var table = typeSymbol.MemberTable;
-        for (int i = 0; i < members.Count; i++)
-        {
-            var property = (PropertySignatureDeclarationNode)members[i];
-            var keyword = (KeywordTypeNode)property.Type!;
-            var name = property.Name is IdentifierNode identifier ? identifier.Text : ((StringLiteralNode)property.Name!).Text;
-            var symbol = new Symbol(SymbolFlags.Property, name)
-            {
-                Parent = typeSymbol,
-                ValueDeclaration = property
-            };
-            symbol.DeclarationList = symbol.DeclarationList.Add(property);
-            // Resolve each keyword through the host so observability hooks (cancellation probes)
-            // still observe the member annotation exactly as the generic path did.
-            links.Values.Get(symbol).ResolvedType = await host.TypeFromNodeAsync(keyword, cancellation).ConfigureAwait(false);
-            table[name] = symbol;
-        }
-        var result = context.NewObjectType(ObjectFlags.Anonymous, typeSymbol);
-        result.Alias = alias;
-        if (alias is null) CacheSimpleLiteral(node, result);
-        return result;
-    }
-
-    private void CacheSimpleLiteral(TypeLiteralNode node, Type type)
-    {
-        long hash = SimpleLiteralHash(node);
-        if (!simpleLiteralTypes.TryGetValue(hash, out var bucket))
-            simpleLiteralTypes[hash] = bucket = [];
-        for (int i = 0; i < bucket.Count; i++)
-            if (SameSimpleLiteral(bucket[i].Literal, node)) return;
-        bucket.Add((node, type));
-    }
-
-    private static long SimpleLiteralHash(TypeLiteralNode node)
-    {
-        long hash = 17;
-        var members = node.Members!;
-        hash = hash * 31 + members.Count;
-        for (int i = 0; i < members.Count; i++)
-        {
-            var property = (PropertySignatureDeclarationNode)members[i];
-            Utf8String name;
-            if (property.Name is IdentifierNode identifier)
-            {
-                hash = hash * 31 + 1;
-                name = identifier.Text;
-            }
-            else
-            {
-                hash = hash * 31 + 2;
-                name = ((StringLiteralNode)property.Name!).Text;
-            }
-            var span = name.Span;
-            hash = hash * 31 + span.Length;
-            for (int j = 0; j < span.Length; j++) hash = hash * 31 + span[j];
-            hash = hash * 31 + (int)((KeywordTypeNode)property.Type!).Kind;
-        }
-        return hash;
-    }
-
-    private static bool SameSimpleLiteral(TypeLiteralNode left, TypeLiteralNode right)
-    {
-        var leftMembers = left.Members!;
-        var rightMembers = right.Members!;
-        if (leftMembers.Count != rightMembers.Count) return false;
-        for (int i = 0; i < leftMembers.Count; i++)
-        {
-            var leftProperty = (PropertySignatureDeclarationNode)leftMembers[i];
-            var rightProperty = (PropertySignatureDeclarationNode)rightMembers[i];
-            if (leftProperty.Type is not KeywordTypeNode leftKind || rightProperty.Type is not KeywordTypeNode rightKind
-                || leftKind.Kind != rightKind.Kind)
-                return false;
-            if (leftProperty.Name is IdentifierNode leftIdentifier)
-            {
-                if (rightProperty.Name is not IdentifierNode rightIdentifier || leftIdentifier.Text != rightIdentifier.Text)
-                    return false;
-            }
-            else if (leftProperty.Name is StringLiteralNode leftLiteral)
-            {
-                if (rightProperty.Name is not StringLiteralNode rightLiteral || leftLiteral.Text != rightLiteral.Text)
-                    return false;
-            }
-            else return false;
-        }
-        return true;
-    }
-
     private async ValueTask<Type> WorkerCoreAsync(SyntaxNode node, TypeNodeLinks data, CancellationToken cancellation)
     {
         Type result;
@@ -323,12 +201,6 @@ internal sealed class TypeNodes(TypeContext context, CheckerLinks links, Checker
             case { Kind: K.TypeLiteral or K.FunctionType or K.ConstructorType }:
                 Diagnostics.CompilationCapture.ProbeMark literalMark = Diagnostics.CompilationCapture.Mark();
                 var alias = Alias(node);
-                if (alias is not null && node is TypeLiteralNode simpleLiteral && SemanticSyntax.IsSimpleKeywordTypeLiteral(simpleLiteral))
-                {
-                    result = await CreateSimpleKeywordLiteralTypeAsync(simpleLiteral, cancellation, alias).ConfigureAwait(false);
-                    Diagnostics.CompilationCapture.Report(Diagnostics.AllocationProbes.TypeLiteral, literalMark);
-                    break;
-                }
                 var symbol = symbols.Binding(node)?.Get(node)?.Symbol;
                 if (symbol is null || (await host.MembersAsync(symbol, cancellation).ConfigureAwait(false)).Count == 0 && alias is null)
                     result = context.EmptyTypeLiteralType;

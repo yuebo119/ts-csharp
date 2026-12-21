@@ -97,7 +97,7 @@ Utf8String.ConcatMany(receiver, Utf8Literals.OpenBracket, CheckerDiagnostic.Decl
                 }
                 else if (indexType is UniqueSymbolType unique)
                     reason = CheckerDiagnostic.Create(node, Messages.Property_0_does_not_exist_on_type_1,
-                        Utf8String.Concat("["u8, TypeDisplay.SymbolName(unique.Symbol!), "]"u8), receiver);
+                        Utf8String.Concat("["u8, await FullyQualifiedNameAsync(unique.Symbol!, node, cancellation), "]"u8), receiver);
                 else if ((indexType.Flags & TypeFlags.StringOrNumberLiteral) != 0)
                     reason = CheckerDiagnostic.Create(node, Messages.Property_0_does_not_exist_on_type_1,
                         MappedMembers.PropertyName(indexType), receiver);

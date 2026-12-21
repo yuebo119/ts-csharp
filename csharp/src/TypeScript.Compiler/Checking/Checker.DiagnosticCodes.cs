@@ -233,7 +233,6 @@ internal sealed partial class Checker
             && (file.CheckJsDirective?.Enabled ?? program.Symbols.Program.Configuration.Options.CheckJs ?? false))
             foreach (var diagnostic in file.JSDocDiagnostics)
                 diagnostics.Add(diagnostic with { FileName = file.FileName });
-        diagnostics = diagnostics.Distinct(DiagnosticEqualityComparer.Instance).ToList();
         bool plainJavaScript = (file.Flags & NodeFlags.JavaScriptFile) != 0 && file.CheckJsDirective?.Enabled != true
             && program.Symbols.Program.Configuration.Options.CheckJs != true;
         if (plainJavaScript)
