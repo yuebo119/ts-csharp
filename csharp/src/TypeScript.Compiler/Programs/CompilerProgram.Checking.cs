@@ -8,6 +8,6 @@ public sealed partial class CompilerProgram
     // while sharing this program's immutable syntax and binding.
     internal ValueTask<Checker> CreateCheckerAsync(CancellationToken cancellation = default) => Checker.CreateAsync(this, cancellation);
 
-    internal ValueTask<CheckerPool> CreateCheckerPoolAsync(bool singleThreaded = false, CancellationToken cancellation = default, bool reverseOrder = false)
-        => CheckerPool.CreateAsync(this, singleThreaded, cancellation, reverseOrder);
+    internal ValueTask<CheckerPool> CreateCheckerPoolAsync(bool singleThreaded = false, CancellationToken cancellation = default, bool reverseOrder = false, bool typesFirst = false)
+        => CheckerPool.CreateAsync(this, singleThreaded, cancellation, reverseOrder, typesFirst);
 }

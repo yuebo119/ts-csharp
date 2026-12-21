@@ -27,12 +27,14 @@ internal sealed class CheckerPool
     private readonly Dictionary<SourceFileNode, int> associations;
     private readonly List<int>[] filesByChecker;
     private readonly bool reverseOrder;
+    private readonly bool typesFirst;
 
-    private CheckerPool(CompilerProgram program, Checker[] checkers, int[] assignments, bool reverseOrder)
+    private CheckerPool(CompilerProgram program, Checker[] checkers, int[] assignments, bool reverseOrder, bool typesFirst)
     {
         this.program = program;
         this.checkers = checkers;
         this.reverseOrder = reverseOrder;
+        this.typesFirst = typesFirst;
         gates = checkers.Select(_ => new SemaphoreSlim(1, 1)).ToArray();
         associations = new(program.SourceFiles.Count);
         filesByChecker = checkers.Select(_ => new List<int>()).ToArray();
@@ -49,7 +51,7 @@ internal sealed class CheckerPool
     internal int Count => checkers.Length;
 
     internal static async ValueTask<CheckerPool> CreateAsync(CompilerProgram program, bool singleThreaded,
-        CancellationToken cancellation = default, bool reverseOrder = false)
+        CancellationToken cancellation = default, bool reverseOrder = false, bool typesFirst = false)
     {
         cancellation.ThrowIfCancellationRequested();
         using var capture = CompilationCapture.Measure("phase:checkConstruct"u8, traced: false);
@@ -63,7 +65,7 @@ internal sealed class CheckerPool
             await Task.WhenAll(Enumerable.Range(0, count).Select(index => Task.Run(async () =>
                 checkers[index] = await program.CreateCheckerAsync(cancellation), cancellation)));
         cancellation.ThrowIfCancellationRequested();
-        return new(program, checkers, assignments, reverseOrder);
+        return new(program, checkers, assignments, reverseOrder, typesFirst);
     }
 
     internal int OwnerOf(SourceFileNode file) => associations.TryGetValue(file, out int owner)
@@ -128,6 +130,41 @@ internal sealed class CheckerPool
             using (CompilationCapture.Measure("phase:partition"u8, traced: false))
             using (CompilationCapture.Measure(Utf8String.FromString("phase:partition#" + index), traced: false))
             {
+                if (typesFirst)
+                {
+                    // Go harness checkorder=typesfirst: before checking files in program order,
+                    // query every node of every file in reverse order so checker caches are
+                    // populated in that order.
+                    var ordered = filesByChecker[index].AsEnumerable();
+                    if (reverseOrder) ordered = ordered.Reverse();
+                    foreach (int i in ordered)
+                    {
+                        var file = program.SourceFiles[i].Syntax;
+                        if (selected is not null && !selected.Contains(file) || checker.SkipProgramFile(file))
+                            continue;
+                        foreach (var node in file.DescendantsAndSelf())
+                        {
+                            cancellation.ThrowIfCancellationRequested();
+                            if ((node.Flags & NodeFlags.Reparsed) != 0)
+                                continue;
+                            if (node is TypeScript.Compiler.Ast.IdentifierNode or CallExpressionNode or NewExpressionNode
+                                or PropertyAccessExpressionNode or ElementAccessExpressionNode or BinaryExpressionNode)
+                            {
+                                await checker.GetTypeAtLocationAsync(node, cancellation).ConfigureAwait(false);
+                                if (node is TypeScript.Compiler.Ast.IdentifierNode)
+                                {
+                                    var symbol = await checker.GetSymbolAtLocationAsync(node, cancellation).ConfigureAwait(false);
+                                    if (symbol is not null)
+                                        await checker.GetTypeOfSymbolAtLocationAsync(symbol, node, cancellation).ConfigureAwait(false);
+                                }
+                                else
+                                    await checker.GetSymbolAtLocationAsync(node, cancellation).ConfigureAwait(false);
+                            }
+                            if (node is CallExpressionNode or NewExpressionNode)
+                                await checker.GetResolvedSignatureAsync(node, cancellation).ConfigureAwait(false);
+                        }
+                    }
+                }
                 foreach (int i in filesByChecker[index])
                 {
                     var file = program.SourceFiles[i].Syntax;
