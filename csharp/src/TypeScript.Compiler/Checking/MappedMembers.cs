@@ -26,6 +26,8 @@ internal interface IMappedMemberHost : IMappedTypeHost
 
     bool IsReadonly(Symbol symbol);
 
+    bool IsNonPublic(Symbol symbol);
+
     ValueTask<IndexInfo?> ApplicableIndexAsync(Type type, Type key, CancellationToken cancellation);
 
     ValueTask<bool> IsAssignableAsync(Type source, Type target, CancellationToken cancellation);
@@ -257,14 +259,6 @@ internal sealed class MappedMembers(TypeContext context, TypeAlgebra algebra, Ty
                             mapping.SyntheticOrigin = original;
                             if (linkDeclarations)
                                 property.DeclarationList = property.DeclarationList.AddRange(original.Declarations);
-                            // The mapped member stands in for the original property in relation
-                            // checks: access-modifier queries only read a declaration's modifiers
-                            // when the symbol has both a value declaration and a class parent, so
-                            // carrying both keeps private/protected on the same declaration as the
-                            // source side (IsReadonly skips the declaration branch for Mapped
-                            // members, so the copied declaration cannot leak readonly-ness).
-                            property.ValueDeclaration = original.ValueDeclaration;
-                            property.Parent = original.Parent;
                         }
                     }
                     else if (await ValidIndexKeyAsync(name, cancellation).ConfigureAwait(false) || (name.Flags & (F.Any | F.Enum)) != 0)
@@ -371,7 +365,11 @@ internal sealed class MappedMembers(TypeContext context, TypeAlgebra algebra, Ty
     {
         context.RequireOwned(type);
         foreach (var property in await host.PropertiesAsync(type, cancellation).ConfigureAwait(false))
+        {
+            if (host.IsNonPublic(property))
+                continue;
             await action(await host.PropertyNameTypeAsync(property, cancellation).ConfigureAwait(false)).ConfigureAwait(false);
+        }
         if ((type.Flags & F.Any) != 0)
             await action(context.StringType).ConfigureAwait(false);
         else

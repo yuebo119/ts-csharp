@@ -754,7 +754,7 @@ internal sealed class ExpressionContexts(TypeContext context, TypeAlgebra algebr
             bool regularLiteral = context.TraceRecorder is null && node.Kind is SyntaxKind.NumericLiteral or SyntaxKind.StringLiteral
                 or SyntaxKind.NoSubstitutionTemplateLiteral or SyntaxKind.BigIntLiteral
                 or SyntaxKind.TrueKeyword or SyntaxKind.FalseKeyword;
-            var type = await (regularLiteral
+            Type type = await (regularLiteral
                 ? host.CheckExpressionRegularLiteralAsync(node, mode, cancellation)
                 : host.CheckExpressionAsync(node, mode, cancellation)).ConfigureAwait(false);
             Diagnostics.CompilationCapture.Report(Diagnostics.AllocationProbes.ObjectCheckExpr, checkMark);
@@ -766,7 +766,7 @@ internal sealed class ExpressionContexts(TypeContext context, TypeAlgebra algebr
             if (node is AsExpressionNode or TypeAssertionNode)
                 return type;
             Diagnostics.CompilationCapture.ProbeMark contextualMark = Diagnostics.CompilationCapture.Mark();
-            var contextual = await InstantiateAsync(
+            Type? contextual = await InstantiateAsync(
                 await GetAsync(node, cancellation: cancellation).ConfigureAwait(false),
                 node,
                 0,

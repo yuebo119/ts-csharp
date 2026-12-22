@@ -140,12 +140,11 @@ internal sealed partial class Checker : ITypePropertyHost, ITypeViewHost, ICompo
     public bool IsReadonly(Symbol symbol)
     {
         return (symbol.CheckFlags & CheckFlags.Readonly) != 0
-            // A mapped member's readonly-ness is decided when the member is created (the mapped
-            // type bakes the original modifier into CheckFlags.Readonly, see MappedMembers). Its
-            // value declaration is carried for access-modifier queries, so the declaration branch
-            // below would misread the *original* declaration's readonly and reject writes that the
-            // reference implementation allows (measured: 244 spurious TS2540s on a real project).
-            || (symbol.CheckFlags & CheckFlags.Mapped) == 0
+            // Mapped and synthetic members derive their readonly-ness from CheckFlags.Readonly.
+            // Their declarations are carried for access-modifier queries, so reading the original
+            // declaration here would resurrect a readonly modifier that the mapped/synthetic member
+            // no longer has (e.g. -readonly mapped types over union properties).
+            || (symbol.CheckFlags & (CheckFlags.Mapped | CheckFlags.Synthetic)) == 0
             && ((symbol.Flags & SymbolFlags.Property) != 0
                 && symbol.ValueDeclaration is { } declaration
                 && SemanticSyntax.HasModifier(declaration, SyntaxKind.ReadonlyKeyword)

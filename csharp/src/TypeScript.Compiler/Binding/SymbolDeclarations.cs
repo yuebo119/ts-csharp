@@ -117,6 +117,32 @@ public readonly struct SymbolDeclarations : IReadOnlyList<SyntaxNode>
 
     public SyntaxNode? FirstOrDefault() => Length == 0 ? null : this[0];
 
+    public SyntaxNode? LastOrDefault()
+    {
+        return Data switch
+        {
+            SyntaxNode[] nodes => nodes.Length == 0 ? null : nodes[^1],
+            SyntaxNode single => single,
+            _ => null
+        };
+    }
+
+    public SyntaxNode? LastOrDefault(Func<SyntaxNode, bool> predicate)
+    {
+        switch (Data)
+        {
+            case SyntaxNode single:
+                return predicate(single) ? single : null;
+            case SyntaxNode[] nodes:
+                for (int i = nodes.Length - 1; i >= 0; i--)
+                    if (predicate(nodes[i]))
+                        return nodes[i];
+                return null;
+            default:
+                return null;
+        }
+    }
+
     public SyntaxNode? FirstOrDefault(Func<SyntaxNode, bool> predicate)
     {
         foreach (var node in this)

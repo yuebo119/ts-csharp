@@ -42,6 +42,10 @@ internal sealed partial class TypeInference
             return false;
         if (bound is ConditionalType conditional)
             bound = await constraints.DefaultConditionalConstraintAsync(conditional, cancellation).ConfigureAwait(false);
+        cancellation.ThrowIfCancellationRequested();
+        const TypeFlags primitiveFlags = TypeFlags.Primitive | TypeFlags.Index | TypeFlags.TemplateLiteral | TypeFlags.StringMapping;
+        if (bound is not UnionOrIntersectionType)
+            return (bound.Flags & primitiveFlags) != 0;
         var pending = new Stack<Type>();
         pending.Push(bound);
         while (pending.TryPop(out var type))

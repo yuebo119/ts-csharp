@@ -161,6 +161,9 @@ internal sealed class FunctionContexts(TypeContext context, CheckerLinks links, 
 
     private bool Resolving(Signature signature)
     {
+        if (signature.Composite is null)
+            return signature.ResolvedReturnType is null
+                && resolutions.FindCycleStart(signature, TypeSystemPropertyName.ResolvedReturnType) >= 0;
         var pending = new Stack<Signature>();
         pending.Push(signature);
         while (pending.TryPop(out var current))

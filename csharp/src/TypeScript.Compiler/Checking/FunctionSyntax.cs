@@ -34,10 +34,26 @@ internal static class FunctionSyntax
                 && ((node.Flags | (symbols?.Binding(node)?.Get(node)?.Flags ?? 0)) & NodeFlags.ContainsThis) != 0
                 && !(parameters.FirstOrDefault() is ParameterDeclarationNode { Name: IdentifierNode { Text.Span: var matchedText } } && matchedText.SequenceEqual("this"u8)));
 
+    [ThreadStatic]
+    private static Stack<SyntaxNode>? sensitivePending;
+
     internal static bool Sensitive(SyntaxNode node, CheckerSymbols? symbols = null)
     {
-        var pending = new Stack<SyntaxNode>();
-        pending.Push(node);
+        var pending = sensitivePending ??= new Stack<SyntaxNode>();
+        pending.Clear();
+        try
+        {
+            pending.Push(node);
+            return SensitiveCore(pending, symbols);
+        }
+        finally
+        {
+            pending.Clear();
+        }
+    }
+
+    private static bool SensitiveCore(Stack<SyntaxNode> pending, CheckerSymbols? symbols)
+    {
         while (pending.TryPop(out var current))
         {
             switch (current)

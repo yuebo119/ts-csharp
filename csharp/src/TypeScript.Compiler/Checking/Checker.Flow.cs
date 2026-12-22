@@ -92,6 +92,8 @@ internal sealed partial class Checker : IFlowTypeHost, IFlowReferenceHost, IFlow
     {
         BeforeFlowExpression?.Invoke(node);
         cancellation.ThrowIfCancellationRequested();
+        if (await QuickExpressionTypeAsync(node, cancellation) is { } quick)
+            return quick;
         return await FlowTypes.ExpressionAsync(node, () => Expressions.CheckAsync(node, CheckMode.TypeOnly, cancellation), cancellation);
     }
 
@@ -172,7 +174,7 @@ internal sealed partial class Checker : IFlowTypeHost, IFlowReferenceHost, IFlow
     }
 
     public async ValueTask<Type> NonNullExpressionAsync(SyntaxNode node, CancellationToken cancellation)
-        => await NonNullAsync(await ExpressionAsync(node, cancellation), node, cancellation);
+        => await NonNullAsync(await Expressions.CheckAsync(node, cancellation: cancellation), node, cancellation);
 
     public ValueTask<IReadOnlyList<Signature>> CallSignaturesAsync(Type type, CancellationToken cancellation) =>
         SignaturesAsync(type, false, cancellation);

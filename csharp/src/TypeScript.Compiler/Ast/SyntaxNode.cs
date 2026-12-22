@@ -44,7 +44,21 @@ public abstract class SyntaxNode
     public int Pos { get; set; } = -1;
     public int End { get; set; } = -1;
     public SyntaxNode? Parent { get; internal set; }
-    internal int CachedIdentityHash() => RuntimeHelpers.GetHashCode(this);
+    // Stable per-node identity hash for reference-keyed tables. Position, extent, kind and owning
+    // bound file avoid a runtime GetHashCode call on the checker's hottest map probes; reference
+    // equality still decides collisions.
+    internal int CachedIdentityHash()
+    {
+        unchecked
+        {
+            uint hash = (uint)Pos;
+            hash = hash * 0x9E3779B1u + (uint)End;
+            hash = hash * 0x85EBCA6Bu + (uint)Kind;
+            hash = hash * 0xC2B2AE35u + (uint)BindingId;
+            hash ^= hash >> 16;
+            return (int)hash;
+        }
+    }
 
     private sealed class OverflowBindingId(int value)
     {

@@ -32,7 +32,7 @@ internal sealed partial class Checker
             try
             {
                 // Report on the first interface declaration, independently of which declaration is checked first.
-                var firstInterface = symbol.Declarations.OfType<InterfaceDeclarationNode>().FirstOrDefault() ?? node;
+                var firstInterface = symbol.Declarations.FirstOfType<InterfaceDeclarationNode>() ?? node;
                 var nameNode = firstInterface.Name ?? node.Name!;
                 var withThis = await Bases.WithThisAsync(type, null, cancellation: cancellation).ConfigureAwait(false);
                 var bases = await Bases.GetAsync(type, cancellation).ConfigureAwait(false);

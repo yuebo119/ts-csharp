@@ -501,18 +501,19 @@ internal sealed partial class CallResolution(TypeContext context, CheckerLinks l
         {
             if (args[i].Kind == SyntaxKind.OmittedExpression)
                 continue;
-            var type = await parameters.AtAsync(signature, i, cancellation).ConfigureAwait(false);
-            var arg = await contexts.CheckWithAsync(args[i], type, mode: mode, cancellation: cancellation).ConfigureAwait(false);
+            Type type = await parameters.AtAsync(signature, i, cancellation).ConfigureAwait(false);
+            Type arg = await contexts.CheckWithAsync(args[i], type, mode: mode, cancellation: cancellation).ConfigureAwait(false);
             if ((mode & CheckMode.SkipContextSensitive) != 0)
                 arg = await objects.RegularAsync(arg, cancellation).ConfigureAwait(false);
-            if (!await host.ArgumentRelatedAsync(
+            bool argRelated = await host.ArgumentRelatedAsync(
                 arg,
                 type,
                 relation,
                 report ? EffectiveNode(args[i]) : null,
                 EffectiveNode(args[i]),
                 headCode,
-                cancellation).ConfigureAwait(false))
+                cancellation).ConfigureAwait(false);
+            if (!argRelated)
             {
                 if (report)
                     await host.MissingAwaitInfoAsync(args[i], arg, type, relation, cancellation).ConfigureAwait(false);

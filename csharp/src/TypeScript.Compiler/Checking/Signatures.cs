@@ -240,7 +240,7 @@ internal sealed class Signatures(TypeContext context, CheckerLinks links, Checke
             return await host.TypeFromNodeAsync(type, cancellation).ConfigureAwait(false);
         if (declaration is GetAccessorDeclarationNode && await host.BindableNameAsync(declaration, cancellation).ConfigureAwait(false))
         {
-            var setter = symbols.Declaration(declaration)?.Declarations.OfType<SetAccessorDeclarationNode>().FirstOrDefault();
+            var setter = symbols.Declaration(declaration)?.Declarations.FirstOfType<SetAccessorDeclarationNode>();
             return SymbolTypes.Annotation(setter) is { } annotation
                 ? await host.TypeFromNodeAsync(annotation, cancellation).ConfigureAwait(false)
                 : null;

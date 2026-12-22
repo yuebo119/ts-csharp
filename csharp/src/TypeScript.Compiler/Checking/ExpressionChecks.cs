@@ -74,39 +74,54 @@ internal sealed class ExpressionChecks(TypeContext context, TypeFactQueries fact
                 semantics == 1 ? DiagnosticCode.ThisKindOfExpressionIsAlwaysTruthy : DiagnosticCode.ThisKindOfExpressionIsAlwaysFalsy);
     }
 
-    internal async ValueTask<int> SyntacticTruthinessAsync(SyntaxNode node, CancellationToken cancellation = default)
+    internal ValueTask<int> SyntacticTruthinessAsync(SyntaxNode node, CancellationToken cancellation = default)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        var current = SkipOuter(node);
+        if (current is not ConditionalExpressionNode)
+            return TruthinessLeafAsync(current, cancellation);
+        return SyntacticTruthinessSlowAsync(current, cancellation);
+    }
+
+    private async ValueTask<int> SyntacticTruthinessSlowAsync(SyntaxNode current, CancellationToken cancellation)
     {
         var pending = new Stack<SyntaxNode>();
-        pending.Push(node);
+        pending.Push(current);
         int result = 0;
-        while (pending.TryPop(out var current))
+        while (pending.TryPop(out var next))
         {
             cancellation.ThrowIfCancellationRequested();
-            current = SkipOuter(current);
-            if (current is ConditionalExpressionNode conditional)
+            next = SkipOuter(next);
+            if (next is ConditionalExpressionNode conditional)
             {
                 pending.Push(conditional.WhenFalse!);
                 pending.Push(conditional.WhenTrue!);
                 continue;
             }
-            result |= current switch
-            {
-                NumericLiteralNode number => (number.Text.Span.SequenceEqual("0"u8) || number.Text.Span.SequenceEqual("1"u8)) ? 3 : 1,
-                StringLiteralNode text => text.Text.Length != 0 ? 1 : 2,
-                NoSubstitutionTemplateLiteralNode text => text.Text.Length != 0 ? 1 : 2,
-                {
-                    Kind: SyntaxKind.ArrayLiteralExpression or SyntaxKind.ArrowFunction or SyntaxKind.BigIntLiteral
-                        or SyntaxKind.ClassExpression
-                    or SyntaxKind.FunctionExpression or SyntaxKind.JsxElement or SyntaxKind.JsxSelfClosingElement or SyntaxKind.ObjectLiteralExpression
-                    or SyntaxKind.RegularExpressionLiteral
-                } => 1,
-                { Kind: SyntaxKind.VoidExpression or SyntaxKind.NullKeyword } => 2,
-                IdentifierNode identifier when await host.UndefinedIdentifierAsync(identifier, cancellation).ConfigureAwait(false) => 2,
-                _ => 3
-            };
+            result |= await TruthinessLeafAsync(next, cancellation).ConfigureAwait(false);
         }
         return result;
     }
+
+    private ValueTask<int> TruthinessLeafAsync(SyntaxNode current, CancellationToken cancellation) => current switch
+    {
+        NumericLiteralNode number => ValueTask.FromResult(
+            (number.Text.Span.SequenceEqual("0"u8) || number.Text.Span.SequenceEqual("1"u8)) ? 3 : 1),
+        StringLiteralNode text => ValueTask.FromResult(text.Text.Length != 0 ? 1 : 2),
+        NoSubstitutionTemplateLiteralNode text => ValueTask.FromResult(text.Text.Length != 0 ? 1 : 2),
+        {
+            Kind: SyntaxKind.ArrayLiteralExpression or SyntaxKind.ArrowFunction or SyntaxKind.BigIntLiteral
+                or SyntaxKind.ClassExpression
+            or SyntaxKind.FunctionExpression or SyntaxKind.JsxElement or SyntaxKind.JsxSelfClosingElement or SyntaxKind.ObjectLiteralExpression
+            or SyntaxKind.RegularExpressionLiteral
+        } => ValueTask.FromResult(1),
+        { Kind: SyntaxKind.VoidExpression or SyntaxKind.NullKeyword } => ValueTask.FromResult(2),
+        IdentifierNode identifier => UndefinedTruthinessAsync(identifier, cancellation),
+        _ => ValueTask.FromResult(3)
+    };
+
+    private async ValueTask<int> UndefinedTruthinessAsync(IdentifierNode identifier, CancellationToken cancellation) =>
+        await host.UndefinedIdentifierAsync(identifier, cancellation).ConfigureAwait(false) ? 2 : 3;
 
     internal static SyntaxNode SkipOuter(SyntaxNode node)
     {
@@ -202,13 +217,27 @@ internal sealed class ExpressionChecks(TypeContext context, TypeFactQueries fact
     {
         if (!ConstantEvaluator.EntityName(node))
             return null;
-        var names = new Stack<Utf8String>();
-        while (node is PropertyAccessExpressionNode { Name: IdentifierNode name } property)
+        if (node is IdentifierNode identifier)
+            return identifier.Text;
+        int count = 1;
+        var current = node;
+        while (current is PropertyAccessExpressionNode { Name: IdentifierNode } property)
         {
-            names.Push(name.Text);
-            node = property.Expression!;
+            count++;
+            current = property.Expression!;
         }
-        names.Push(((IdentifierNode)node).Text);
+        var names = new Utf8String[count];
+        current = node;
+        for (int i = count - 1; i >= 0; i--)
+        {
+            if (current is PropertyAccessExpressionNode { Name: IdentifierNode name } property)
+            {
+                names[i] = name.Text;
+                current = property.Expression!;
+            }
+            else
+                names[i] = ((IdentifierNode)current).Text;
+        }
         return Utf8String.Join((byte)'.', names);
     }
 }

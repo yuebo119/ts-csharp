@@ -91,7 +91,7 @@ internal sealed partial class CheckerEnvironment
         if (SemanticChecker is { } checker)
             return await checker.AdjustModuleAsync(module, target, declaration, specifier, cancellation).ConfigureAwait(false);
         if ((target.Flags & S.Module) == 0 || Symbols.Program.Configuration.Options.ESModuleInterop == true
-            || module.Declarations.OfType<SourceFileNode>().Any(f => f.ScriptKind is ScriptKind.JS or ScriptKind.JSX))
+            || module.Declarations.AnyOfType<SourceFileNode>(f => f.ScriptKind is ScriptKind.JS or ScriptKind.JSX))
             throw new InvalidOperationException("Checker requires ES module wrapper/type evaluation");
         if (specifier.Parent is ImportDeclarationNode { ImportClause.NamedBindings: NamespaceImportNode }
             && target.Exports.TryGetValue(Utf8Literals.Default, out var defaultExport)

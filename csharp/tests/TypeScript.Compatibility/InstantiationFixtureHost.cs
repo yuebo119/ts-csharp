@@ -248,6 +248,9 @@ internal sealed class InstantiationFixtureHost : ITypeInstantiationHost, ITupleT
 
     public bool IsReadonly(Symbol symbol) => source?.IsReadonly(symbol) ?? (symbol.CheckFlags & CheckFlags.Readonly) != 0;
 
+    public bool IsNonPublic(Symbol symbol) =>
+        (symbol.CheckFlags & (CheckFlags.ContainsPrivate | CheckFlags.ContainsProtected)) != 0;
+
     public async ValueTask<IndexInfo?> ApplicableIndexAsync(Type type, Type key, CancellationToken cancellation)
     {
         if (source is not null)

@@ -161,7 +161,7 @@ internal sealed partial class CheckerEnvironment(TypeContext context, CheckerLin
     {
         if (SemanticChecker is { } checker)
             return checker.ModuleImportAttributesAsync(symbol, cancellation);
-        if (symbol.Declarations.OfType<ModuleDeclarationNode>().Any(d => d.Attributes is not null))
+        if (symbol.Declarations.AnyOfType<ModuleDeclarationNode>(d => d.Attributes is not null))
             throw new InvalidOperationException("Checker requires import attribute type resolution");
         return ValueTask.FromResult<Type>(context.EmptyObjectType);
     }

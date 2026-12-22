@@ -160,7 +160,7 @@ public sealed partial class ModuleResolver
 
             void Add(Utf8String file, Utf8String specifier, EntrypointEnding ending, HashSet<Utf8String>? include = null, HashSet<Utf8String>? exclude = null)
             {
-                var real = fs.RealPath(file);
+                var real = resolver.RealPathCached(file);
                 result.Add(new(real == file ? default : file, real, specifier, ending, include, exclude));
             }
         }

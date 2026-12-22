@@ -146,7 +146,7 @@ public sealed partial class LanguageServiceDocument
         if (node is IdentifierNode id && id.Text == "default"u8 && symbol.Parent is { } parentSymbol && (parentSymbol.Flags & SymbolFlags.Module) != 0)
             return RenameError(Messages.You_cannot_rename_this_element);
         var target = symbol;
-        if (!preferences.UseAliasesForRename && (symbol.Flags & SymbolFlags.Alias) != 0 && symbol.Declarations.OfType<ImportSpecifierNode>().FirstOrDefault() is { PropertyName: null })
+        if (!preferences.UseAliasesForRename && (symbol.Flags & SymbolFlags.Alias) != 0 && symbol.Declarations.FirstOfType<ImportSpecifierNode>() is { PropertyName: null })
             target = await checker.GetAliasedSymbolAsync(symbol, cancellation);
         var package = RenamePackage(file.FileName);
         foreach (var declaration in target.Declarations)
@@ -163,7 +163,7 @@ public sealed partial class LanguageServiceDocument
             var specifier = R.Text(node);
             if (!Resolution.ModuleResolver.Relative(specifier)) return RenameError(Messages.You_cannot_rename_a_module_via_a_global_import);
             if (!capabilities.DocumentChanges || !capabilities.RenameResourceOperations) return RenameError(Messages.File_rename_is_not_supported_by_the_editor);
-            if (symbol.Declarations.OfType<SourceFileNode>().FirstOrDefault() is not { } module) return null;
+            if (symbol.Declarations.FirstOfType<SourceFileNode>() is not { } module) return null;
             var path = module.FileName;
             if (!specifier.EndsWith("/index"u8, StringComparison.Ordinal) && !specifier.EndsWith("/index.js"u8, StringComparison.Ordinal))
             {

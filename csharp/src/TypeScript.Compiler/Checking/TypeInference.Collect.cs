@@ -4,32 +4,57 @@ namespace TypeScript.Compiler.Checking;
 
 internal sealed partial class TypeInference
 {
-    private sealed class State(InferenceContext inference, Type source, Type target, InferencePriority priority, bool contravariant)
+    private sealed class State
     {
-        internal InferenceContext Context { get; } = inference;
-        internal Type OriginalSource { get; } = source;
-        internal Type OriginalTarget { get; } = target;
-        internal InferencePriority Priority { get; set; } = priority;
-        internal InferencePriority InferencePriority { get; set; } = InferencePriority.MaxValue;
-        internal bool Contravariant { get; set; } = contravariant;
-        internal bool Bivariant { get; set; }
-        internal Type? PropagationType { get; set; }
-        internal ExpandingFlags Expanding { get; set; }
+        internal InferenceContext Context = null!;
+        internal Type OriginalSource = null!;
+        internal Type OriginalTarget = null!;
+        internal InferencePriority Priority;
+        internal InferencePriority InferencePriority;
+        internal bool Contravariant;
+        internal bool Bivariant;
+        internal Type? PropagationType;
+        internal ExpandingFlags Expanding;
         internal Dictionary<(uint Source, uint Target, InferencePriority Priority, bool Contravariant, bool Bivariant), InferencePriority> Visited { get; } = [];
         internal List<Type> Sources { get; } = [];
         internal List<Type> Targets { get; } = [];
+
+        internal void Reset(InferenceContext inference, Type source, Type target, InferencePriority priority, bool contravariant)
+        {
+            Context = inference;
+            OriginalSource = source;
+            OriginalTarget = target;
+            Priority = priority;
+            InferencePriority = InferencePriority.MaxValue;
+            Contravariant = contravariant;
+            Bivariant = false;
+            PropagationType = null;
+            Expanding = 0;
+            if (Visited.Count != 0) Visited.Clear();
+            if (Sources.Count != 0) Sources.Clear();
+            if (Targets.Count != 0) Targets.Clear();
+        }
     }
+
+    private readonly Stack<State> statePool = [];
 
     internal async ValueTask InferAsync(InferenceContext inference, Type source, Type target, InferencePriority priority = 0,
         bool contravariant = false, CancellationToken cancellation = default)
     {
         context.RequireOwned(source);
         context.RequireOwned(target);
-        await inference.RunAsync(async () =>
+        var state = statePool.Count != 0 ? statePool.Pop() : new State();
+        state.Reset(inference, source, target, priority, contravariant);
+        try
         {
-            await FromAsync(new(inference, source, target, priority, contravariant), source, target, cancellation).ConfigureAwait(false);
-            return true;
-        }, cancellation).ConfigureAwait(false);
+            cancellation.ThrowIfCancellationRequested();
+            await FromAsync(state, source, target, cancellation).ConfigureAwait(false);
+            cancellation.ThrowIfCancellationRequested();
+        }
+        finally
+        {
+            statePool.Push(state);
+        }
     }
 
     private async ValueTask FromAsync(State state, Type source, Type target, CancellationToken cancellation)
@@ -123,8 +148,10 @@ internal sealed partial class TypeInference
                         return;
                     if (state.Priority < info.Priority)
                     {
-                        info.Candidates = [];
-                        info.ContraCandidates = [];
+                        if (info.Candidates.Count != 0)
+                            info.Candidates.Clear();
+                        if (info.ContraCandidates.Count != 0)
+                            info.ContraCandidates.Clear();
                         info.TopLevel = true;
                         info.Priority = state.Priority;
                     }
@@ -356,17 +383,43 @@ internal sealed partial class TypeInference
         }
     }
 
-    private static InferenceInfo? Info(State state, Type type) => (type.Flags & TypeFlags.TypeVariable) != 0
-        ? state.Context.Inferences.FirstOrDefault(i => i.Parameter == NonDistributed(type)) : null;
+    private static InferenceInfo? Info(State state, Type type)
+    {
+        if ((type.Flags & TypeFlags.TypeVariable) == 0)
+            return null;
+        var parameter = NonDistributed(type);
+        var inferences = state.Context.Inferences;
+        for (int i = 0; i < inferences.Length; i++)
+            if (inferences[i].Parameter == parameter)
+                return inferences[i];
+        return null;
+    }
 
-    private bool Blocked(Type type) => type.Symbol?.Declarations.Any(host.SkipDirectInference) == true;
+    private bool Blocked(Type type)
+    {
+        if (type.Symbol is not { } symbol)
+            return false;
+        return SkippedInference(symbol);
+    }
+
+    private bool SkippedInference(Binding.Symbol symbol)
+    {
+        var declarations = symbol.Declarations;
+        for (int i = 0; i < declarations.Length; i++)
+            if (host.SkipDirectInference(declarations[i]))
+                return true;
+        return false;
+    }
 
     private static Type NonDistributed(Type type) => type is TypeParameter parameter ? parameter.NonDistributed : type;
 
     private static bool NoInfer(Type type) =>
         type is SubstitutionType substitution && (substitution.Constraint.Flags & TypeFlags.Unknown) != 0;
 
-    private static IReadOnlyList<Type> Parts(Type type) => type is UnionType union ? union.Types : [type];
+    private static IReadOnlyList<Type> Parts(Type type)
+    {
+        return type is UnionType union ? union.Types : [type];
+    }
 
     private static bool Literal(Type type) => (type.Flags & TypeFlags.Boolean) != 0 || (type.Flags & TypeFlags.Unit) != 0
             || type is UnionType union

@@ -202,7 +202,7 @@ internal sealed partial class Checker
         if (AccessorSyntaxAnnotation(node) is { } annotation)
             return await EquivalentReturnAnnotationAsync(annotation, type, cancellation);
         var getter = node as GetAccessorDeclarationNode
-            ?? program.Symbols.Binding(node)?.Get(node)?.Symbol?.Declarations.OfType<GetAccessorDeclarationNode>().FirstOrDefault();
+            ?? program.Symbols.Binding(node)?.Get(node)?.Symbol?.Declarations.FirstOfType<GetAccessorDeclarationNode>();
         if (getter is null)
             return false;
         return SingleReturnExpression(getter, cancellation) is { } expression
@@ -286,7 +286,7 @@ internal sealed partial class Checker
             return await EquivalentReturnAnnotationAsync(annotation, type, cancellation)
                 ? await RecoverAnnotationSyntaxAsync(annotation, state, cancellation) : null;
         var getter = declaration as GetAccessorDeclarationNode
-            ?? program.Symbols.Binding(declaration)?.Get(declaration)?.Symbol?.Declarations.OfType<GetAccessorDeclarationNode>().FirstOrDefault();
+            ?? program.Symbols.Binding(declaration)?.Get(declaration)?.Symbol?.Declarations.FirstOfType<GetAccessorDeclarationNode>();
         return getter is null ? null : await RecoverReturnSyntaxAsync(await Signatures.FromDeclarationAsync(getter, cancellation),
             type, null, state, cancellation);
     }

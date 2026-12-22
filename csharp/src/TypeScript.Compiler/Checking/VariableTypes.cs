@@ -154,7 +154,7 @@ internal sealed class VariableTypes(TypeContext context, TypeAlgebra algebra, Ty
                 return null;
             if (parameter.Parent is SetAccessorDeclarationNode setter
                 && await host.BindableNameAsync(setter, cancellation).ConfigureAwait(false)
-                && symbols.Declaration(setter)?.Declarations.OfType<GetAccessorDeclarationNode>().FirstOrDefault() is { } getter)
+                && symbols.Declaration(setter)?.Declarations.FirstOfType<GetAccessorDeclarationNode>() is { } getter)
             {
                 var signature = await signatures.FromDeclarationAsync(getter, cancellation).ConfigureAwait(false);
                 if (parameter.Name is IdentifierNode { Text.Span: var matchedText } && matchedText.SequenceEqual("this"u8) && signature.ThisParameter is { } thisParameter)

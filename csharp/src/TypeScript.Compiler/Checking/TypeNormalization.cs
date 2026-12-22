@@ -46,10 +46,17 @@ internal sealed class TypeNormalization(TypeContext context, TypeAlgebra algebra
             else if (TypeConstraints.IsGenericTuple(type))
                 next = await TupleAsync((TypeReference)type, writing, cancellation).ConfigureAwait(false);
             else if (type is TypeReference reference && (type.ObjectFlags & ObjectFlags.Reference) != 0)
-                next = reference.Node is not null ? context.CreateTypeReference(
-                    (InterfaceType)reference.ReferencedType,
-                    (await references.TypeArgumentsAsync(reference, cancellation).ConfigureAwait(false)).ToArray())
-                    : await SingleBaseAsync(reference, cancellation).ConfigureAwait(false) ?? type;
+            {
+                if (reference.Node is null)
+                    next = await SingleBaseAsync(reference, cancellation).ConfigureAwait(false) ?? type;
+                else
+                {
+                    var arguments = await references.TypeArgumentsAsync(reference, cancellation).ConfigureAwait(false);
+                    next = context.CreateTypeReference(
+                        (InterfaceType)reference.ReferencedType,
+                        arguments is Type[] array ? array : arguments.ToArray());
+                }
+            }
             else if (type is UnionOrIntersectionType composite)
             {
                 next = await views.ReducedAsync(type, cancellation).ConfigureAwait(false);
@@ -136,7 +143,7 @@ internal sealed class TypeNormalization(TypeContext context, TypeAlgebra algebra
             var target = (InterfaceType)type.ReferencedType;
             if ((target.ObjectFlags & ObjectFlags.Class) != 0)
             {
-                var declaration = target.Symbol!.Declarations.OfType<ClassDeclarationNode>().FirstOrDefault();
+                var declaration = target.Symbol!.Declarations.FirstOfType<ClassDeclarationNode>();
                 var node = declaration?.HeritageClauses?.OfType<HeritageClauseNode>().FirstOrDefault(c => c.Token == SyntaxKind.ExtendsKeyword)?.Types?.FirstOrDefault();
                 if (node is ExpressionWithTypeArgumentsNode expression
                     && expression.Expression is not (IdentifierNode or PropertyAccessExpressionNode))

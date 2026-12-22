@@ -163,7 +163,7 @@ public sealed partial class ModuleResolver
             bool resolveSymlink = options.PreserveSymlinks != true
                 && fileName.Contains("/node_modules/"u8, StringComparison.OrdinalIgnoreCase)
                 && !Relative(name);
-            return CompilerPath.Normalize(resolveSymlink ? fs.RealPath(fileName) : fileName);
+            return CompilerPath.Normalize(resolveSymlink ? resolver.RealPathCached(fileName) : fileName);
         }
 
         private ResolvedModule? TryMappedProjectReferenceSource(Utf8String extensionless, Utf8String extension)
@@ -350,7 +350,7 @@ public sealed partial class ModuleResolver
             if (!file.IsResolved || package?.Name is not { } name || package.Version is not { } version)
                 return file;
             if (file.PackageId is not null) return file;
-            Utf8String path = CompilerPath.Normalize(fs.RealPath(package.Directory));
+            Utf8String path = CompilerPath.Normalize(resolver.RealPathCached(package.Directory));
             int index = path.LastIndexOf("/node_modules"u8, StringComparison.Ordinal);
             var peers = new Utf8StringBuilder();
             if (package.Get(Utf8Literals.PeerDependencies).ValueKind == JsonValueKind.Undefined)

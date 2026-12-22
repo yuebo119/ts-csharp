@@ -113,7 +113,7 @@ internal sealed partial class Checker
             var importArguments = arguments ?? await QualifiedTypeArgumentsAsync(chain, 0, state, cancellation);
             ReferenceResolutionMode mode = 0;
             var contextFile = state.Enclosing is null ? null : SemanticSyntax.Source(state.Enclosing);
-            var targetFile = chain[0].Declarations.OfType<SourceFileNode>().FirstOrDefault();
+            var targetFile = chain[0].Declarations.FirstOfType<SourceFileNode>();
             if ((program.Symbols.Program.ModuleResolutionKind == "node16"u8 || program.Symbols.Program.ModuleResolutionKind == "nodenext"u8)
                 && targetFile is not null && contextFile is not null
                 && program.Symbols.Program.ResolutionModeForUsage(targetFile, null) == ReferenceResolutionMode.Import

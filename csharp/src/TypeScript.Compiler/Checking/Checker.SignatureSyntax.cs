@@ -321,7 +321,7 @@ internal sealed partial class Checker
         bool preserveModifiers = false, bool preserveComments = false)
     {
         var f = state.Factory;
-        var declaration = symbol.Declarations.OfType<ParameterDeclarationNode>().FirstOrDefault();
+        var declaration = symbol.Declarations.FirstOfType<ParameterDeclarationNode>();
         var value = await Values.GetAsync(symbol, cancellation);
         bool optional = (symbol.CheckFlags & Binding.CheckFlags.OptionalParameter) != 0
             || declaration is not null && await OptionalSyntaxParameterAsync(declaration, cancellation);

@@ -17,12 +17,12 @@ internal sealed partial class Checker
         var key = (symbol, overrideMode);
         if (state.Modules.TryGetValue(key, out Utf8String cached))
             return cached;
-        var file = symbol.Declarations.OfType<SourceFileNode>().FirstOrDefault();
+        var file = symbol.Declarations.FirstOfType<SourceFileNode>();
         if (file is null)
             foreach (var declaration in symbol.Declarations)
                 if (await ExportEqualsContainerAsync(declaration, symbol, cancellation) is { } equivalent)
                 {
-                    file = equivalent.Declarations.OfType<SourceFileNode>().FirstOrDefault();
+                    file = equivalent.Declarations.FirstOfType<SourceFileNode>();
                     if (file is not null)
                         break;
                 }

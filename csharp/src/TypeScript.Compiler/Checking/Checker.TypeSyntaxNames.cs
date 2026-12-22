@@ -93,7 +93,7 @@ internal sealed partial class Checker
                     if (original is not null)
                         scope.Add(original.Name, original);
                 }
-                else if (parameter.Declarations.OfType<ParameterDeclarationNode>().FirstOrDefault()?.Name is BindingPatternNode pattern)
+                else if (parameter.Declarations.FirstOfType<ParameterDeclarationNode>()?.Name is BindingPatternNode pattern)
                 {
                     foreach (var element in pattern.DescendantsAndSelf().OfType<BindingElementNode>())
                         if (element.Name is IdentifierNode && program.Symbols.Declaration(element) is { } symbol)

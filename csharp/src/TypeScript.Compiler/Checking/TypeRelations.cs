@@ -21,6 +21,7 @@ internal sealed class TypeRelations(TypeContext context, TypeNormalization norma
 {
     private readonly Relation[] relations = Array.ConvertAll(Enum.GetValues<RelationKind>(), static kind => new Relation(kind));
     private readonly Stack<RelationSession>?[] availableSessions = new Stack<RelationSession>?[Enum.GetValues<RelationKind>().Length];
+    private readonly Func<Type, Type, CancellationToken, ValueTask> reportOverflow = host.ComplexityOverflowAsync;
     internal RelationState State { get; } = new();
 
     private RelationSession RentSession(RelationKind kind)
@@ -63,8 +64,8 @@ internal sealed class TypeRelations(TypeContext context, TypeNormalization norma
         cancellation.ThrowIfCancellationRequested();
         var session = RentSession(kind);
         var operation = Operation(session, kind, reportErrors: true);
-        using var captured = context.Capture?.Begin("checkTypes"u8, "structuredTypeRelatedTo"u8,
-            checker: context.TraceRecorder?.Index, sourceId: source.Id, targetId: target.Id, sampled: true);
+        using var captured = context.TraceRecorder is null ? null : context.Capture?.Begin("checkTypes"u8, "structuredTypeRelatedTo"u8,
+            checker: context.TraceRecorder.Index, sourceId: source.Id, targetId: target.Id, sampled: true);
         try
         {
             var result = await operation.CompareAsync(source, target, cancellation: cancellation).ConfigureAwait(false);
@@ -101,7 +102,7 @@ internal sealed class TypeRelations(TypeContext context, TypeNormalization norma
                 target,
                 ignoreReturn ? SignatureCheckMode.IgnoreReturnTypes : 0,
                 cancellation: cancellation).ConfigureAwait(false);
-            await session.CompleteAsync(sourceType, targetType, host.ComplexityOverflowAsync, cancellation).ConfigureAwait(false);
+            await session.CompleteAsync(sourceType, targetType, reportOverflow, cancellation).ConfigureAwait(false);
             return result != Ternary.False;
         }
         catch
@@ -209,12 +210,12 @@ internal sealed class TypeRelations(TypeContext context, TypeNormalization norma
         }
         var session = RentSession(kind);
         var operation = Operation(session, kind, reportErrors: false);
-        using var captured = context.Capture?.Begin("checkTypes"u8, "structuredTypeRelatedTo"u8,
-            checker: context.TraceRecorder?.Index, sourceId: source.Id, targetId: target.Id, sampled: true);
+        using var captured = context.TraceRecorder is null ? null : context.Capture?.Begin("checkTypes"u8, "structuredTypeRelatedTo"u8,
+            checker: context.TraceRecorder.Index, sourceId: source.Id, targetId: target.Id, sampled: true);
         try
         {
             var result = await operation.CompareAsync(source, target, cancellation: cancellation).ConfigureAwait(false);
-            await session.CompleteAsync(source, target, host.ComplexityOverflowAsync, cancellation).ConfigureAwait(false);
+            await session.CompleteAsync(source, target, reportOverflow, cancellation).ConfigureAwait(false);
             return result != Ternary.False;
         }
         catch

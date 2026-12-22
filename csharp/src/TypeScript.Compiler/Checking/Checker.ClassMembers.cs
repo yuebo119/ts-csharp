@@ -68,8 +68,8 @@ internal sealed partial class Checker
             && (flags & NodeFlags.HasImplicitReturn) != 0 && (flags & NodeFlags.HasExplicitReturn) == 0)
             Error(name, DiagnosticCode.AGetAccessorMustReturnAValue);
         var symbol = program.Symbols.Declaration(node)!;
-        var getter = symbol.Declarations.OfType<GetAccessorDeclarationNode>().FirstOrDefault();
-        var setter = symbol.Declarations.OfType<SetAccessorDeclarationNode>().FirstOrDefault();
+        var getter = symbol.Declarations.FirstOfType<GetAccessorDeclarationNode>();
+        var setter = symbol.Declarations.FirstOfType<SetAccessorDeclarationNode>();
         if (getter is not null && setter is not null && (links.Nodes.Get(getter).Flags & NodeCheckFlags.TypeChecked) == 0)
         {
             links.Nodes.Get(getter).Flags |= NodeCheckFlags.TypeChecked;
@@ -260,7 +260,7 @@ internal sealed partial class Checker
                 else if (UseDefineForClassFields && (derived.Flags & SymbolFlags.Transient) == 0 && !abstractBase
                     && !derived.Declarations.Any(
                         d => SemanticSyntax.HasModifier(d, SyntaxKind.AbstractKeyword) || (d.Flags & NodeFlags.Ambient) != 0)
-                    && derived.Declarations.OfType<PropertyDeclarationNode>().FirstOrDefault(p => p.Initializer is null) is { } uninitialized)
+                    && derived.Declarations.FirstOfType<PropertyDeclarationNode>(p => p.Initializer is null) is { } uninitialized)
                 {
                     var constructor = PropertyInitialization.Constructor(node);
                     if (uninitialized.PostfixToken?.Kind == SyntaxKind.ExclamationToken

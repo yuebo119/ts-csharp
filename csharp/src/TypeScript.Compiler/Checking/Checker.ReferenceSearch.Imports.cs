@@ -335,7 +335,7 @@ internal sealed partial class Checker
             : symbol.Declarations.Select(d => d.DeclarationName).OfType<IdentifierNode>().FirstOrDefault()?.Text ?? default;
         private async ValueTask<IReadOnlyList<ReferenceGroup>?> SourceModuleAsync(Symbol symbol)
         {
-            if ((symbol.Flags & SymbolFlags.Module) == 0 || symbol.Declarations.OfType<SourceFileNode>().FirstOrDefault() is not { } source) return null;
+            if ((symbol.Flags & SymbolFlags.Module) == 0 || symbol.Declarations.FirstOfType<SourceFileNode>() is not { } source) return null;
             var exported = symbol.Exports.GetValueOrDefault("export="u8);
             var references = await ModuleAsync(symbol, exported is not null);
             if (exported is null || (exported.Flags & SymbolFlags.Alias) == 0 || !allowedFiles.Contains(source)) return references;

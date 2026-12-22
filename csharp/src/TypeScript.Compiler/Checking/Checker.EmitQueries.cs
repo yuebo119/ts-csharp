@@ -85,7 +85,7 @@ internal sealed partial class Checker
         var module = await ResolveImportModuleAsync(specifier, specifier,
             attributes is null ? null : await ImportAttributesExpressionAsync(attributes, cancellation), cancellation,
             ignoreErrors: true, reportUnresolved: false);
-        return module?.Declarations.OfType<SourceFileNode>().FirstOrDefault();
+        return module?.Declarations.FirstOfType<SourceFileNode>();
     }
 
     internal async ValueTask<bool> IsImportRequiredByAugmentationAsync(

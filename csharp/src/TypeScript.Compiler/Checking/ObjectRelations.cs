@@ -83,6 +83,13 @@ internal sealed class ObjectRelations(TypeContext context, TypeAlgebra algebra, 
 
     internal async ValueTask<bool> KnownAsync(Type type, Utf8String name, bool jsx = false, CancellationToken cancellation = default)
     {
+        cancellation.ThrowIfCancellationRequested();
+        while (type is SubstitutionType substitution)
+            type = substitution.BaseType;
+        if (type is ObjectType)
+            return await KnownObjectAsync(type, name, jsx, cancellation).ConfigureAwait(false);
+        if (type is not UnionOrIntersectionType)
+            return false;
         var pending = new Stack<Type>();
         pending.Push(type);
         while (pending.TryPop(out var current))
@@ -90,21 +97,24 @@ internal sealed class ObjectRelations(TypeContext context, TypeAlgebra algebra, 
             cancellation.ThrowIfCancellationRequested();
             if (current is ObjectType)
             {
-                if (await properties.ObjectPropertyAsync(current, name, cancellation).ConfigureAwait(false) is not null
-                    || await host.ApplicableIndexAsync(current, name, cancellation).ConfigureAwait(false) is not null
-                    || name.Span.StartsWith(Symbol.InternalUnique, StringComparison.Ordinal)
-                        && (await host.IndexesAsync(current, cancellation).ConfigureAwait(false)).Any(i => i.KeyType == context.StringType)
-                    || jsx && name.Span.Contains((byte)'-'))
+                if (await KnownObjectAsync(current, name, jsx, cancellation).ConfigureAwait(false))
                     return true;
             }
-            else if (current is SubstitutionType substitution)
-                pending.Push(substitution.BaseType);
+            else if (current is SubstitutionType nested)
+                pending.Push(nested.BaseType);
             else if (current is UnionOrIntersectionType composite && await ExcessTargetAsync(current, cancellation).ConfigureAwait(false))
                 for (int i = composite.Types.Count - 1; i >= 0; i--)
                     pending.Push(composite.Types[i]);
         }
         return false;
     }
+
+    private async ValueTask<bool> KnownObjectAsync(Type current, Utf8String name, bool jsx, CancellationToken cancellation) =>
+        await properties.ObjectPropertyAsync(current, name, cancellation).ConfigureAwait(false) is not null
+        || await host.ApplicableIndexAsync(current, name, cancellation).ConfigureAwait(false) is not null
+        || name.Span.StartsWith(Symbol.InternalUnique, StringComparison.Ordinal)
+            && (await host.IndexesAsync(current, cancellation).ConfigureAwait(false)).Any(i => i.KeyType == context.StringType)
+        || jsx && name.Span.Contains((byte)'-');
 
     internal static async ValueTask<bool> ExcessTargetAsync(Type type, CancellationToken cancellation = default)
     {

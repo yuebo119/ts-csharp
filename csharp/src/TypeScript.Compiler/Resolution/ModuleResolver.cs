@@ -48,6 +48,7 @@ public sealed partial class ModuleResolver
     // fixed, so the answers are memoized and dropped with the rest of the cache.
     private readonly ConcurrentDictionary<Utf8String, bool> directories;
     private readonly ConcurrentDictionary<Utf8String, bool> files;
+    private readonly ConcurrentDictionary<Utf8String, Utf8String> realPaths;
     private long generation;
     public PackageJsonCache Packages { get; internal init; }
     public SemanticVersion CompilerVersion { get; }
@@ -131,6 +132,7 @@ public sealed partial class ModuleResolver
         var comparer = fs.CaseSensitive ? Utf8StringComparer.Ordinal : Utf8StringComparer.OrdinalIgnoreCase;
         directories = new(comparer);
         files = new(comparer);
+        realPaths = new(comparer);
         this.configFile = configFile;
         this.typingsLocation = typingsLocation;
         this.extraExtensions = extraExtensions?.OrderByDescending(e => e.Length).ToArray() ?? [];
@@ -152,6 +154,7 @@ public sealed partial class ModuleResolver
             cache.Clear();
             directories.Clear();
             files.Clear();
+            realPaths.Clear();
             Packages.Invalidate();
         }
     }
@@ -165,6 +168,9 @@ public sealed partial class ModuleResolver
 
     internal bool FileExists(Utf8String path) =>
         files.GetOrAdd(path, static (probe, self) => self.fs.FileExists(probe), this);
+
+    internal Utf8String RealPathCached(Utf8String path) =>
+        realPaths.GetOrAdd(path, static (value, self) => self.fs.RealPath(value), this);
 
     public async ValueTask<ResolvedModule> ResolveAsync(Utf8String name, Utf8String containingFile, ReferenceResolutionMode mode = default,
         bool typeReference = false, CancellationToken cancellation = default)
@@ -274,7 +280,7 @@ public sealed partial class ModuleResolver
             Utf8String relative = CompilerPath.Resolve(containingDirectory, name);
             if (!fs.DirectoryExists(relative))
                 return null;
-            Utf8String real = options.PreserveSymlinks == true ? relative : fs.RealPath(relative);
+            Utf8String real = options.PreserveSymlinks == true ? relative : RealPathCached(relative);
             return new(real, OriginalPath: real == relative ? Utf8String.Empty : relative);
         }
         (Utf8String package, _) = PackageName(name);
@@ -292,7 +298,7 @@ public sealed partial class ModuleResolver
         return null;
         ResolvedModule Result(Utf8String path)
         {
-            Utf8String real = options.PreserveSymlinks == true ? path : fs.RealPath(path);
+            Utf8String real = options.PreserveSymlinks == true ? path : RealPathCached(path);
             return new(real, OriginalPath: real == path ? Utf8String.Empty : path);
         }
     }
@@ -501,7 +507,7 @@ public sealed partial class ModuleResolver
         private ResolvedModule RealPath(ResolvedModule result)
         {
             if (!result.IsResolved || options.PreserveSymlinks == true || !(types || result.External && !Relative(name))) return result;
-            Utf8String real = CompilerPath.Normalize(fs.RealPath(result.FileName));
+            Utf8String real = CompilerPath.Normalize(resolver.RealPathCached(result.FileName));
             Trace(Utf8Literals.Realpath, result.FileName, real);
             Message(Messages.Resolving_real_path_for_0_result_1, result.FileName, real);
             return real.Equals(result.FileName, fs.CaseSensitive ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase)

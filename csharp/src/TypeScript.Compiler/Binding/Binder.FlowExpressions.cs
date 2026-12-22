@@ -330,6 +330,19 @@ public sealed partial class Binder
 
     private static bool Narrowing(SyntaxNode node)
     {
+        if (node is IdentifierNode || node.Kind == K.ThisKeyword)
+            return true;
+        if (node is PropertyAccessExpressionNode or ElementAccessExpressionNode)
+            return ContainsReference(node);
+        if (node is CallExpressionNode callExpression)
+            return callExpression.Arguments?.Any(ContainsReference) == true
+                || callExpression.Expression is PropertyAccessExpressionNode access && ContainsReference(access.Expression);
+        if (node is PrefixUnaryExpressionNode { Operator: K.ExclamationToken })
+        {
+            // Fall through to the shared traversal for prefix negation.
+        }
+        else if (node is not (ParenthesizedExpressionNode or NonNullExpressionNode or TypeOfExpressionNode or BinaryExpressionNode))
+            return false;
         var pending = new Stack<SyntaxNode>();
         pending.Push(node);
         while (pending.TryPop(out var expression))

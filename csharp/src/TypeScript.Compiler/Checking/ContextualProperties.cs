@@ -23,7 +23,7 @@ internal sealed class ContextualProperties(TypeContext context, CheckerLinks lin
                 && (type.Flags & TypeFlags.Instantiable) == 0
                 && type is not (MappedType or UnionOrIntersectionType)
                 && (type is not TypeReference || type is InterfaceType)
-                && obj.Members is { } members && members.GetValueOrDefault(name) is { } property
+                && obj.Members is { } memberTable && memberTable.GetValueOrDefault(name) is { } property
                 && (property.Flags & SymbolFlags.Value) != 0
                 && ((property.CheckFlags & CheckFlags.Mapped) == 0
                     || links.Values.TryGet(property)?.ResolvedType is not null))
@@ -41,7 +41,8 @@ internal sealed class ContextualProperties(TypeContext context, CheckerLinks lin
             if (nameType is null && type is ObjectType indexObj && (indexObj.ObjectFlags & ObjectFlags.MembersResolved) != 0
                 && (type.Flags & TypeFlags.Instantiable) == 0
                 && type is not (MappedType or UnionOrIntersectionType)
-                && TrySimpleIndex(indexObj, name, out var indexed))
+                && !members.HasMember(indexObj, name)
+                && TrySimpleIndex(indexObj, name, out Type? indexed))
             {
                 Diagnostics.CompilationCapture.Report(Diagnostics.AllocationProbes.CtxProperties, propertiesMark);
                 return ValueTask.FromResult<Type?>(indexed);

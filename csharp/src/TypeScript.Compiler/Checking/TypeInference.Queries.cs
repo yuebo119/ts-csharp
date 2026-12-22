@@ -9,6 +9,12 @@ internal sealed partial class TypeInference
     internal async ValueTask<bool> ConstVariableAsync(Type type, CancellationToken cancellation = default)
     {
         context.RequireOwned(type);
+        cancellation.ThrowIfCancellationRequested();
+        if (type is TypeParameter direct)
+            return direct.Symbol?.Declarations.Any(d => SemanticSyntax.HasModifier(d, SyntaxKind.ConstKeyword)) == true;
+        if (type is not (UnionOrIntersectionType or IndexedAccessType or ConditionalType or SubstitutionType or MappedType)
+            && !(type is TypeReference { Target: TupleType } tupleReference && TypeConstraints.IsGenericTuple(tupleReference)))
+            return false;
         var pending = new Stack<(Type Type, int Depth)>();
         pending.Push((type, 0));
         while (pending.TryPop(out var item))

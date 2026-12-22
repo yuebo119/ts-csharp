@@ -37,7 +37,7 @@ internal static class MemberModifiers
         }
         if (symbol.ValueDeclaration is { } declaration)
         {
-            if ((symbol.Flags & SymbolFlags.GetAccessor) != 0) declaration = symbol.Declarations.OfType<GetAccessorDeclarationNode>().FirstOrDefault() ?? declaration;
+            if ((symbol.Flags & SymbolFlags.GetAccessor) != 0) declaration = symbol.Declarations.FirstOfType<GetAccessorDeclarationNode>() ?? declaration;
             var root = SemanticSyntax.RootDeclaration(declaration);
             if (root is VariableDeclarationNode) root = root.Parent!;
             if (root is VariableDeclarationListNode) root = root.Parent!;

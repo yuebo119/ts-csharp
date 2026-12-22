@@ -286,7 +286,7 @@ internal static class SymbolDisplay
                     if (await checker.Declared.GetAsync(parent, cancellation) is InterfaceType)
                         await WriteParameters(checker.LocalTypeParameters(parent, cancellation));
                 }
-                else if (value.Declarations.OfType<TypeParameterDeclarationNode>().FirstOrDefault()?.Parent is { } owner)
+                else if (value.Declarations.FirstOfType<TypeParameterDeclarationNode>()?.Parent is { } owner)
                 {
                     if (owner.HasFunctionSignature)
                     {

@@ -49,7 +49,7 @@ internal sealed partial class TypeInference
         }
         foreach (var property in await host.ObjectPropertiesAsync(target, cancellation).ConfigureAwait(false))
             if (await host.PropertyAsync(source, property.Name, cancellation).ConfigureAwait(false) is { } sourceProperty
-                && !sourceProperty.Declarations.Any(host.SkipDirectInference))
+                && !SkippedInference(sourceProperty))
                 await FromAsync(
                     state,
                     symbols.NonMissing(

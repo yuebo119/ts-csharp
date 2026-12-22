@@ -10,43 +10,60 @@ namespace TypeScript.Compiler.Binding;
 public class Symbol
 {
     private static int nextId;
-    private const int CheckFlagsOverride = unchecked((int)0x80000000);
-    private const int IdMask = 0x7FFFFFFF;
+    private const int CheckChunkShift = 16;
+    private const int CheckChunkSize = 1 << CheckChunkShift;
+    private const int CheckChunkMask = CheckChunkSize - 1;
     // Assigned once at construction instead of lazily through an Interlocked compare-exchange on
     // first read: the relation-key hash reads both sides' Id on every key it builds, so the lazy
     // form paid a volatile read plus a branch per read, and every symbol is created exactly once.
-    // The top bit records whether CheckFlags has a non-default override in the weak side table.
-    private int idAndFlags;
-    private sealed class CheckFlagsBox(CheckFlags value)
-    {
-        internal CheckFlags Value = value;
-    }
-    private static readonly ConditionalWeakTable<Symbol, CheckFlagsBox> CheckFlagOverrides = new();
+    private readonly int id;
+    private static readonly object CheckChunkGate = new();
+    private static volatile CheckFlags[]?[] checkFlagChunks = new CheckFlags[]?[16];
 
-    public long Id => (uint)(idAndFlags & IdMask);
-    public override int GetHashCode() => idAndFlags & IdMask;
+    public long Id => (uint)id;
+    public override int GetHashCode() => id;
 
     public SymbolFlags Flags { get; internal set; }
     public CheckFlags CheckFlags
     {
-        get => (idAndFlags & CheckFlagsOverride) != 0
-            && CheckFlagOverrides.TryGetValue(this, out var box) ? box.Value : CheckFlags.None;
+        get
+        {
+            int id = this.id;
+            var chunks = checkFlagChunks;
+            int chunk = id >> CheckChunkShift;
+            return (uint)chunk < (uint)chunks.Length && chunks[chunk] is { } values
+                ? values[id & CheckChunkMask] : CheckFlags.None;
+        }
         internal set
         {
+            int id = this.id;
             if (value == CheckFlags.None)
             {
-                if ((idAndFlags & CheckFlagsOverride) != 0)
-                {
-                    idAndFlags &= IdMask;
-                    CheckFlagOverrides.Remove(this);
-                }
+                var chunks = checkFlagChunks;
+                int chunk = id >> CheckChunkShift;
+                if ((uint)chunk < (uint)chunks.Length && chunks[chunk] is { } existing)
+                    existing[id & CheckChunkMask] = CheckFlags.None;
                 return;
             }
-            idAndFlags |= CheckFlagsOverride;
-            if (CheckFlagOverrides.TryGetValue(this, out var box))
-                box.Value = value;
-            else
-                CheckFlagOverrides.Add(this, new CheckFlagsBox(value));
+            var table = CheckChunk(id >> CheckChunkShift);
+            table[id & CheckChunkMask] = value;
+        }
+    }
+
+    private static CheckFlags[] CheckChunk(int index)
+    {
+        var chunks = checkFlagChunks;
+        if ((uint)index < (uint)chunks.Length && chunks[index] is { } existing)
+            return existing;
+        lock (CheckChunkGate)
+        {
+            chunks = checkFlagChunks;
+            if (index >= chunks.Length)
+            {
+                Array.Resize(ref chunks, Math.Max(index + 1, chunks.Length * 2));
+                checkFlagChunks = chunks;
+            }
+            return chunks[index] ??= new CheckFlags[CheckChunkSize];
         }
     }
     public Utf8String Name { get; }
@@ -116,7 +133,7 @@ public class Symbol
 
     internal Symbol(SymbolFlags flags, Utf8String name)
     {
-        idAndFlags = Interlocked.Increment(ref nextId) & IdMask;
+        id = Interlocked.Increment(ref nextId);
         Flags = flags;
         Name = name;
     }

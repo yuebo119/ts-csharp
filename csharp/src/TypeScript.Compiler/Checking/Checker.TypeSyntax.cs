@@ -1019,7 +1019,7 @@ internal sealed partial class Checker
 
         Symbol? ParameterOwner(Type type)
         {
-            var declaration = type.Symbol?.Declarations.OfType<TypeParameterDeclarationNode>().FirstOrDefault();
+            var declaration = type.Symbol?.Declarations.FirstOfType<TypeParameterDeclarationNode>();
             return declaration?.Parent is { } owner ? program.Symbols.Declaration(owner) : null;
         }
     }
@@ -1229,8 +1229,8 @@ internal sealed partial class Checker
             {
                 propertyTypeNode = reusedType ?? ((property.Flags & SymbolFlags.Accessor) != 0
                     ? await DeclarationTypeSyntaxAsync(value,
-                        property.Declarations.OfType<GetAccessorDeclarationNode>().FirstOrDefault() as SyntaxNode
-                            ?? property.Declarations.OfType<SetAccessorDeclarationNode>().FirstOrDefault()?.Parameters?.LastOrDefault(),
+                        property.Declarations.FirstOfType<GetAccessorDeclarationNode>() as SyntaxNode
+                            ?? property.Declarations.FirstOfType<SetAccessorDeclarationNode>()?.Parameters?.LastOrDefault(),
                         false, state, cancellation)
                     : await DeclarationTypeSyntaxAsync(
                         value,

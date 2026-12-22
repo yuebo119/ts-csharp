@@ -69,7 +69,7 @@ internal sealed class DeclaredTypes(TypeContext context, CheckerLinks links, Che
         var instancesBefore = data.Instantiations;
         try
         {
-            var declaration = symbol.Declarations.OfType<TypeAliasDeclarationNode>().FirstOrDefault()
+            var declaration = symbol.Declarations.FirstOfType<TypeAliasDeclarationNode>()
                 ?? throw new InvalidOperationException("Type alias has no declaration");
             var type = await host.TypeFromNodeAsync(declaration.Type!, cancellation).ConfigureAwait(false);
             context.RequireOwned(type);

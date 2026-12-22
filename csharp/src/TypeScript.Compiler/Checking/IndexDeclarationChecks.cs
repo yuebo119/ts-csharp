@@ -112,7 +112,7 @@ internal sealed class IndexDeclarationChecks(CheckerSymbols symbols, TypeNodes n
                             break;
                         }
                     if (!inheritedTogether)
-                        location = type.Symbol?.Declarations.OfType<InterfaceDeclarationNode>().FirstOrDefault();
+                        location = type.Symbol?.Declarations.FirstOfType<InterfaceDeclarationNode>();
                 }
                 if (location is not null
                     && !await relations.RelatedAsync(value, index.ValueType, RelationKind.Assignable, cancellation).ConfigureAwait(false))
@@ -139,7 +139,7 @@ internal sealed class IndexDeclarationChecks(CheckerSymbols symbols, TypeNodes n
                             }
                         }
                     if (!inheritedTogether)
-                        location = type.Symbol?.Declarations.OfType<InterfaceDeclarationNode>().FirstOrDefault();
+                        location = type.Symbol?.Declarations.FirstOfType<InterfaceDeclarationNode>();
                 }
                 if (location is not null
                     && !await relations.RelatedAsync(

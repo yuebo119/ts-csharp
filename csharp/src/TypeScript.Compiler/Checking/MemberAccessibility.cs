@@ -168,9 +168,9 @@ internal sealed class MemberAccessibility(CheckerSymbols symbols, CheckerLinks l
     {
         if ((symbol.CheckFlags & CheckFlags.Synthetic) != 0 || symbol.ValueDeclaration is null)
             return false;
-        var declaration = writing ? symbol.Declarations.OfType<SetAccessorDeclarationNode>().FirstOrDefault() : null;
+        var declaration = writing ? symbol.Declarations.FirstOfType<SetAccessorDeclarationNode>() : null;
         SyntaxNode selected = declaration ?? ((symbol.Flags & SymbolFlags.GetAccessor) != 0
-            ? symbol.Declarations.OfType<GetAccessorDeclarationNode>().FirstOrDefault()
+            ? symbol.Declarations.FirstOfType<GetAccessorDeclarationNode>()
             : null)
             ?? symbol.ValueDeclaration;
         return SemanticSyntax.HasModifier(selected, SyntaxKind.AbstractKeyword);

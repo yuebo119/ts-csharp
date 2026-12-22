@@ -39,7 +39,7 @@ internal sealed class CallSignatures(TypeContext context, CheckerSymbols symbols
     {
         int count = 0;
         for (int i = 0; i < signature.TypeParameters.Count; i++)
-            if (signature.TypeParameters[i].Symbol?.Declarations.OfType<TypeParameterDeclarationNode>().Any(d => d.DefaultType is not null) != true)
+            if (signature.TypeParameters[i].Symbol?.Declarations.AnyOfType<TypeParameterDeclarationNode>(d => d.DefaultType is not null) != true)
                 count = i + 1;
         return count;
     }

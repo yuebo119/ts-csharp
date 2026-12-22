@@ -112,6 +112,14 @@ internal sealed partial class TypeInstantiation
 
     private static bool ThislessType(SyntaxNode root)
     {
+        if (root.Kind is K.AnyKeyword or K.UnknownKeyword or K.StringKeyword or K.NumberKeyword or K.BigIntKeyword
+            or K.BooleanKeyword or K.SymbolKeyword or K.ObjectKeyword or K.VoidKeyword or K.UndefinedKeyword
+            or K.NeverKeyword or K.LiteralType)
+            return true;
+        if (root is TypeReferenceNode { TypeArguments: null or { Count: 0 } })
+            return true;
+        if (root.Kind is not (K.ArrayType or K.TypeReference))
+            return false;
         var pending = new Stack<SyntaxNode>();
         pending.Push(root);
         while (pending.TryPop(out var node))

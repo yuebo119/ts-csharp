@@ -43,6 +43,7 @@ internal sealed class ExcessProperties(TypeContext context, TypeAlgebra algebra,
             return false;
         var reduced = target;
         IReadOnlyList<Type>? checkTypes = null;
+        Type? singleCheckType = null;
         if (target is UnionType union)
         {
             reduced = await discrimination.MatchAsync(
@@ -50,7 +51,10 @@ internal sealed class ExcessProperties(TypeContext context, TypeAlgebra algebra,
                 union,
                 operation,
                 cancellation).ConfigureAwait(false) ?? FilterPrimitives(union);
-            checkTypes = reduced is UnionType reducedUnion ? reducedUnion.Types : [reduced];
+            if (reduced is UnionType reducedUnion)
+                checkTypes = reducedUnion.Types;
+            else
+                singleCheckType = reduced;
         }
         foreach (var property in await properties.GetAsync(source, cancellation).ConfigureAwait(false))
         {
@@ -67,7 +71,18 @@ internal sealed class ExcessProperties(TypeContext context, TypeAlgebra algebra,
                         part => ValueTask.FromResult(Target(part)), cancellation).ConfigureAwait(false), property: property);
                 return true;
             }
-            if (checkTypes is not null)
+            if (singleCheckType is not null)
+            {
+                if (await operation.CompareAsync(
+                    await values.GetAsync(property, cancellation).ConfigureAwait(false),
+                    await MemberTypeAsync(singleCheckType, property.Name, cancellation).ConfigureAwait(false),
+                    cancellation: cancellation).ConfigureAwait(false) == Ternary.False)
+                {
+                    operation.Explain(DiagnosticCode.TypesOfProperty0AreIncompatible, property: property);
+                    return true;
+                }
+            }
+            else if (checkTypes is not null)
             {
                 var types = new List<Type>();
                 foreach (var part in checkTypes)
@@ -95,6 +110,22 @@ internal sealed class ExcessProperties(TypeContext context, TypeAlgebra algebra,
             }
         }
         return false;
+    }
+
+    private async ValueTask<Type> MemberTypeAsync(Type part, Utf8String name, CancellationToken cancellation)
+    {
+        var apparent = await views.ApparentAsync(part, cancellation).ConfigureAwait(false);
+        var member = apparent is UnionOrIntersectionType composite
+            ? await properties.CompositePropertyAsync(
+                composite,
+                name,
+                cancellation: cancellation).ConfigureAwait(false)
+            : await properties.ObjectPropertyAsync(apparent, name, cancellation).ConfigureAwait(false);
+        return member is not null ? await values.GetAsync(member, cancellation).ConfigureAwait(false)
+            : (await host.ApplicableIndexAsync(
+                apparent,
+                name,
+                cancellation).ConfigureAwait(false))?.ValueType ?? context.UndefinedType;
     }
 
     private Type FilterPrimitives(UnionType target)

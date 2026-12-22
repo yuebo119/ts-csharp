@@ -95,12 +95,13 @@ internal sealed partial class TypeInference(TypeContext context, TypeAlgebra alg
     }
 
     internal InferenceContext Clone(InferenceContext inference, InferenceFlags extraFlags = 0)
-        =>
-            Create(
-                inference.Inferences.Select(i => i.Clone()).ToArray(),
-                inference.Signature,
-                inference.Flags | extraFlags,
-                inference.CompareTypes);
+    {
+        return Create(
+            inference.Inferences.Select(i => i.Clone()).ToArray(),
+            inference.Signature,
+            inference.Flags | extraFlags,
+            inference.CompareTypes);
+    }
 
     internal InferenceContext? CloneInferred(InferenceContext inference)
     {

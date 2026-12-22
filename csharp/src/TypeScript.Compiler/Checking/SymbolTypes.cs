@@ -364,9 +364,9 @@ internal sealed class SymbolTypes(TypeContext context, CheckerLinks links, Check
         bool active = true;
         try
         {
-            var getter = symbol.Declarations.OfType<GetAccessorDeclarationNode>().FirstOrDefault();
-            SyntaxNode? setter = symbol.Declarations.OfType<SetAccessorDeclarationNode>().FirstOrDefault();
-            var accessor = symbol.Declarations.OfType<PropertyDeclarationNode>().FirstOrDefault(
+            var getter = symbol.Declarations.FirstOfType<GetAccessorDeclarationNode>();
+            SyntaxNode? setter = symbol.Declarations.FirstOfType<SetAccessorDeclarationNode>();
+            var accessor = symbol.Declarations.FirstOfType<PropertyDeclarationNode>(
                 n => SemanticSyntax.HasModifier(n, SyntaxKind.AccessorKeyword));
             Type? result;
             if (write)

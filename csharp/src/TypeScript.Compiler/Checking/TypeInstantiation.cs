@@ -156,8 +156,7 @@ internal sealed partial class TypeInstantiation(TypeContext context, TypeAlgebra
             try
             {
                 result = await WorkerAsync(type, mapper, alias, cancellation).ConfigureAwait(false);
-            }
-            finally
+            }            finally
             {
                 instantiationStack.RemoveAt(instantiationStack.Count - 1);
             }

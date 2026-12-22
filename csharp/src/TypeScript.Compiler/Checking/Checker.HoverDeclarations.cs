@@ -128,7 +128,7 @@ internal sealed partial class Checker
         List<SyntaxNode> members = [];
         async ValueTask<SyntaxNode?> Initializer(Symbol member)
         {
-            if (member.Declarations.OfType<EnumMemberNode>().FirstOrDefault() is not { } declaration) return null;
+            if (member.Declarations.FirstOfType<EnumMemberNode>() is not { } declaration) return null;
             return (await EnumValues.GetAsync(declaration, cancellation)).Value switch
             { Utf8String text => f.NewStringLiteral(text, 0), double number => f.NewNumericLiteral(TokenFacts.NumberText(number), 0), _ => null };
         }
@@ -140,7 +140,7 @@ internal sealed partial class Checker
                 members.Add(f.NewEnumMember(f.NewIdentifier(properties[^1].Name), await Initializer(properties[^1]))); break;
             }
             var property = properties[i];
-            var original = property.Declarations.OfType<EnumMemberNode>().FirstOrDefault()?.Initializer;
+            var original = property.Declarations.FirstOfType<EnumMemberNode>()?.Initializer;
             var initializer = original?.DeepClone<SyntaxNode>(f) ?? await Initializer(property);
             state.Length.Add(property.Name, 4 + (initializer is null ? 0 : 5));
             members.Add(f.NewEnumMember(f.NewIdentifier(property.Name), initializer));

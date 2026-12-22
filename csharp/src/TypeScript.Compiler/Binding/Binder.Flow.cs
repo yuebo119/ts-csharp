@@ -541,6 +541,13 @@ public sealed partial class Binder
     {
         if (node is null)
             return;
+        if (node is not ArrayLiteralExpressionNode && node is not ObjectLiteralExpressionNode
+            && node is not BinaryExpressionNode { OperatorToken.Kind: K.EqualsToken })
+        {
+            if (Narrowable(node))
+                currentFlow = Mutation(F.Assignment, node);
+            return;
+        }
         var stack = new Stack<SyntaxNode>();
         stack.Push(node);
         while (stack.TryPop(out var target))

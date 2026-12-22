@@ -275,6 +275,7 @@ public sealed partial class CompilerProgram
         internal readonly Dictionary<Utf8String, ProgramFile> files;
         internal readonly Dictionary<Utf8String, Utf8String> redirects;
         internal readonly Dictionary<Utf8String, List<FileIncludeReason>> reasons;
+        private readonly Dictionary<Utf8String, HashSet<FileIncludeReason>> reasonSets;
         internal readonly List<Diagnostic> diagnostics = [];
         internal readonly List<Diagnostic> includeDiagnostics = [];
         internal readonly List<(Utf8String Path, IReadOnlyList<Diagnostic> Diagnostics)> includeFailures = [];
@@ -360,6 +361,7 @@ public sealed partial class CompilerProgram
             files = new(comparer);
             redirects = new(comparer);
             reasons = new(comparer);
+            reasonSets = new(comparer);
             resolvers = new(comparer);
             seen = new(comparer);
             loadedDepth = new(comparer);
@@ -506,7 +508,9 @@ public sealed partial class CompilerProgram
             var packageOwners = new Dictionary<PackageId, Utf8String>();
             var spellings = new Dictionary<Utf8String, Utf8String>(Utf8StringComparer.OrdinalIgnoreCase);
             var orderedReasons = new Dictionary<Utf8String, List<FileIncludeReason>>(files.Comparer);
-            var stack = new Stack<(Utf8String Path, bool Exit, FileIncludeReason? Reason)>();
+            var orderedReasonSets = new Dictionary<Utf8String, HashSet<FileIncludeReason>>(files.Comparer);
+            var reasonsBySource = IndexReasonsBySource();
+            var stack = new Stack<(Utf8String Path, bool Exit, FileIncludeReason? Reason)>(Math.Max(16, files.Count * 2));
             for (int i = roots.Count - 1; i >= 0; i--)
                 stack.Push((roots[i], false,
                 reasons.GetValueOrDefault(roots[i])?.FirstOrDefault(r => r.ContainingFile.Length == 0 && r.FileName == roots[i]) ?? new(
@@ -517,8 +521,13 @@ public sealed partial class CompilerProgram
                 Utf8String path = redirects.GetValueOrDefault(entry.Path, entry.Path);
                 if (!entry.Exit && entry.Reason is { } includeReason)
                 {
-                    if (!orderedReasons.TryGetValue(entry.Path, out var includes)) orderedReasons[entry.Path] = includes = [];
-                    if (!includes.Contains(includeReason)) includes.Add(includeReason);
+                    if (!orderedReasons.TryGetValue(entry.Path, out var includes))
+                    {
+                        orderedReasons[entry.Path] = includes = [];
+                        orderedReasonSets[entry.Path] = [];
+                    }
+                    if (orderedReasonSets[entry.Path].Add(includeReason))
+                        includes.Add(includeReason);
                 }
                 if (!files.TryGetValue(path, out var file))
                     continue;
@@ -555,6 +564,7 @@ public sealed partial class CompilerProgram
                         for (int i = 0; i < includes.Count; i++)
                             if (includes[i].ContainingFile == previousSpelling)
                                 includes[i] = includes[i] with { ContainingFile = path };
+                    reasonsBySource = null;
                     var parseOptions = file.ParseOptions with { FileName = path };
                     var syntax = await Parser.ParseSourceFileAsync(parseOptions, file.Syntax.Source, cancellation).ConfigureAwait(false);
                     var nodeMap = file.Syntax.DescendantsAndSelf().Zip(syntax.DescendantsAndSelf()).ToDictionary(
@@ -596,12 +606,21 @@ public sealed partial class CompilerProgram
                 }
                 stack.Push((path, true, entry.Reason));
                 var consumedReasons = new HashSet<FileIncludeReason>();
+                if (reasonsBySource is null)
+                    reasonsBySource = IndexReasonsBySource();
+                var sourceReasons = reasonsBySource.GetValueOrDefault(path);
                 for (int i = file.Dependencies.Count - 1; i >= 0; i--)
                 {
                     Utf8String dependency = file.Dependencies[i];
-                    var reason = reasons.GetValueOrDefault(dependency)?.LastOrDefault(r => r.FileName == dependency
-                        && files.Comparer.Equals(r.ContainingFile, path) && !consumedReasons.Contains(r));
-                    if (reason is not null) consumedReasons.Add(reason);
+                    FileIncludeReason? reason = null;
+                    if (sourceReasons is not null && sourceReasons.TryGetValue(dependency, out var candidates))
+                        for (int j = candidates.Count - 1; j >= 0; j--)
+                            if (!consumedReasons.Contains(candidates[j]))
+                            {
+                                reason = candidates[j];
+                                consumedReasons.Add(candidates[j]);
+                                break;
+                            }
                     stack.Push((dependency, false, reason));
                 }
             }
@@ -642,6 +661,21 @@ public sealed partial class CompilerProgram
             return new(this, ordered);
         }
 
+        private Dictionary<Utf8String, Dictionary<Utf8String, List<FileIncludeReason>>> IndexReasonsBySource()
+        {
+            var index = new Dictionary<Utf8String, Dictionary<Utf8String, List<FileIncludeReason>>>(files.Comparer);
+            foreach (var pair in reasons)
+                foreach (var reason in pair.Value)
+                {
+                    if (!index.TryGetValue(reason.ContainingFile, out var byFile))
+                        index[reason.ContainingFile] = byFile = [];
+                    if (!byFile.TryGetValue(reason.FileName, out var bucket))
+                        byFile[reason.FileName] = bucket = [];
+                    bucket.Add(reason);
+                }
+            return index;
+        }
+
         private async ValueTask LoadPending(LinkedList<(FileIncludeReason Reason, bool Library, int Depth, PackageId? Package)> pending)
         {
             // Keep file-local parsing and binding busy while publishing the graph in discovery order.
@@ -660,8 +694,16 @@ public sealed partial class CompilerProgram
                         pending.Remove(next);
                         Utf8String original = CompilerPath.ResolveFileName(cwd, item.Reason.FileName), path = references.Redirect(original);
                         if (!reasons.TryGetValue(original, out var why))
+                        {
                             reasons[original] = why = [];
-                        if (!why.Contains(item.Reason))
+                            reasonSets[original] = [];
+                        }
+                        if (reasonSets.TryGetValue(original, out var whySet))
+                        {
+                            if (whySet.Add(item.Reason))
+                                why.Add(item.Reason);
+                        }
+                        else if (!why.Contains(item.Reason))
                             why.Add(item.Reason);
                         if (path != original)
                             redirects[original] = path;

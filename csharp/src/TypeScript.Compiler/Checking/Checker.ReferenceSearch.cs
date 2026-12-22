@@ -97,7 +97,7 @@ internal sealed partial class Checker
             } while (meaning != previous);
             specialKind = node?.Kind is K.Constructor or K.ConstructorKeyword ? K.ConstructorKeyword
                 : node is IdentifierNode && SemanticSyntax.ClassLike(node.Parent) ? K.ClassKeyword : K.Unknown;
-            if (options.RenameWithAliases && symbol.Declarations.OfType<ExportSpecifierNode>().FirstOrDefault() is { } specifier)
+            if (options.RenameWithAliases && symbol.Declarations.FirstOfType<ExportSpecifierNode>() is { } specifier)
                 await AtExportAsync(specifier.Name!, symbol, specifier, await CreateAsync(node, original), true, true);
             else if (node?.Kind == K.DefaultKeyword && symbol.Name == "default"u8 && symbol.Parent is { } parent)
             {
@@ -280,7 +280,7 @@ internal sealed partial class Checker
                 var other = (symbol.Flags & SymbolFlags.FunctionScopedVariable) != 0 ? property : parameterSymbol;
                 return (other is null ? null : await FromRoot(other), ReferenceEntryKind.Node);
             }
-            if (symbol.Declarations.OfType<ExportSpecifierNode>().FirstOrDefault() is { } export && (!renamePopulate || export.PropertyName is null)
+            if (symbol.Declarations.FirstOfType<ExportSpecifierNode>() is { } export && (!renamePopulate || export.PropertyName is null)
                 && await checker.ExportSpecifierLocalTargetSymbolAsync(export, cancellation) is { } target && visit(target, null, null) is { } exported)
                 return (exported, ReferenceEntryKind.Node);
             if (!renamePopulate || bindingAtLocation)

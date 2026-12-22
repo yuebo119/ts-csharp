@@ -103,6 +103,9 @@ internal sealed class InstantiationServices : ITypeInstantiationHost, ITupleType
 
     public bool IsReadonly(Symbol symbol) => checker.IsReadonly(symbol);
 
+    public bool IsNonPublic(Symbol symbol) =>
+        (checker.AccessFlags(symbol, false) & (CheckFlags.ContainsPrivate | CheckFlags.ContainsProtected)) != 0;
+
     public ValueTask<IndexInfo?> ApplicableIndexAsync(Type type, Type key, CancellationToken cancellation) =>
         checker.ApplicableIndexAsync(type, key, cancellation);
 

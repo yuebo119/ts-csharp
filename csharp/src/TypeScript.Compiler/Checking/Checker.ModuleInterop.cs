@@ -47,7 +47,7 @@ internal sealed partial class Checker
     }
 
     private bool DefaultOnlyModule(Symbol module, SyntaxNode specifier) => ModuleKind is >= 100 and <= 199
-        && ModuleUsageMode(specifier) == ReferenceResolutionMode.Import && module.Declarations.OfType<SourceFileNode>().Any(
+        && ModuleUsageMode(specifier) == ReferenceResolutionMode.Import && module.Declarations.AnyOfType<SourceFileNode>(
             f => f.ScriptKind == ScriptKind.JSON || f.FileName.EndsWith(".d.json.ts"u8, StringComparison.OrdinalIgnoreCase));
 
     private async ValueTask<Symbol?> ResolveModuleExportAsync(
@@ -74,7 +74,7 @@ internal sealed partial class Checker
         bool dontResolveAlias,
         CancellationToken cancellation)
     {
-        var file = module.Declarations.OfType<SourceFileNode>().FirstOrDefault();
+        var file = module.Declarations.FirstOfType<SourceFileNode>();
         if (file is not null)
         {
             var mode = ModuleUsageMode(usage);
@@ -113,7 +113,7 @@ internal sealed partial class Checker
         CancellationToken cancellation)
     {
         var specifier = AliasTargets.ModuleSpecifier(node);
-        var file = module.Declarations.OfType<SourceFileNode>().FirstOrDefault();
+        var file = module.Declarations.FirstOfType<SourceFileNode>();
         if (specifier is not null
             && file is not null
             && ModuleKind is >= 102 and <= 199
@@ -201,7 +201,7 @@ internal sealed partial class Checker
                 parent!,
                 cancellation).ConfigureAwait(false);
         }
-        var file = module.Declarations.OfType<SourceFileNode>().FirstOrDefault();
+        var file = module.Declarations.FirstOfType<SourceFileNode>();
         var mode = ModuleUsageMode(specifier);
         bool signatures = (await SignaturesAsync(type, false, cancellation).ConfigureAwait(false)).Count != 0
             || (await SignaturesAsync(type, true, cancellation).ConfigureAwait(false)).Count != 0;

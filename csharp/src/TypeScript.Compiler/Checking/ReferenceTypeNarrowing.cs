@@ -61,26 +61,21 @@ internal sealed class ReferenceTypeNarrowing(
 
     private async ValueTask<bool> GenericConstraintAsync(Type type, bool unionConstraint, CancellationToken cancellation)
     {
-        var pending = new Stack<Type>();
-        var parts = type is UnionType union ? union.Types : (IReadOnlyList<Type>)[type];
-        for (int i = parts.Count - 1; i >= 0; i--)
-            pending.Push(parts[i]);
-        while (pending.TryPop(out var part))
+        if (type is UnionOrIntersectionType composite)
         {
-            cancellation.ThrowIfCancellationRequested();
-            if (part is IntersectionType intersection)
+            var parts = composite.Types;
+            for (int i = 0; i < parts.Count; i++)
             {
-                for (int i = intersection.Types.Count - 1; i >= 0; i--)
-                    pending.Push(intersection.Types[i]);
-            }
-            else if ((part.Flags & TypeFlags.Instantiable) != 0)
-            {
-                var constraint = await constraints.BaseConstraintOrTypeAsync(part, cancellation).ConfigureAwait(false);
-                if (unionConstraint ? (constraint.Flags & (TypeFlags.Nullable | TypeFlags.Union)) != 0
-                    : !predicates.Maybe(constraint, TypeFlags.Nullable, cancellation))
+                cancellation.ThrowIfCancellationRequested();
+                if (await GenericConstraintAsync(parts[i], unionConstraint, cancellation).ConfigureAwait(false))
                     return true;
             }
+            return false;
         }
-        return false;
+        if ((type.Flags & TypeFlags.Instantiable) == 0)
+            return false;
+        var constraint = await constraints.BaseConstraintOrTypeAsync(type, cancellation).ConfigureAwait(false);
+        return unionConstraint ? (constraint.Flags & (TypeFlags.Nullable | TypeFlags.Union)) != 0
+            : !predicates.Maybe(constraint, TypeFlags.Nullable, cancellation);
     }
 }

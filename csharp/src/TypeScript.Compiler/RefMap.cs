@@ -11,6 +11,7 @@ internal static class IdentityKeys
         uint hash = key switch
         {
             Binding.Symbol symbol => (uint)symbol.Id,
+            Checking.Type type => type.Id,
             Ast.SyntaxNode node => (uint)node.CachedIdentityHash(),
             _ => (uint)RuntimeHelpers.GetHashCode(key)
         };
