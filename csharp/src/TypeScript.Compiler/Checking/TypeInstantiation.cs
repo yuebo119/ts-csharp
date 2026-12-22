@@ -97,33 +97,49 @@ internal sealed partial class TypeInstantiation(TypeContext context, TypeAlgebra
             entry.Cache.Clear();
     }
 
-    internal async ValueTask<Type?> InstantiateAsync(
+    internal ValueTask<Type?> InstantiateAsync(
         Type? type,
         TypeMapper? mapper,
         TypeAlias? alias = null,
         CancellationToken cancellation = default)
+    {
+        if (Diagnostics.CompilationCapture.StackGuard() != ConfigureAwaitOptions.None)
+            return InstantiateYieldedAsync(type, mapper, alias, cancellation);
+        return InstantiateCoreAsync(type, mapper, alias, cancellation);
+    }
+
+    private async ValueTask<Type?> InstantiateYieldedAsync(Type? type, TypeMapper? mapper, TypeAlias? alias,
+        CancellationToken cancellation)
+    {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return await InstantiateCoreAsync(type, mapper, alias, cancellation).ConfigureAwait(false);
+    }
+
+    private async ValueTask<Type?> InstantiateCoreAsync(
+        Type? type,
+        TypeMapper? mapper,
+        TypeAlias? alias,
+        CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
         if (type is null)
             return null;
         context.RequireOwned(type);
         if (alias is not null)
-            foreach (var argument in alias.TypeArguments)
-                context.RequireOwned(argument);
+            for (int i = 0; i < alias.TypeArguments.Count; i++)
+                context.RequireOwned(alias.TypeArguments[i]);
         if (mapper is null)
             return type;
         bool affected = await variables.CouldContainAsync(type, cancellation).ConfigureAwait(false);
         if (!affected && type.Alias is { } existingAlias)
-            foreach (var argument in existingAlias.TypeArguments)
-                if (await variables.CouldContainAsync(argument, cancellation).ConfigureAwait(false))
+            for (int i = 0; i < existingAlias.TypeArguments.Count; i++)
+                if (await variables.CouldContainAsync(existingAlias.TypeArguments[i], cancellation).ConfigureAwait(false))
                 {
                     affected = true;
                     break;
                 }
         if (!affected)
             return type;
-        await Task.CompletedTask.ConfigureAwait(RuntimeHelpers.TryEnsureSufficientExecutionStack()
-            ? ConfigureAwaitOptions.None : ConfigureAwaitOptions.ForceYielding);
         if (instantiationStack.Count == 100 || count >= 5_000_000)
         {
             host.InstantiationLimit(instantiationStack.Count, count);
@@ -282,8 +298,12 @@ internal sealed partial class TypeInstantiation(TypeContext context, TypeAlgebra
         for (int i = 0; i < types.Count; i++)
         {
             var mapped = await RequiredAsync(types[i], mapper, cancellation).ConfigureAwait(false);
-            if (mapped != types[i])
-                result ??= types.ToArray();
+            if (result is null && mapped != types[i])
+            {
+                result = new Type[types.Count];
+                for (int j = 0; j < i; j++)
+                    result[j] = types[j];
+            }
             if (result is not null)
                 result[i] = mapped;
         }
@@ -291,12 +311,19 @@ internal sealed partial class TypeInstantiation(TypeContext context, TypeAlgebra
     }
 
     internal async ValueTask<TypeAlias?> AliasAsync(TypeAlias? alias, TypeMapper mapper, CancellationToken cancellation = default)
-        =>
-            alias is null
-                ? null
-                : context.CreateAlias(
-                    alias.Symbol,
-                    (await TypesAsync(alias.TypeArguments, mapper, cancellation).ConfigureAwait(false)).ToArray());
+    {
+        if (alias is null)
+            return null;
+        var mapped = await TypesAsync(alias.TypeArguments, mapper, cancellation).ConfigureAwait(false);
+        if (ReferenceEquals(mapped, alias.TypeArguments))
+            return context.CreateAlias(alias.Symbol, mapped);
+        if (mapped.GetType() == typeof(Type[]))
+            return context.CreateAliasOwned(alias.Symbol, (Type[])mapped);
+        var copy = new Type[mapped.Count];
+        for (int i = 0; i < copy.Length; i++)
+            copy[i] = mapped[i];
+        return context.CreateAliasOwned(alias.Symbol, copy);
+    }
 
     internal async ValueTask<Type> RestrictiveAsync(Type type, CancellationToken cancellation = default)
     {

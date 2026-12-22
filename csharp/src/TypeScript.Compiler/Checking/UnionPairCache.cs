@@ -36,10 +36,10 @@ internal sealed class UnionPairCache
         value = slot.Value;
         if (slot.Used && slot.First == first && slot.Second == second && slot.Reduction == reduction)
         {
-            Interlocked.Increment(ref hits);
+            hits++;
             return true;
         }
-        Interlocked.Increment(ref misses);
+        misses++;
         return false;
     }
 

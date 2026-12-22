@@ -420,27 +420,24 @@ internal sealed class TypeNodeLinkStore
     }
 
     private readonly RefMap<SyntaxNode, Type> values = new();
-    private readonly ConditionalWeakTable<SyntaxNode, OuterTypeParametersBox> OuterTypeParameterOverrides = new();
+    private readonly RefMap<SyntaxNode, OuterTypeParametersBox> outerTypeParameterOverrides = new();
 
     internal int Count => values.Count;
 
     internal TypeNodeLinks Get(SyntaxNode node) => new(this, node);
 
     internal TypeNodeLinks? TryGet(SyntaxNode node)
-        => values.TryGet(node) is not null || OuterTypeParameterOverrides.TryGetValue(node, out _)
+        => values.TryGet(node) is not null || outerTypeParameterOverrides.TryGet(node) is not null
             ? new(this, node) : null;
 
     internal bool Has(SyntaxNode node)
-        => values.TryGet(node) is not null || OuterTypeParameterOverrides.TryGetValue(node, out _);
+        => values.TryGet(node) is not null || outerTypeParameterOverrides.TryGet(node) is not null;
 
     internal bool Remove(SyntaxNode node)
     {
         bool removed = values.Remove(node);
-        if (OuterTypeParameterOverrides.TryGetValue(node, out _))
-        {
-            OuterTypeParameterOverrides.Remove(node);
+        if (outerTypeParameterOverrides.Remove(node))
             removed = true;
-        }
         return removed;
     }
 
@@ -455,20 +452,19 @@ internal sealed class TypeNodeLinkStore
     }
 
     internal IReadOnlyList<Type>? GetOuterTypeParameters(SyntaxNode node)
-        => OuterTypeParameterOverrides.TryGetValue(node, out var box) ? box.Value : null;
+        => outerTypeParameterOverrides.TryGet(node)?.Value;
 
     internal void SetOuterTypeParameters(SyntaxNode node, IReadOnlyList<Type>? value)
     {
         if (value is null)
         {
-            if (OuterTypeParameterOverrides.TryGetValue(node, out _))
-                OuterTypeParameterOverrides.Remove(node);
+            outerTypeParameterOverrides.Remove(node);
             return;
         }
-        if (OuterTypeParameterOverrides.TryGetValue(node, out var box))
+        if (outerTypeParameterOverrides.TryGet(node) is { } box)
             box.Value = value;
         else
-            OuterTypeParameterOverrides.Add(node, new OuterTypeParametersBox(value));
+            outerTypeParameterOverrides.Add(node, new OuterTypeParametersBox(value));
     }
 }
 

@@ -121,13 +121,21 @@ internal sealed class TypeConstraints(TypeContext context, TypeAlgebra algebra, 
             ? await host.IndexedAccessAsync(objectType, type.IndexType, type.AccessFlags, cancellation).ConfigureAwait(false) : null;
     }
 
-    internal async ValueTask<Type> ConditionalTrueAsync(
+    internal ValueTask<Type> ConditionalTrueAsync(
         ConditionalType type,
         bool inferred = false,
         CancellationToken cancellation = default)
     {
         cancellation.ThrowIfCancellationRequested();
         context.RequireOwned(type);
+        var cached = inferred ? type.ResolvedInferredTrueType : type.ResolvedTrueType;
+        if (cached is not null)
+            return ValueTask.FromResult(cached);
+        return ConditionalTrueSlowAsync(type, inferred, cancellation);
+    }
+
+    private async ValueTask<Type> ConditionalTrueSlowAsync(ConditionalType type, bool inferred, CancellationToken cancellation)
+    {
         if (!inferred)
             return type.ResolvedTrueType ??= await ConditionalBranchAsync(
                 type.Root.Node.TrueType!,
@@ -138,15 +146,20 @@ internal sealed class TypeConstraints(TypeContext context, TypeAlgebra algebra, 
             : await ConditionalBranchAsync(type.Root.Node.TrueType!, type.CombinedMapper, cancellation).ConfigureAwait(false);
     }
 
-    internal async ValueTask<Type> ConditionalFalseAsync(ConditionalType type, CancellationToken cancellation = default)
+    internal ValueTask<Type> ConditionalFalseAsync(ConditionalType type, CancellationToken cancellation = default)
     {
         cancellation.ThrowIfCancellationRequested();
         context.RequireOwned(type);
-        return type.ResolvedFalseType ??= await ConditionalBranchAsync(
+        if (type.ResolvedFalseType is { } cached)
+            return ValueTask.FromResult(cached);
+        return ConditionalFalseSlowAsync(type, cancellation);
+    }
+
+    private async ValueTask<Type> ConditionalFalseSlowAsync(ConditionalType type, CancellationToken cancellation)
+        => type.ResolvedFalseType ??= await ConditionalBranchAsync(
                 type.Root.Node.FalseType!,
                 type.Mapper,
                 cancellation).ConfigureAwait(false);
-    }
 
     private async ValueTask<Type> ConditionalBranchAsync(SyntaxNode node, TypeMapper? mapper, CancellationToken cancellation)
         => await host.InstantiateAsync(

@@ -16,27 +16,100 @@ internal interface ITypeNormalizationHost
 internal sealed class TypeNormalization(TypeContext context, TypeAlgebra algebra, TypeReferences references, TupleTypes tuples,
     TypeInstantiation instantiation, BaseTypes bases, TypeViews views, ITypeNormalizationHost host)
 {
-    private readonly Dictionary<Type, Type> equivalentBases = [];
+    internal static bool NeedsNormalization(Type type) =>
+        type is LiteralType literal && literal.FreshType == type
+        || TypeConstraints.IsGenericTuple(type)
+        || type is TypeReference reference && (reference.ObjectFlags & ObjectFlags.Reference) != 0
+        || type is UnionOrIntersectionType
+        || type is SubstitutionType
+        || (type.Flags & TypeFlags.Simplifiable) != 0;
 
-    internal async ValueTask<Type> RelationTargetAsync(Type source, Type target, CancellationToken cancellation)
+    internal static bool TryNormalizeCached(Type type, bool writing, out Type normalized)
     {
-        if ((source.Flags & TypeFlags.DefinitelyNonNullable) != 0 && target is UnionType union)
+        if (!NeedsNormalization(type))
         {
-            var parts = union.Types;
-            Type? candidate = parts.Count == 2 && (parts[0].Flags & TypeFlags.Nullable) != 0 ? parts[1]
-                : parts.Count == 3 && (parts[0].Flags & TypeFlags.Nullable) != 0 && (parts[1].Flags & TypeFlags.Nullable) != 0
-                    ? parts[2] : null;
-            if (candidate is not null && (candidate.Flags & TypeFlags.Nullable) == 0)
-                return await GetAsync(candidate, true, cancellation).ConfigureAwait(false);
+            normalized = type;
+            return true;
         }
+        if (type is LiteralType literal && literal.FreshType == type && literal.RegularType is { } regular
+            && !NeedsNormalization(regular))
+        {
+            normalized = regular;
+            return true;
+        }
+        if (GetCached(type, writing) is { } conditionalCached)
+        {
+            normalized = conditionalCached;
+            return true;
+        }
+        if (type is UnionType union && (union.ObjectFlags & ObjectFlags.ContainsIntersections) == 0)
+        {
+            normalized = union;
+            return true;
+        }
+        normalized = type;
+        return false;
+    }
+
+    internal ValueTask<Type> RelationTargetAsync(Type source, Type target, CancellationToken cancellation)
+    {
+        if ((source.Flags & TypeFlags.DefinitelyNonNullable) == 0 || target is not UnionType)
+            return ValueTask.FromResult(target);
+        return RelationTargetSlowAsync(source, target, cancellation);
+    }
+
+    private async ValueTask<Type> RelationTargetSlowAsync(Type source, Type target, CancellationToken cancellation)
+    {
+        var union = (UnionType)target;
+        var parts = union.Types;
+        Type? candidate = parts.Count == 2 && (parts[0].Flags & TypeFlags.Nullable) != 0 ? parts[1]
+            : parts.Count == 3 && (parts[0].Flags & TypeFlags.Nullable) != 0 && (parts[1].Flags & TypeFlags.Nullable) != 0
+                ? parts[2] : null;
+        if (candidate is not null && (candidate.Flags & TypeFlags.Nullable) == 0)
+            return await GetAsync(candidate, true, cancellation).ConfigureAwait(false);
         return target;
     }
 
-    internal async ValueTask<Type> GetAsync(Type type, bool writing = false, CancellationToken cancellation = default)
+    private static Type? GetCached(Type type, bool writing) => type switch
     {
-        await Task.CompletedTask.ConfigureAwait(RuntimeHelpers.TryEnsureSufficientExecutionStack()
-            ? ConfigureAwaitOptions.None : ConfigureAwaitOptions.ForceYielding);
+        TypeReference reference => writing ? reference.NormalizedWrite : reference.NormalizedRead,
+        ConditionalType conditional => writing ? conditional.NormalizedWrite : conditional.NormalizedRead,
+        _ => null
+    };
+
+    private static void SetCached(Type type, bool writing, Type value)
+    {
+        if (type is TypeReference reference)
+        {
+            if (writing) reference.NormalizedWrite = value;
+            else reference.NormalizedRead = value;
+        }
+        else if (type is ConditionalType conditional)
+        {
+            if (writing) conditional.NormalizedWrite = value;
+            else conditional.NormalizedRead = value;
+        }
+    }
+
+    internal ValueTask<Type> GetAsync(Type type, bool writing = false, CancellationToken cancellation = default)
+    {
+        if (GetCached(type, writing) is { } cached)
+            return ValueTask.FromResult(cached);
+        if (Diagnostics.CompilationCapture.StackGuard() != ConfigureAwaitOptions.None)
+            return GetYieldedAsync(type, writing, cancellation);
+        return GetCoreAsync(type, writing, cancellation);
+    }
+
+    private async ValueTask<Type> GetYieldedAsync(Type type, bool writing, CancellationToken cancellation)
+    {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return await GetCoreAsync(type, writing, cancellation).ConfigureAwait(false);
+    }
+
+    private async ValueTask<Type> GetCoreAsync(Type type, bool writing, CancellationToken cancellation)
+    {
         context.RequireOwned(type);
+        var cacheReference = type is TypeReference or ConditionalType ? type : null;
         while (true)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -84,9 +157,21 @@ internal sealed class TypeNormalization(TypeContext context, TypeAlgebra algebra
             else if ((type.Flags & TypeFlags.Simplifiable) != 0)
                 next = await host.SimplifyAsync(type, writing, cancellation).ConfigureAwait(false);
             else
+            {
+                if (cacheReference is not null)
+                    SetCached(cacheReference, writing, type);
                 return type;
+            }
             if (next == type)
+            {
+                if (cacheReference is not null
+                    && (cacheReference is not ConditionalType conditional
+                        || conditional.ResolvedTrueType is not null && conditional.ResolvedFalseType is not null))
+                    SetCached(cacheReference, writing, next);
                 return next;
+            }
+            if (cacheReference is not null && cacheReference is ConditionalType)
+                SetCached(cacheReference, writing, next);
             type = next;
         }
     }
@@ -136,7 +221,7 @@ internal sealed class TypeNormalization(TypeContext context, TypeAlgebra algebra
         if ((type.ObjectFlags & ObjectFlags.Reference) == 0 || (type.ReferencedType.ObjectFlags & ObjectFlags.ClassOrInterface) == 0)
             return null;
         if ((type.ObjectFlags & ObjectFlags.IdenticalBaseTypeCalculated) != 0)
-            return equivalentBases.GetValueOrDefault(type);
+            return type.IdenticalBaseType;
         type.ObjectFlags |= ObjectFlags.IdenticalBaseTypeCalculated;
         try
         {
@@ -177,13 +262,13 @@ internal sealed class TypeNormalization(TypeContext context, TypeAlgebra algebra
             if (fullArguments.Count > count)
                 result = await bases.WithThisAsync(result, fullArguments[^1], cancellation: cancellation).ConfigureAwait(false);
             cancellation.ThrowIfCancellationRequested();
-            equivalentBases[type] = result;
+            type.IdenticalBaseType = result;
             return result;
         }
         catch
         {
             type.ObjectFlags &= ~ObjectFlags.IdenticalBaseTypeCalculated;
-            equivalentBases.Remove(type);
+            type.IdenticalBaseType = null;
             throw;
         }
     }

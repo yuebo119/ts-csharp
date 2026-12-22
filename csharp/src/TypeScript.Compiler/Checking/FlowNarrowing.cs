@@ -127,12 +127,7 @@ internal sealed partial class FlowNarrowing(TypeContext context, TypeAlgebra alg
             && assumeTrue
             && await references.ContainsAsync(expression, state.Reference, true, cancellation).ConfigureAwait(false))
             type = await facts.AdjustAsync(type, TypeFacts.NEUndefinedOrNull, cancellation).ConfigureAwait(false);
-        return await DiscriminantAsync(
-            state,
-            type,
-            expression,
-            t => facts.FilterAsync(t, include, cancellation),
-            cancellation).ConfigureAwait(false);
+        return await DiscriminantFactsAsync(state, type, expression, include, cancellation).ConfigureAwait(false);
     }
 
     private async ValueTask<Type> BinaryAsync(

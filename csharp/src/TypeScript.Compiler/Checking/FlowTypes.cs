@@ -78,7 +78,10 @@ internal sealed class FlowState
 internal sealed partial class FlowTypes(TypeContext context, TypeAlgebra algebra, TypeWidening widening,
     TypeFactQueries facts, TypeRelations relations, TypePredicates predicates, IFlowTypeHost host)
 {
-    private readonly List<(FlowNode Node, FlowType Type)> shared = [];
+    private FlowNode[] sharedNodes = new FlowNode[16];
+    private Type[] sharedTypes = new Type[16];
+    private bool[] sharedIncomplete = new bool[16];
+    private int sharedCount;
     private readonly Stack<FlowState> freeStates = [];
     private readonly Dictionary<(FlowNode Node, Utf8String Key), Type> loops = [];
     private List<((FlowNode Node, Utf8String Key) Key, List<Type> Types)>? loopStack;
@@ -88,7 +91,7 @@ internal sealed partial class FlowTypes(TypeContext context, TypeAlgebra algebra
     internal long InvocationCount { get; private set; }
     internal int LoopCacheCount => loops.Count;
     internal int ActiveLoopCount => loopStack?.Count ?? 0;
-    internal int SharedCount => shared.Count;
+    internal int SharedCount => sharedCount;
 
     internal async ValueTask<Type> GetAsync(SyntaxNode reference, Type declared, Type? initial = null,
         SyntaxNode? container = null, FlowNode? flow = null, CancellationToken cancellation = default)
@@ -107,7 +110,7 @@ internal sealed partial class FlowTypes(TypeContext context, TypeAlgebra algebra
         state.Declared = declared;
         state.Initial = initial ?? declared;
         state.Container = container;
-        state.SharedStart = shared.Count;
+        state.SharedStart = sharedCount;
         InvocationCount++;
         Type evolved;
         try
@@ -116,7 +119,7 @@ internal sealed partial class FlowTypes(TypeContext context, TypeAlgebra algebra
         }
         finally
         {
-            shared.RemoveRange(state.SharedStart, shared.Count - state.SharedStart);
+            TruncateShared(state.SharedStart);
             state.Reference = null!;
             state.Declared = state.Initial = null!;
             state.Container = null;
@@ -220,9 +223,9 @@ internal sealed partial class FlowTypes(TypeContext context, TypeAlgebra algebra
                 var flags = flow.Flags;
                 if ((flags & FlowFlags.Shared) != 0)
                 {
-                    for (int i = state.SharedStart; i < shared.Count; i++)
-                        if (shared[i].Node == flow)
-                            return shared[i].Type;
+                    for (int i = state.SharedStart; i < sharedCount; i++)
+                        if (ReferenceEquals(sharedNodes[i], flow))
+                            return new FlowType(sharedTypes[i], sharedIncomplete[i]);
                     sharedNode = flow;
                 }
                 FlowType result;
@@ -297,7 +300,7 @@ internal sealed partial class FlowTypes(TypeContext context, TypeAlgebra algebra
                 else
                     result = new(ConvertAuto(state.Declared));
                 if (sharedNode is not null)
-                    shared.Add((sharedNode, result));
+                    AddShared(sharedNode, result);
                 return result;
             }
         }
@@ -305,6 +308,33 @@ internal sealed partial class FlowTypes(TypeContext context, TypeAlgebra algebra
         {
             state.Depth--;
         }
+    }
+
+    private void AddShared(FlowNode node, FlowType type)
+    {
+        int index = sharedCount;
+        if (index == sharedNodes.Length)
+        {
+            int size = index * 2;
+            Array.Resize(ref sharedNodes, size);
+            Array.Resize(ref sharedTypes, size);
+            Array.Resize(ref sharedIncomplete, size);
+        }
+        sharedNodes[index] = node;
+        sharedTypes[index] = type.Type;
+        sharedIncomplete[index] = type.Incomplete;
+        sharedCount = index + 1;
+    }
+
+    private void TruncateShared(int start)
+    {
+        if (sharedCount <= start)
+            return;
+        int count = sharedCount - start;
+        Array.Clear(sharedNodes, start, count);
+        Array.Clear(sharedTypes, start, count);
+        Array.Clear(sharedIncomplete, start, count);
+        sharedCount = start;
     }
 
     internal Type ConvertAuto(Type type) => type == context.AutoType ? context.AnyType : type == host.AutoArray ? host.AnyArray : type;

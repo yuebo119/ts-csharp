@@ -1,5 +1,6 @@
 using TypeScript.Compiler.Text;
 using System.Buffers;
+using System.Runtime.InteropServices;
 using System.Numerics;
 using TypeScript.Compiler.Ast;
 using TypeScript.Compiler.Binding;
@@ -11,7 +12,7 @@ namespace TypeScript.Compiler.Checking;
 public sealed class TypeContext
 {
     private uint typeCount, signatureCount;
-    internal Stack<(TypeMapper Mapper, Type? Original)>? MappingScratch;
+    internal MappingScratch? MappingScratch;
     private readonly Dictionary<Utf8String, LiteralType> strings = new();
     private readonly Dictionary<double, LiteralType> numbers = [];
     private readonly Dictionary<BigInteger, LiteralType> bigints = [];
@@ -284,6 +285,12 @@ public sealed class TypeContext
         return new(symbol, arguments);
     }
 
+    internal TypeAlias CreateAliasOwned(Symbol symbol, Type[] arguments)
+    {
+        RequireOwned(arguments);
+        return new(symbol, arguments, owned: true);
+    }
+
     // This is the canonicalization step after union normalization. It deliberately
     // does not perform subtype, literal, template, or constrained-variable reduction.
     internal Type GetUnionFromSortedTypes(ReadOnlySpan<Type> types, ObjectFlags flags, TypeAlias? alias = null, Type? origin = null)
@@ -409,6 +416,28 @@ public sealed class TypeContext
         };
     }
 
+    internal Signature NewSignatureOwned(SignatureFlags flags, SyntaxNode? declaration, TypeParameter[] typeParameters,
+        Symbol? thisParameter, Symbol[] parameters, Type? returnType, TypePredicate? predicate, int minimumArgumentCount)
+    {
+        foreach (var parameter in typeParameters)
+            RequireOwned(parameter);
+        if (returnType is not null)
+            RequireOwned(returnType);
+        if (predicate?.Type is { } predicateType)
+            RequireOwned(predicateType);
+        return new(this, signatureCount = checked(signatureCount + 1))
+        {
+            Flags = flags,
+            Declaration = declaration,
+            TypeParameters = typeParameters.Length == 0 ? EmptyTypeParameters : typeParameters,
+            ThisParameter = thisParameter,
+            Parameters = parameters.Length == 0 ? EmptySignatureParameters : parameters,
+            ResolvedReturnType = returnType,
+            ResolvedTypePredicate = predicate,
+            MinArgumentCount = minimumArgumentCount
+        };
+    }
+
     internal IndexInfo NewIndexInfo(Type keyType, Type valueType, bool isReadonly = false, SyntaxNode? declaration = null,
         ReadOnlySpan<SyntaxNode> components = default)
     {
@@ -421,8 +450,9 @@ public sealed class TypeContext
     {
         if (source.Context != this)
             throw new ArgumentException("Signature belongs to a different checker context", nameof(source));
-        var result = NewSignature(source.Flags & SignatureFlags.PropagatingFlags, source.Declaration,
-            source.TypeParameters.ToArray(), source.ThisParameter, source.Parameters.ToArray(), null, null, source.MinArgumentCount);
+        var result = NewSignatureOwned(source.Flags & SignatureFlags.PropagatingFlags, source.Declaration,
+            source.TypeParameters as TypeParameter[] ?? source.TypeParameters.ToArray(), source.ThisParameter,
+            source.Parameters as Symbol[] ?? source.Parameters.ToArray(), null, null, source.MinArgumentCount);
         result.Target = source.Target;
         result.Mapper = source.Mapper;
         result.Composite = source.Composite;
@@ -490,6 +520,22 @@ internal readonly struct TypeCacheKey : IEquatable<TypeCacheKey>
         v3 = values.Length > 3 ? values[3] : 0;
         v4 = values.Length > 4 ? values[4] : 0;
         v5 = values.Length > 5 ? values[5] : 0;
+    }
+
+    internal static TypeCacheKey FromList(IReadOnlyList<Type> types)
+    {
+        int count = types.Count;
+        if (count <= StackBuffer)
+        {
+            Span<long> values = stackalloc long[StackBuffer];
+            for (int i = 0; i < count; i++)
+                values[i] = types[i].Id;
+            return new TypeCacheKey(values[..count]);
+        }
+        var rented = new long[count];
+        for (int i = 0; i < count; i++)
+            rented[i] = types[i].Id;
+        return new TypeCacheKey(rented);
     }
 
     internal static TypeCacheKey Sequence(ReadOnlySpan<long> values) => new(values);

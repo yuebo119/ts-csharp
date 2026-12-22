@@ -85,7 +85,7 @@ internal sealed class ObjectInstantiation(
         var cache = target.Instantiations;
         if (cache.TryGetValue(key, out var existing))
             return existing;
-        var newMapper = TypeMapper.Create(parameters.ToArray(), arguments);
+        var newMapper = TypeMapper.Create(parameters, arguments);
         if ((target.ObjectFlags & O.SingleSignatureType) != 0)
             newMapper = instantiation.Combine(newMapper, mapper);
         Type result = target switch

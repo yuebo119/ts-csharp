@@ -585,44 +585,43 @@ internal sealed class ExpressionContexts(TypeContext context, TypeAlgebra algebr
         // The work stack only earns its allocation once the walk can actually branch: a single
         // non-composite, non-instantiable contextual type is decided by one flag test.
         if (contextual is not UnionOrIntersectionType && (contextual.Flags & TypeFlags.InstantiableNonPrimitive) == 0)
-            return Matches(contextual, false);
-        var pending = new Stack<Type>();
-        pending.Push(contextual);
-        while (pending.TryPop(out var type))
-        {
-            cancellation.ThrowIfCancellationRequested();
-            if (type is UnionOrIntersectionType composite)
-            {
-                var parts = composite.TypesSpan;
-                for (int i = 0; i < parts.Length; i++)
-                    pending.Push(parts[i]);
-                continue;
-            }
-            if ((type.Flags & TypeFlags.InstantiableNonPrimitive) != 0)
-            {
-                var constraint = await constraints.BaseConstraintAsync(type, cancellation).ConfigureAwait(false) ?? context.UnknownType;
-                if (Matches(constraint, true))
-                    return true;
-                pending.Push(constraint);
-            }
-            else if (Matches(type, false))
-                return true;
-        }
-        return false;
-        bool Matches(Type type, bool constraint) =>
-            (constraint ? predicates.Maybe(type, TypeFlags.String, cancellation)
-                : (type.Flags & (TypeFlags.StringLiteral | TypeFlags.Index | TypeFlags.TemplateLiteral | TypeFlags.StringMapping)) != 0)
-                && predicates.Maybe(candidate, TypeFlags.StringLiteral, cancellation)
-            || (constraint ? predicates.Maybe(type, TypeFlags.Number, cancellation) : (type.Flags & TypeFlags.NumberLiteral) != 0)
-                && predicates.Maybe(candidate, TypeFlags.NumberLiteral, cancellation)
-            || (constraint ? predicates.Maybe(type, TypeFlags.BigInt, cancellation) : (type.Flags & TypeFlags.BigIntLiteral) != 0)
-                && predicates.Maybe(candidate, TypeFlags.BigIntLiteral, cancellation)
-            || !constraint
-                && (type.Flags & TypeFlags.BooleanLiteral) != 0
-                && predicates.Maybe(candidate, TypeFlags.BooleanLiteral, cancellation)
-            || (constraint ? predicates.Maybe(type, TypeFlags.ESSymbol, cancellation) : (type.Flags & TypeFlags.UniqueESSymbol) != 0)
-                && predicates.Maybe(candidate, TypeFlags.UniqueESSymbol, cancellation);
+            return LiteralMatches(candidate, contextual, false, cancellation);
+        return await LiteralWorkerAsync(candidate, contextual, cancellation).ConfigureAwait(false);
     }
+
+    private async ValueTask<bool> LiteralWorkerAsync(Type candidate, Type type, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        if (type is UnionOrIntersectionType composite)
+        {
+            var parts = composite.TypesSpan;
+            for (int i = parts.Length - 1; i >= 0; i--)
+                if (await LiteralWorkerAsync(candidate, parts[i], cancellation).ConfigureAwait(false))
+                    return true;
+            return false;
+        }
+        if ((type.Flags & TypeFlags.InstantiableNonPrimitive) != 0)
+        {
+            var constraint = await constraints.BaseConstraintAsync(type, cancellation).ConfigureAwait(false) ?? context.UnknownType;
+            return LiteralMatches(candidate, constraint, true, cancellation)
+                || await LiteralWorkerAsync(candidate, constraint, cancellation).ConfigureAwait(false);
+        }
+        return LiteralMatches(candidate, type, false, cancellation);
+    }
+
+    private bool LiteralMatches(Type candidate, Type type, bool constraint, CancellationToken cancellation)
+        => (constraint ? predicates.Maybe(type, TypeFlags.String, cancellation)
+            : (type.Flags & (TypeFlags.StringLiteral | TypeFlags.Index | TypeFlags.TemplateLiteral | TypeFlags.StringMapping)) != 0)
+            && predicates.Maybe(candidate, TypeFlags.StringLiteral, cancellation)
+        || (constraint ? predicates.Maybe(type, TypeFlags.Number, cancellation) : (type.Flags & TypeFlags.NumberLiteral) != 0)
+            && predicates.Maybe(candidate, TypeFlags.NumberLiteral, cancellation)
+        || (constraint ? predicates.Maybe(type, TypeFlags.BigInt, cancellation) : (type.Flags & TypeFlags.BigIntLiteral) != 0)
+            && predicates.Maybe(candidate, TypeFlags.BigIntLiteral, cancellation)
+        || !constraint
+            && (type.Flags & TypeFlags.BooleanLiteral) != 0
+            && predicates.Maybe(candidate, TypeFlags.BooleanLiteral, cancellation)
+        || (constraint ? predicates.Maybe(type, TypeFlags.ESSymbol, cancellation) : (type.Flags & TypeFlags.UniqueESSymbol) != 0)
+            && predicates.Maybe(candidate, TypeFlags.UniqueESSymbol, cancellation);
 
     internal ValueTask<bool> ConstAsync(SyntaxNode node, CancellationToken cancellation = default)
     {
@@ -696,6 +695,18 @@ internal sealed class ExpressionContexts(TypeContext context, TypeAlgebra algebr
     /// tagged-template and JSX positions. Both walks are pure type tests over the ancestors; anything
     /// not covered here keeps the query, so the shortcut only removes work it can prove irrelevant.
     /// </summary>
+    private static bool HasConstTypeParameter(NodeList? parameters)
+    {
+        if (parameters is null)
+            return false;
+        for (int i = 0; i < parameters.Count; i++)
+            if (parameters[i] is TypeParameterDeclarationNode { Modifiers: { } modifiers })
+                for (int j = 0; j < modifiers.Count; j++)
+                    if (modifiers[j].Kind == SyntaxKind.ConstKeyword)
+                        return true;
+        return false;
+    }
+
     private static bool TypeParameterQueryPossible(SyntaxNode node)
     {
         for (var current = node; current is not null; current = current.Parent)
@@ -714,20 +725,20 @@ internal sealed class ExpressionContexts(TypeContext context, TypeAlgebra algebr
                 case SyntaxKind.FunctionType:
                 case SyntaxKind.ConstructorType:
                 case SyntaxKind.JSDocSignature:
-                    if (((IFunctionSignature)current).TypeParameters is { Count: > 0 }) return true;
+                    if (HasConstTypeParameter(((IFunctionSignature)current).TypeParameters)) return true;
                     break;
                 case SyntaxKind.ClassDeclaration:
-                    if (((ClassDeclarationNode)current).TypeParameters is { Count: > 0 }) return true;
+                    if (HasConstTypeParameter(((ClassDeclarationNode)current).TypeParameters)) return true;
                     break;
                 case SyntaxKind.ClassExpression:
-                    if (((ClassExpressionNode)current).TypeParameters is { Count: > 0 }) return true;
+                    if (HasConstTypeParameter(((ClassExpressionNode)current).TypeParameters)) return true;
                     break;
                 case SyntaxKind.InterfaceDeclaration:
-                    if (((InterfaceDeclarationNode)current).TypeParameters is { Count: > 0 }) return true;
+                    if (HasConstTypeParameter(((InterfaceDeclarationNode)current).TypeParameters)) return true;
                     break;
                 case SyntaxKind.TypeAliasDeclaration:
                 case SyntaxKind.JSTypeAliasDeclaration:
-                    if (((TypeAliasDeclarationNode)current).TypeParameters is { Count: > 0 }) return true;
+                    if (HasConstTypeParameter(((TypeAliasDeclarationNode)current).TypeParameters)) return true;
                     break;
                 case SyntaxKind.MappedType:
                 case SyntaxKind.ConditionalType:

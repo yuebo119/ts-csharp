@@ -328,7 +328,7 @@ public sealed partial class Binder
         }
     }
 
-    private static bool Narrowing(SyntaxNode node)
+    private bool Narrowing(SyntaxNode node)
     {
         if (node is IdentifierNode || node.Kind == K.ThisKeyword)
             return true;
@@ -343,68 +343,75 @@ public sealed partial class Binder
         }
         else if (node is not (ParenthesizedExpressionNode or NonNullExpressionNode or TypeOfExpressionNode or BinaryExpressionNode))
             return false;
-        var pending = new Stack<SyntaxNode>();
-        pending.Push(node);
-        while (pending.TryPop(out var expression))
+        int start = flowWorkCount;
+        PushFlowWork(node);
+        try
         {
-            switch (expression)
+            while (TryPopFlowWork(out var expression))
             {
-                case IdentifierNode:
-                    return true;
-                case { Kind: K.ThisKeyword }:
-                    return true;
-                case PropertyAccessExpressionNode or ElementAccessExpressionNode:
-                    if (ContainsReference(expression))
+                switch (expression)
+                {
+                    case IdentifierNode:
                         return true;
-                    break;
-                case ParenthesizedExpressionNode or NonNullExpressionNode or TypeOfExpressionNode:
-                    if (Expression(expression) is { } inner)
-                        pending.Push(inner);
-                    break;
-                case CallExpressionNode call:
-                    if (call.Arguments?.Any(ContainsReference) == true
-                        || call.Expression is PropertyAccessExpressionNode access && ContainsReference(access.Expression))
+                    case { Kind: K.ThisKeyword }:
                         return true;
-                    break;
-                case PrefixUnaryExpressionNode { Operator: K.ExclamationToken, Operand: { } operand }:
-                    pending.Push(operand);
-                    break;
-                case BinaryExpressionNode binary:
-                    switch (binary.OperatorToken?.Kind)
-                    {
-                        case K.EqualsToken or K.BarBarEqualsToken or K.AmpersandAmpersandEqualsToken or K.QuestionQuestionEqualsToken:
-                            if (ContainsReference(binary.Left))
-                                return true;
-                            break;
-                        case K.EqualsEqualsToken or K.EqualsEqualsEqualsToken or K.ExclamationEqualsToken or K.ExclamationEqualsEqualsToken:
-                            var left = SkipParentheses(binary.Left);
-                            var right = SkipParentheses(binary.Right);
-                            if (NarrowableOperand(left) || NarrowableOperand(right))
-                                return true;
-                            if (left is TypeOfExpressionNode lt
-                                && NarrowableOperand(lt.Expression)
-                                && right is StringLiteralNode or NoSubstitutionTemplateLiteralNode
-                                || right is TypeOfExpressionNode rt
-                                    && NarrowableOperand(rt.Expression)
-                                    && left is StringLiteralNode or NoSubstitutionTemplateLiteralNode)
-                                return true;
-                            if (left?.Kind is K.TrueKeyword or K.FalseKeyword && right is not null)
-                                pending.Push(right);
-                            if (right?.Kind is K.TrueKeyword or K.FalseKeyword && left is not null)
-                                pending.Push(left);
-                            break;
-                        case K.InstanceOfKeyword:
-                            if (NarrowableOperand(binary.Left))
-                                return true;
-                            break;
-                        case K.InKeyword or K.CommaToken:
-                            if (binary.Right is { } value)
-                                pending.Push(value);
-                            break;
-                    }
-                    break;
+                    case PropertyAccessExpressionNode or ElementAccessExpressionNode:
+                        if (ContainsReference(expression))
+                            return true;
+                        break;
+                    case ParenthesizedExpressionNode or NonNullExpressionNode or TypeOfExpressionNode:
+                        if (Expression(expression) is { } inner)
+                            PushFlowWork(inner);
+                        break;
+                    case CallExpressionNode call:
+                        if (call.Arguments?.Any(ContainsReference) == true
+                            || call.Expression is PropertyAccessExpressionNode access && ContainsReference(access.Expression))
+                            return true;
+                        break;
+                    case PrefixUnaryExpressionNode { Operator: K.ExclamationToken, Operand: { } operand }:
+                        PushFlowWork(operand);
+                        break;
+                    case BinaryExpressionNode binary:
+                        switch (binary.OperatorToken?.Kind)
+                        {
+                            case K.EqualsToken or K.BarBarEqualsToken or K.AmpersandAmpersandEqualsToken or K.QuestionQuestionEqualsToken:
+                                if (ContainsReference(binary.Left))
+                                    return true;
+                                break;
+                            case K.EqualsEqualsToken or K.EqualsEqualsEqualsToken or K.ExclamationEqualsToken or K.ExclamationEqualsEqualsToken:
+                                var left = SkipParentheses(binary.Left);
+                                var right = SkipParentheses(binary.Right);
+                                if (NarrowableOperand(left) || NarrowableOperand(right))
+                                    return true;
+                                if (left is TypeOfExpressionNode lt
+                                    && NarrowableOperand(lt.Expression)
+                                    && right is StringLiteralNode or NoSubstitutionTemplateLiteralNode
+                                    || right is TypeOfExpressionNode rt
+                                        && NarrowableOperand(rt.Expression)
+                                        && left is StringLiteralNode or NoSubstitutionTemplateLiteralNode)
+                                    return true;
+                                if (left?.Kind is K.TrueKeyword or K.FalseKeyword && right is not null)
+                                    PushFlowWork(right);
+                                if (right?.Kind is K.TrueKeyword or K.FalseKeyword && left is not null)
+                                    PushFlowWork(left);
+                                break;
+                            case K.InstanceOfKeyword:
+                                if (NarrowableOperand(binary.Left))
+                                    return true;
+                                break;
+                            case K.InKeyword or K.CommaToken:
+                                if (binary.Right is { } value)
+                                    PushFlowWork(value);
+                                break;
+                        }
+                        break;
+                }
             }
+            return false;
         }
-        return false;
+        finally
+        {
+            flowWorkCount = start;
+        }
     }
 }

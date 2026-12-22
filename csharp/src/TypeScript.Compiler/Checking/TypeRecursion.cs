@@ -91,14 +91,21 @@ internal sealed class TypeRecursion(Func<MappedType, CancellationToken, ValueTas
         }
     }
 
-    internal async ValueTask<bool> IsDeeplyNestedAsync(
+    internal ValueTask<bool> IsDeeplyNestedAsync(
         Type type,
         IReadOnlyList<Type> stack,
         int maximumDepth,
         CancellationToken cancellation = default)
+        => stack.Count < maximumDepth
+            ? ValueTask.FromResult(false)
+            : IsDeeplyNestedCoreAsync(type, stack, maximumDepth, cancellation);
+
+    private async ValueTask<bool> IsDeeplyNestedCoreAsync(
+        Type type,
+        IReadOnlyList<Type> stack,
+        int maximumDepth,
+        CancellationToken cancellation)
     {
-        if (stack.Count < maximumDepth)
-            return false;
         // Same lazy work list: most inputs are not intersections, so the stack is only created when
         // one is actually seen.
         Type current = type;

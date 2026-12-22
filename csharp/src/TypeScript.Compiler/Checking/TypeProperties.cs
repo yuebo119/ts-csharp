@@ -42,10 +42,27 @@ internal interface ITypePropertyHost
 internal sealed class TypeProperties(TypeContext context, CheckerLinks links, CheckerSymbols symbols, TypeParameterScopes scopes,
     AliasResolver aliases, SymbolTypes values, TypeAlgebra algebra, ITypePropertyHost host)
 {
-    internal async ValueTask<IReadOnlyList<Symbol>> GetAsync(Type type, CancellationToken cancellation = default)
+    internal ValueTask<IReadOnlyList<Symbol>> GetAsync(Type type, CancellationToken cancellation = default)
     {
-        await Task.CompletedTask.ConfigureAwait(RuntimeHelpers.TryEnsureSufficientExecutionStack()
-            ? ConfigureAwaitOptions.None : ConfigureAwaitOptions.ForceYielding);
+        if (type is ObjectType obj && (type.Flags & TypeFlags.Instantiable) == 0
+            && type is not (MappedType or UnionOrIntersectionType)
+            && (obj.ObjectFlags & ObjectFlags.MembersResolved) != 0
+            && obj.Properties is { } properties
+            && (type is not TypeReference { Lazy: { } lazy } || lazy.PropertiesResolved))
+            return ValueTask.FromResult(properties);
+        if (Diagnostics.CompilationCapture.StackGuard() != ConfigureAwaitOptions.None)
+            return GetYieldedAsync(type, cancellation);
+        return GetCoreAsync(type, cancellation);
+    }
+
+    private async ValueTask<IReadOnlyList<Symbol>> GetYieldedAsync(Type type, CancellationToken cancellation)
+    {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return await GetCoreAsync(type, cancellation).ConfigureAwait(false);
+    }
+
+    private async ValueTask<IReadOnlyList<Symbol>> GetCoreAsync(Type type, CancellationToken cancellation)
+    {
         cancellation.ThrowIfCancellationRequested();
         context.RequireOwned(type);
         type = await host.ReducedApparentAsync(type, cancellation).ConfigureAwait(false);
@@ -101,9 +118,26 @@ internal sealed class TypeProperties(TypeContext context, CheckerLinks links, Ch
         // ResolveAsync returns immediately once MembersResolved is set, and what remains are flag tests.
         // Aliases fall through because their value flags need the resolver, and the module check reads
         // its link without creating one.
+        // 已解析的泛型 TypeReference 把 Members 置空、成员槽放在 Lazy.Properties 中；
+        // 已解析槽直接同步返回，避免为每次属性查找进入异步慢路径。
+        if (type is TypeReference { Lazy: { } lazy } reference
+            && (reference.ObjectFlags & ObjectFlags.MembersResolved) != 0
+            && lazy.Properties is { } slots
+            && lazy.Layout.MemberInfoMap.TryGetValue(name, out var info)
+            && (uint)info.SlotIndex < (uint)slots.Length
+            && slots[info.SlotIndex] is { } slotSymbol
+            && (slotSymbol.Flags & S.Value) != 0
+            && (includeTypeOnly || !(type.Symbol is { } slotOwner && (slotOwner.Flags & S.ValueModule) != 0
+                && links.Modules.TryGet(slotOwner)?.TypeOnlyExportStars?.ContainsKey(name) == true)))
+        {
+            return ValueTask.FromResult<Symbol?>(slotSymbol);
+        }
+        if (type is UnionType union && (union.ObjectFlags & ObjectFlags.ContainsIntersections) == 0
+            && (skipAugment ? union.PropertyCacheWithoutFunctionAugment : union.PropertyCache) is { } unionCache
+            && unionCache.GetValueOrDefault(name) is { } unionProperty)
+            return ValueTask.FromResult<Symbol?>((unionProperty.CheckFlags & C.ReadPartial) == 0 ? unionProperty : null);
         if (type is ObjectType obj && (obj.ObjectFlags & ObjectFlags.MembersResolved) != 0
             && (type.Flags & TypeFlags.Instantiable) == 0 && type is not (MappedType or UnionOrIntersectionType)
-            && (type is not TypeReference || type is InterfaceType)
             && obj.Members is { } members && members.GetValueOrDefault(name) is { } symbol
             && (symbol.Flags & S.Value) != 0
             && (includeTypeOnly || !(type.Symbol is { } owner && (owner.Flags & S.ValueModule) != 0
@@ -122,11 +156,24 @@ internal sealed class TypeProperties(TypeContext context, CheckerLinks links, Ch
         }
     }
 
-    private async ValueTask<Symbol?> PropertySlowAsync(Type type, Utf8String name, bool skipAugment, bool includeTypeOnly,
+    private ValueTask<Symbol?> PropertySlowAsync(Type type, Utf8String name, bool skipAugment, bool includeTypeOnly,
         CancellationToken cancellation)
     {
-        await Task.CompletedTask.ConfigureAwait(RuntimeHelpers.TryEnsureSufficientExecutionStack()
-            ? ConfigureAwaitOptions.None : ConfigureAwaitOptions.ForceYielding);
+        if (Diagnostics.CompilationCapture.StackGuard() != ConfigureAwaitOptions.None)
+            return PropertySlowYieldedAsync(type, name, skipAugment, includeTypeOnly, cancellation);
+        return PropertySlowCoreAsync(type, name, skipAugment, includeTypeOnly, cancellation);
+    }
+
+    private async ValueTask<Symbol?> PropertySlowYieldedAsync(Type type, Utf8String name, bool skipAugment, bool includeTypeOnly,
+        CancellationToken cancellation)
+    {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return await PropertySlowCoreAsync(type, name, skipAugment, includeTypeOnly, cancellation).ConfigureAwait(false);
+    }
+
+    private async ValueTask<Symbol?> PropertySlowCoreAsync(Type type, Utf8String name, bool skipAugment, bool includeTypeOnly,
+        CancellationToken cancellation)
+    {
         cancellation.ThrowIfCancellationRequested();
         context.RequireOwned(type);
         type = await host.ReducedApparentAsync(type, cancellation).ConfigureAwait(false);

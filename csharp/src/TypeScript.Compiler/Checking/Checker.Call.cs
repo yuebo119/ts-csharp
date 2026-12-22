@@ -445,8 +445,8 @@ internal sealed partial class Checker : ICallArgumentHost, ICallSignatureHost, I
             callDiagnosticOutput = output;
             try
             {
-                if (state.ArgumentErrors.Count != 0)
-                    await CallResolution.ApplicableAsync(state.Node, state.Arguments, state.ArgumentErrors[^1], RelationKind.Assignable, 0,
+                if (state.ErrorCount != 0)
+                    await CallResolution.ApplicableAsync(state.Node, state.Arguments, state.LastError, RelationKind.Assignable, 0,
                         true, DiagnosticCode.ArgumentOfType0IsNotAssignableToParameterOfType1, cancellation);
                 else
                     await ReportArgumentArityAsync(state, state.ArgumentArityError is { } arityError ? [arityError] : original,
@@ -466,7 +466,7 @@ internal sealed partial class Checker : ICallArgumentHost, ICallSignatureHost, I
                 });
             return;
         }
-        if (state.ArgumentErrors.Count != 0)
+        if (state.ErrorCount != 0)
         {
             await ReportOverloadFailureAsync(state, cancellation);
             return;

@@ -68,7 +68,7 @@ internal sealed class SignatureInstantiation(TypeContext context, TypeInstantiat
                 cancellation).ConfigureAwait(false) is { } returned)
         {
             var newReturn = context.CloneSignature(returned);
-            newReturn.TypeParameters = inferredParameters.ToArray();
+            newReturn.TypeParameters = inferredParameters;
             var returnType = FromSignature(newReturn);
             returnType.Mapper = result.Mapper;
             var newResult = context.CloneSignature(result);
@@ -88,7 +88,7 @@ internal sealed class SignatureInstantiation(TypeContext context, TypeInstantiat
             throw new ArgumentException("Signature belongs to another checker", nameof(signature));
         foreach (var argument in arguments)
             context.RequireOwned(argument);
-        var key = (signature, new TypeCacheKey(arguments.ToArray()));
+        var key = (signature, TypeCacheKey.FromList(arguments));
         if (cache.TryGetValue(key, out var result))
             return result;
         result = await CreateAsync(signature, arguments, cancellation).ConfigureAwait(false);
@@ -102,7 +102,7 @@ internal sealed class SignatureInstantiation(TypeContext context, TypeInstantiat
         foreach (var argument in arguments)
             context.RequireOwned(argument);
         return await instantiation.SignatureAsync(signature,
-            TypeMapper.Create((await ParametersAsync(signature, cancellation).ConfigureAwait(false)).ToArray(), arguments.ToArray()),
+            TypeMapper.Create(await ParametersAsync(signature, cancellation).ConfigureAwait(false), arguments),
             true, cancellation).ConfigureAwait(false);
     }
 

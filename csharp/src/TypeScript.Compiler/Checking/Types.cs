@@ -74,6 +74,12 @@ public sealed class TypeAlias
         Symbol = symbol;
         TypeArguments = arguments.ToArray();
     }
+
+    internal TypeAlias(Symbol symbol, Type[] arguments, bool owned)
+    {
+        Symbol = symbol;
+        TypeArguments = arguments;
+    }
 }
 
 public sealed class IntrinsicType : Type
@@ -235,6 +241,9 @@ public class ObjectType : StructuredType
 public class TypeReference : ObjectType
 {
     internal SyntaxNode? Node { get; set; }
+    internal Type? IdenticalBaseType { get; set; }
+    internal Type? NormalizedRead { get; set; }
+    internal Type? NormalizedWrite { get; set; }
     // null means unresolved; an empty list means resolved with no arguments.
     public IReadOnlyList<Type>? ResolvedTypeArguments { get; internal set; }
     // Resolved member layout and instantiation state for class and interface types.
@@ -250,9 +259,9 @@ public class TypeReference : ObjectType
     internal TypeReference(TypeContext context, ObjectFlags flags, Symbol? symbol = null) : base(context, flags, symbol) { }
 }
 
-internal sealed class MemberInfo
+internal struct MemberInfo
 {
-    internal Symbol Symbol = null!;
+    internal Symbol Symbol;
     internal int BaseIndex;
     internal int SlotIndex;
 }
@@ -524,6 +533,8 @@ public sealed class ConditionalType : ConstrainedType
     internal Type? ResolvedConstraintOfDistributive { get; set; }
     internal TypeMapper? Mapper { get; set; }
     internal TypeMapper? CombinedMapper { get; set; }
+    internal Type? NormalizedRead { get; set; }
+    internal Type? NormalizedWrite { get; set; }
 
     internal ConditionalType(TypeContext context, ConditionalRoot root, Type checkType, Type extendsType)
         : base(context, TypeFlags.Conditional)

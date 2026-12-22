@@ -28,12 +28,12 @@ internal sealed class ExpressionChecks(TypeContext context, TypeFactQueries fact
     {
         cancellation.ThrowIfCancellationRequested();
         context.RequireOwned(type);
-        Utf8String? name = EntityText(node);
         if (context.StrictNullChecks && (type.Flags & TypeFlags.Unknown) != 0)
         {
+            var unknownName = EntityText(node);
             host.ExpressionError(
                 node,
-                name is not null && name.Value.Length < 100
+                unknownName is not null && unknownName.Value.Length < 100
                     ? DiagnosticCode.X0IsOfTypeUnknown
                     : DiagnosticCode.ObjectIsOfTypeUnknown);
             return context.ErrorType;
@@ -41,6 +41,7 @@ internal sealed class ExpressionChecks(TypeContext context, TypeFactQueries fact
         var nullable = await facts.GetAsync(type, TypeFacts.IsUndefinedOrNull, cancellation).ConfigureAwait(false);
         if ((nullable & TypeFacts.IsUndefinedOrNull) == 0)
             return type;
+        Utf8String? name = EntityText(node);
         bool undefined = (nullable & TypeFacts.IsUndefined) != 0, nullValue = (nullable & TypeFacts.IsNull) != 0;
         DiagnosticCode code = invocation ? undefined
             ? nullValue

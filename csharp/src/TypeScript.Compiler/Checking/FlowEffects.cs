@@ -20,7 +20,7 @@ internal interface IFlowEffectHost
 
 internal sealed class FlowEffects(TypeContext context, TypeViews views, Signatures signatures, IFlowEffectHost host)
 {
-    private readonly Dictionary<SyntaxNode, Signature?> cache = [];
+    private readonly Dictionary<SyntaxNode, Signature?> cache = new(IdentityKeyComparer<SyntaxNode>.Instance);
 
     internal async ValueTask<Signature?> GetAsync(SyntaxNode node, CancellationToken cancellation = default)
     {

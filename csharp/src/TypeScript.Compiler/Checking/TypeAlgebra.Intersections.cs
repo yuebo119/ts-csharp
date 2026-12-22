@@ -10,11 +10,24 @@ internal sealed partial class TypeAlgebra
     private Stack<Type>? intersectionPending;
     private HashSet<Type>? intersectionSeen;
 
-    internal async ValueTask<Type> IntersectionAsync(IReadOnlyList<Type> types, IntersectionFlags flags = 0,
+    internal ValueTask<Type> IntersectionAsync(IReadOnlyList<Type> types, IntersectionFlags flags = 0,
         TypeAlias? alias = null, CancellationToken cancellation = default)
     {
-        await Task.CompletedTask.ConfigureAwait(RuntimeHelpers.TryEnsureSufficientExecutionStack()
-            ? ConfigureAwaitOptions.None : ConfigureAwaitOptions.ForceYielding);
+        if (Diagnostics.CompilationCapture.StackGuard() != ConfigureAwaitOptions.None)
+            return IntersectionYieldedAsync(types, flags, alias, cancellation);
+        return IntersectionCoreAsync(types, flags, alias, cancellation);
+    }
+
+    private async ValueTask<Type> IntersectionYieldedAsync(IReadOnlyList<Type> types, IntersectionFlags flags,
+        TypeAlias? alias, CancellationToken cancellation)
+    {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return await IntersectionCoreAsync(types, flags, alias, cancellation).ConfigureAwait(false);
+    }
+
+    private async ValueTask<Type> IntersectionCoreAsync(IReadOnlyList<Type> types, IntersectionFlags flags,
+        TypeAlias? alias, CancellationToken cancellation)
+    {
         cancellation.ThrowIfCancellationRequested();
         RequireOwned(types, alias);
         var (set, includes) = await AddIntersectionTypes(types, cancellation).ConfigureAwait(false);

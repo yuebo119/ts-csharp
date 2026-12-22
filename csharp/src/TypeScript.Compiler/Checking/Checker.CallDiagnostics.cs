@@ -137,7 +137,7 @@ internal sealed partial class Checker
 
     private async ValueTask ReportOverloadFailureAsync(CallResolution.State state, CancellationToken cancellation)
     {
-        var last = state.ArgumentErrors[^1];
+        var last = state.LastError;
         var diagnostics = new List<(SyntaxNode Node, Diagnostic Diagnostic)>();
         var previous = callDiagnosticOutput;
         callDiagnosticOutput = diagnostics;
@@ -163,7 +163,7 @@ internal sealed partial class Checker
         foreach (var (node, value) in diagnostics)
         {
             var diagnostic = value;
-            if (state.ArgumentErrors.Count > 1)
+            if (state.ErrorCount > 1)
             {
                 diagnostic = diagnostic with
                 {

@@ -522,18 +522,25 @@ public sealed partial class Binder
             currentFlow = Mutation(F.Assignment, node);
             return;
         }
-        var stack = new Stack<SyntaxNode>();
-        stack.Push(node);
-        while (stack.TryPop(out var declaration))
+        int start = flowWorkCount;
+        PushFlowWork(node);
+        try
         {
-            NodeList? elements = (Name(declaration) as BindingPatternNode)?.Elements;
-            if (elements is not null)
+            while (TryPopFlowWork(out var declaration))
             {
-                for (int i = elements.Count - 1; i >= 0; i--)
-                    stack.Push(elements[i]);
+                NodeList? elements = (Name(declaration) as BindingPatternNode)?.Elements;
+                if (elements is not null)
+                {
+                    for (int i = elements.Count - 1; i >= 0; i--)
+                        PushFlowWork(elements[i]);
+                }
+                else
+                    currentFlow = Mutation(F.Assignment, declaration);
             }
-            else
-                currentFlow = Mutation(F.Assignment, declaration);
+        }
+        finally
+        {
+            flowWorkCount = start;
         }
     }
 
@@ -548,35 +555,47 @@ public sealed partial class Binder
                 currentFlow = Mutation(F.Assignment, node);
             return;
         }
-        var stack = new Stack<SyntaxNode>();
-        stack.Push(node);
-        while (stack.TryPop(out var target))
+        int start = flowWorkCount;
+        PushFlowWork(node);
+        try
         {
-            if (!ReferenceEquals(target, node) && target is BinaryExpressionNode { OperatorToken.Kind: K.EqualsToken, Left: { } left })
-                target = left;
-            if (target is ArrayLiteralExpressionNode array)
+            while (TryPopFlowWork(out var target))
             {
-                foreach (var element in ((IEnumerable<SyntaxNode>?)array.Elements ?? []).Reverse())
-                    stack.Push(element is SpreadElementNode spread ? spread.Expression! : element);
+                if (!ReferenceEquals(target, node) && target is BinaryExpressionNode { OperatorToken.Kind: K.EqualsToken, Left: { } left })
+                    target = left;
+                if (target is ArrayLiteralExpressionNode array)
+                {
+                    if (array.Elements is { } elements)
+                        for (int i = elements.Count - 1; i >= 0; i--)
+                        {
+                            var element = elements[i];
+                            PushFlowWork(element is SpreadElementNode spread ? spread.Expression! : element);
+                        }
+                }
+                else if (target is ObjectLiteralExpressionNode obj)
+                {
+                    if (obj.Properties is { } properties)
+                        for (int i = properties.Count - 1; i >= 0; i--)
+                            switch (properties[i])
+                            {
+                                case PropertyAssignmentNode { Initializer: { } value }:
+                                    PushFlowWork(value);
+                                    break;
+                                case ShorthandPropertyAssignmentNode { Name: { } name }:
+                                    PushFlowWork(name);
+                                    break;
+                                case SpreadAssignmentNode { Expression: { } value }:
+                                    PushFlowWork(value);
+                                    break;
+                            }
+                }
+                else if (Narrowable(target))
+                    currentFlow = Mutation(F.Assignment, target);
             }
-            else if (target is ObjectLiteralExpressionNode obj)
-            {
-                foreach (var property in ((IEnumerable<SyntaxNode>?)obj.Properties ?? []).Reverse())
-                    switch (property)
-                    {
-                        case PropertyAssignmentNode { Initializer: { } value }:
-                            stack.Push(value);
-                            break;
-                        case ShorthandPropertyAssignmentNode { Name: { } name }:
-                            stack.Push(name);
-                            break;
-                        case SpreadAssignmentNode { Expression: { } value }:
-                            stack.Push(value);
-                            break;
-                    }
-            }
-            else if (Narrowable(target))
-                currentFlow = Mutation(F.Assignment, target);
+        }
+        finally
+        {
+            flowWorkCount = start;
         }
     }
 

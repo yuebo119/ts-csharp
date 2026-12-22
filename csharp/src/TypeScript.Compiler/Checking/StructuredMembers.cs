@@ -1,5 +1,6 @@
 using TypeScript.Compiler.Text;
 using System.Collections;
+using System.Runtime.InteropServices;
 using System.Runtime.CompilerServices;
 using TypeScript.Compiler.Ast;
 using TypeScript.Compiler.Binding;
@@ -65,10 +66,28 @@ internal sealed class StructuredMembers(TypeContext context, CheckerSymbols symb
         internal Dictionary<Utf8String, Symbol>? ResolvedMembers;
     }
 
-    internal async ValueTask<StructuredType> ResolveAsync(StructuredType type, CancellationToken cancellation = default)
+    internal ValueTask<StructuredType> ResolveAsync(StructuredType type, CancellationToken cancellation = default)
     {
-        await Task.CompletedTask.ConfigureAwait(RuntimeHelpers.TryEnsureSufficientExecutionStack()
-            ? ConfigureAwaitOptions.None : ConfigureAwaitOptions.ForceYielding);
+        if ((type.ObjectFlags & O.MembersResolved) != 0)
+        {
+            if (type is not TypeReference { Lazy: { } lazy } referenceType
+                || ((type.ObjectFlags & O.Reference) != 0 ? (InterfaceType)referenceType.ReferencedType : (InterfaceType)type)
+                    .DeclaredMembers?.Count == lazy.Layout.DeclaredCount)
+                return ValueTask.FromResult(type);
+        }
+        if (Diagnostics.CompilationCapture.StackGuard() != ConfigureAwaitOptions.None)
+            return ResolveYieldedAsync(type, cancellation);
+        return ResolveCoreAsync(type, cancellation);
+    }
+
+    private async ValueTask<StructuredType> ResolveYieldedAsync(StructuredType type, CancellationToken cancellation)
+    {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return await ResolveCoreAsync(type, cancellation).ConfigureAwait(false);
+    }
+
+    private async ValueTask<StructuredType> ResolveCoreAsync(StructuredType type, CancellationToken cancellation)
+    {
         cancellation.ThrowIfCancellationRequested();
         context.RequireOwned(type);
         bool resolved = (type.ObjectFlags & O.MembersResolved) != 0;
@@ -299,39 +318,55 @@ internal sealed class StructuredMembers(TypeContext context, CheckerSymbols symb
 
     private async ValueTask<TypeCacheKey> GetMemberLayoutKeyAsync(Type source, Type[] baseTypes, CancellationToken cancellation)
     {
-        var values = new List<long>(3 + baseTypes.Length * 2)
+        int length = 3 + baseTypes.Length * 2;
+        Span<long> values = length <= 32 ? stackalloc long[length] : new long[length];
+        values[0] = source.Id;
+        values[1] = ((InterfaceType)source).DeclaredMembers?.Count ?? 0;
+        values[2] = baseTypes.Length;
+        int offset = 3;
+        for (int i = 0; i < baseTypes.Length; i++)
         {
-            source.Id,
-            ((InterfaceType)source).DeclaredMembers?.Count ?? 0,
-            baseTypes.Length
-        };
-        foreach (var baseType in baseTypes)
-        {
+            var baseType = baseTypes[i];
             if ((baseType.ObjectFlags & O.Reference) != 0 && baseType is TypeReference reference)
             {
                 await ResolveAsync(reference, cancellation).ConfigureAwait(false);
                 var layout = reference.Lazy ?? throw new InvalidOperationException("Resolved reference has no lazy member layout");
-                values.Add(1);
-                values.Add(layout.Layout.Id);
+                values[offset++] = 1;
+                values[offset++] = layout.Layout.Id;
             }
             else
             {
-                values.Add(0);
-                values.Add(baseType.Id);
+                values[offset++] = 0;
+                values[offset++] = baseType.Id;
             }
         }
-        return TypeCacheKey.Sequence(values.ToArray());
+        return TypeCacheKey.Sequence(values);
     }
 
     private async ValueTask<MemberLayout> CreateMemberLayoutAsync(Type source, Type[] baseTypes, CancellationToken cancellation)
     {
-        var members = new Dictionary<Utf8String, MemberInfo>(Utf8StringComparer.Ordinal);
+        var sourceInterface = (InterfaceType)source;
+        await ResolveDeclaredAsync(sourceInterface, cancellation).ConfigureAwait(false);
+        int capacity = sourceInterface.DeclaredMembers?.Count ?? 0;
+        for (int baseIndex = 0; baseIndex < baseTypes.Length; baseIndex++)
+        {
+            var baseType = baseTypes[baseIndex];
+            if ((baseType.ObjectFlags & (O.Reference | O.ClassOrInterface)) != 0 && baseType is TypeReference baseReference)
+            {
+                await ResolveAsync(baseReference, cancellation).ConfigureAwait(false);
+                capacity += (baseReference.Lazy ?? throw new InvalidOperationException("Resolved base has no lazy member layout"))
+                    .Layout.MemberInfos.Length;
+            }
+            else
+                capacity += (await host.PropertiesAsync(baseType, cancellation).ConfigureAwait(false)).Count;
+        }
+        var members = new Dictionary<Utf8String, MemberInfo>(Math.Max(capacity, 4), Utf8StringComparer.Ordinal);
         void AddMember(Symbol symbol, int baseIndex)
         {
             if (!members.ContainsKey(symbol.Name))
                 members.Add(symbol.Name, new MemberInfo { Symbol = symbol, BaseIndex = baseIndex });
         }
-        var sourceInterface = (InterfaceType)source;
+        await ResolveDeclaredAsync(sourceInterface, cancellation).ConfigureAwait(false);
         await ResolveDeclaredAsync(sourceInterface, cancellation).ConfigureAwait(false);
         foreach (var (id, symbol) in sourceInterface.DeclaredMembers ?? new Dictionary<Utf8String, Symbol>())
             if (await NamedAsync(id, symbol, cancellation).ConfigureAwait(false))
@@ -356,20 +391,21 @@ internal sealed class StructuredMembers(TypeContext context, CheckerSymbols symb
         }
         // Keep the insertion order used by the Go checker's member layout: declared members
         // first, then inherited members, each in symbol-table order without re-sorting.
+        // The insertion-order dictionary itself is the name map: assigning slot indices in
+        // place avoids a second dictionary and a second hash table per resolved reference.
         var infos = new MemberInfo[members.Count];
-        var map = new Dictionary<Utf8String, MemberInfo>(infos.Length, Utf8StringComparer.Ordinal);
         int slot = 0;
-        foreach (var info in members.Values)
+        foreach (var key in members.Keys)
         {
+            ref var info = ref CollectionsMarshal.GetValueRefOrNullRef(members, key);
             info.SlotIndex = slot;
             infos[slot++] = info;
-            map[info.Symbol.Name] = info;
         }
         return new MemberLayout
         {
             Id = memberLayoutCount++,
             DeclaredCount = sourceInterface.DeclaredMembers?.Count ?? 0,
-            MemberInfoMap = map,
+            MemberInfoMap = members,
             MemberInfos = infos
         };
     }
@@ -452,14 +488,18 @@ internal sealed class StructuredMembers(TypeContext context, CheckerSymbols symb
         return pending.IsCompletedSuccessfully ? pending.Result : pending.AsTask().GetAwaiter().GetResult();
     }
 
-    internal async ValueTask<IReadOnlyList<Symbol>> GetPropertiesAsync(StructuredType type, CancellationToken cancellation = default)
+    internal ValueTask<IReadOnlyList<Symbol>> GetPropertiesAsync(StructuredType type, CancellationToken cancellation = default)
     {
-        if (type is TypeReference { Lazy: { } lazy } && !lazy.PropertiesResolved)
-        {
-            for (int i = 0; i < lazy.Layout.MemberInfos.Length; i++)
-                await GetPropertyAtAsync(type, i, lazy, cancellation).ConfigureAwait(false);
-            lazy.PropertiesResolved = true;
-        }
+        if (type is not TypeReference { Lazy: { } lazy } || lazy.PropertiesResolved)
+            return ValueTask.FromResult(type.Properties ?? []);
+        return ResolvePropertiesAsync(type, lazy, cancellation);
+    }
+
+    private async ValueTask<IReadOnlyList<Symbol>> ResolvePropertiesAsync(StructuredType type, LazyState lazy, CancellationToken cancellation)
+    {
+        for (int i = 0; i < lazy.Layout.MemberInfos.Length; i++)
+            await GetPropertyAtAsync(type, i, lazy, cancellation).ConfigureAwait(false);
+        lazy.PropertiesResolved = true;
         return type.Properties ?? [];
     }
 
@@ -475,14 +515,22 @@ internal sealed class StructuredMembers(TypeContext context, CheckerSymbols symb
         return table;
     }
 
-    internal async ValueTask<Symbol?> GetMemberAsync(StructuredType type, Utf8String name, CancellationToken cancellation = default)
+    internal ValueTask<Symbol?> GetMemberAsync(StructuredType type, Utf8String name, CancellationToken cancellation = default)
     {
         if (type.Members is { } members)
-            return members.GetValueOrDefault(name);
+            return ValueTask.FromResult(members.GetValueOrDefault(name));
         if (type is TypeReference { Lazy: { } lazy } && lazy.Layout.MemberInfoMap.TryGetValue(name, out var info))
-            return await GetPropertyAtAsync(type, info.SlotIndex, lazy, cancellation).ConfigureAwait(false);
-        return null;
+        {
+            if (lazy.Properties is { } slots && (uint)info.SlotIndex < (uint)slots.Length && slots[info.SlotIndex] is { } cached)
+                return ValueTask.FromResult<Symbol?>(cached);
+            var pending = GetPropertyAtAsync(type, info.SlotIndex, lazy, cancellation);
+            return pending.IsCompletedSuccessfully ? ValueTask.FromResult<Symbol?>(pending.Result) : AwaitMemberAsync(pending);
+        }
+        return ValueTask.FromResult<Symbol?>(null);
     }
+
+    private static async ValueTask<Symbol?> AwaitMemberAsync(ValueTask<Symbol> pending)
+        => await pending.ConfigureAwait(false);
 
     internal bool HasMember(StructuredType type, Utf8String name)
     {

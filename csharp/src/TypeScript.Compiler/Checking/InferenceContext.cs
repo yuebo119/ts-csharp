@@ -2,22 +2,33 @@ using TypeScript.Compiler.Ast;
 
 namespace TypeScript.Compiler.Checking;
 
+internal struct InferenceSnapshot
+{
+    internal InferenceInfo? Info;
+    internal List<Type>? Candidates;
+    internal List<Type>? ContraCandidates;
+    internal Type? InferredType;
+    internal InferencePriority Priority;
+    internal bool TopLevel;
+    internal bool IsFixed;
+    internal int ImpliedArity;
+}
+
 internal sealed class InferenceInfo(Type parameter)
 {
+    private List<Type>? candidates;
+    private List<Type>? contraCandidates;
     internal Type Parameter { get; } = parameter;
-    internal List<Type> Candidates { get; set; } = [];
-    internal List<Type> ContraCandidates { get; set; } = [];
-    internal Type? InferredType { get; set; }
-    internal InferencePriority Priority { get; set; } = InferencePriority.MaxValue;
-    internal bool TopLevel { get; set; } = true;
-    internal bool IsFixed { get; set; }
-    internal int ImpliedArity { get; set; } = -1;
-    internal bool HasCandidates => Candidates.Count != 0 || ContraCandidates.Count != 0;
+    internal List<Type> Candidates { get => candidates ??= []; set => candidates = value; }
+    internal List<Type> ContraCandidates { get => contraCandidates ??= []; set => contraCandidates = value; }
+    internal int CandidateCount => candidates?.Count ?? 0;
+    internal int ContraCandidateCount => contraCandidates?.Count ?? 0;
 
-    internal InferenceInfo Clone() => new(Parameter)
+    internal InferenceSnapshot CaptureSnapshot() => new()
     {
-        Candidates = [.. Candidates],
-        ContraCandidates = [.. ContraCandidates],
+        Info = this,
+        Candidates = candidates is null ? null : [.. candidates],
+        ContraCandidates = contraCandidates is null ? null : [.. contraCandidates],
         InferredType = InferredType,
         Priority = Priority,
         TopLevel = TopLevel,
@@ -25,10 +36,65 @@ internal sealed class InferenceInfo(Type parameter)
         ImpliedArity = ImpliedArity
     };
 
+    internal void RestoreSnapshot(in InferenceSnapshot snapshot)
+    {
+        candidates = snapshot.Candidates;
+        contraCandidates = snapshot.ContraCandidates;
+        InferredType = snapshot.InferredType;
+        Priority = snapshot.Priority;
+        TopLevel = snapshot.TopLevel;
+        IsFixed = snapshot.IsFixed;
+        ImpliedArity = snapshot.ImpliedArity;
+    }
+
+    internal void ClearCandidates()
+    {
+        candidates?.Clear();
+        contraCandidates?.Clear();
+    }
+
+    internal bool TryAddCandidate(bool contravariant, Type candidate)
+    {
+        var list = contravariant ? contraCandidates : candidates;
+        if (list is not null && list.Contains(candidate))
+            return false;
+        list ??= contravariant ? (contraCandidates = []) : (candidates = []);
+        list.Add(candidate);
+        return true;
+    }
+    internal Type? InferredType { get; set; }
+    internal InferencePriority Priority { get; set; } = InferencePriority.MaxValue;
+    internal bool TopLevel { get; set; } = true;
+    internal bool IsFixed { get; set; }
+    internal int ImpliedArity { get; set; } = -1;
+    internal bool HasCandidates => (candidates?.Count ?? 0) != 0 || (contraCandidates?.Count ?? 0) != 0;
+
+    internal InferenceInfo Clone() => new(Parameter)
+    {
+        candidates = candidates is null ? null : [.. candidates],
+        contraCandidates = contraCandidates is null ? null : [.. contraCandidates],
+        InferredType = InferredType,
+        Priority = Priority,
+        TopLevel = TopLevel,
+        IsFixed = IsFixed,
+        ImpliedArity = ImpliedArity
+    };
+
+    internal void CopyFrom(InferenceInfo source)
+    {
+        candidates = source.candidates;
+        contraCandidates = source.contraCandidates;
+        InferredType = source.InferredType;
+        Priority = source.Priority;
+        TopLevel = source.TopLevel;
+        IsFixed = source.IsFixed;
+        ImpliedArity = source.ImpliedArity;
+    }
+
     internal void Restore(InferenceInfo previous)
     {
-        Candidates = previous.Candidates;
-        ContraCandidates = previous.ContraCandidates;
+        candidates = previous.candidates;
+        contraCandidates = previous.contraCandidates;
         InferredType = previous.InferredType;
         Priority = previous.Priority;
         TopLevel = previous.TopLevel;
@@ -48,7 +114,7 @@ internal sealed class InferenceContext(InferenceInfo[] inferences, Signature? si
     internal TypeMapper NonFixingMapper { get; set; } = null!;
     internal TypeMapper? ReturnMapper { get; set; }
     internal TypeMapper? OuterReturnMapper { get; set; }
-    internal IReadOnlyList<Type>? InferredTypeParameters { get; set; }
+    internal IReadOnlyList<TypeParameter>? InferredTypeParameters { get; set; }
     internal List<(SyntaxNode Node, Type Type)> IntraExpressionSites { get; set; } = [];
     private int active;
 
@@ -63,9 +129,14 @@ internal sealed class InferenceContext(InferenceInfo[] inferences, Signature? si
     {
         cancellation.ThrowIfCancellationRequested();
         bool outer = active++ == 0;
-        var originals = outer ? Inferences.ToArray() : null;
-        var previous = outer ? Inferences.Select(i => i.Clone()).ToArray() : null;
-        var sites = outer ? IntraExpressionSites.ToArray() : null;
+        InferenceSnapshot[]? previous = null;
+        if (outer)
+        {
+            previous = new InferenceSnapshot[Inferences.Length];
+            for (int i = 0; i < previous.Length; i++)
+                previous[i] = Inferences[i].CaptureSnapshot();
+        }
+        var sites = outer && IntraExpressionSites.Count != 0 ? IntraExpressionSites.ToArray() : null;
         var oldFlags = Flags;
         var oldParameters = InferredTypeParameters;
         var oldReturnMapper = ReturnMapper;
@@ -82,10 +153,10 @@ internal sealed class InferenceContext(InferenceInfo[] inferences, Signature? si
             {
                 for (int i = 0; i < Inferences.Length; i++)
                 {
-                    Inferences[i] = originals![i];
-                    Inferences[i].Restore(previous![i]);
+                    Inferences[i] = previous![i].Info!;
+                    Inferences[i].RestoreSnapshot(in previous[i]);
                 }
-                IntraExpressionSites = [.. sites!];
+                IntraExpressionSites = sites is null ? [] : [.. sites];
                 Flags = oldFlags;
                 InferredTypeParameters = oldParameters;
                 ReturnMapper = oldReturnMapper;

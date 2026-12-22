@@ -134,7 +134,7 @@ internal sealed class CallSignatures(TypeContext context, CheckerSymbols symbols
         SyntaxNode? lastParent = null;
         Symbol? lastSymbol = null;
         int index = 0, cutoff = 0, specialized = -1;
-        var result = new List<Signature>();
+        var result = new List<Signature>(signatures.Count);
         foreach (var item in signatures)
         {
             var symbol = item.Declaration is { } declaration ? symbols.Declaration(declaration) : null;

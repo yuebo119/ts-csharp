@@ -133,42 +133,61 @@ internal sealed class BaseTypes(TypeContext context, TypeAlgebra algebra, TypeCo
         return false;
     }
 
-    internal async ValueTask<bool> HasBaseAsync(Type type, Type target, CancellationToken cancellation = default)
+    internal ValueTask<bool> HasBaseAsync(Type type, Type target, CancellationToken cancellation = default)
     {
         context.RequireOwned(type);
         context.RequireOwned(target);
-        var pending = new Stack<Type>();
-        var visited = new HashSet<Type>();
-        pending.Push(type);
-        while (pending.TryPop(out var current))
+        return HasBaseWorkerAsync(type, target, new HashSet<Type>(), cancellation);
+    }
+
+    private async ValueTask<bool> HasBaseWorkerAsync(Type type, Type target, HashSet<Type> visited, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        if (type is InterfaceType || type is TypeReference && (type.ObjectFlags & ObjectFlags.Reference) != 0)
         {
-            cancellation.ThrowIfCancellationRequested();
-            if (current is InterfaceType || current is TypeReference && (current.ObjectFlags & ObjectFlags.Reference) != 0)
-            {
-                var source = (current.ObjectFlags & ObjectFlags.Reference) != 0 ? ((TypeReference)current).ReferencedType : current;
-                if (source == target)
+            var source = (type.ObjectFlags & ObjectFlags.Reference) != 0 ? ((TypeReference)type).ReferencedType : type;
+            if (source == target)
+                return true;
+            if (!visited.Add(source))
+                return false;
+            var bases = await GetAsync((InterfaceType)source, cancellation).ConfigureAwait(false);
+            for (int i = bases.Count - 1; i >= 0; i--)
+                if (await HasBaseWorkerAsync(bases[i], target, visited, cancellation).ConfigureAwait(false))
                     return true;
-                if (!visited.Add(source))
-                    continue;
-                var bases = await GetAsync((InterfaceType)source, cancellation).ConfigureAwait(false);
-                for (int i = bases.Count - 1; i >= 0; i--)
-                    pending.Push(bases[i]);
-            }
-            else if (current is IntersectionType intersection)
-            {
-                if (!visited.Add(current))
-                    continue;
-                for (int i = intersection.Types.Count - 1; i >= 0; i--)
-                    pending.Push(intersection.Types[i]);
-            }
+        }
+        else if (type is IntersectionType intersection)
+        {
+            if (!visited.Add(type))
+                return false;
+            var parts = intersection.Types;
+            for (int i = parts.Count - 1; i >= 0; i--)
+                if (await HasBaseWorkerAsync(parts[i], target, visited, cancellation).ConfigureAwait(false))
+                    return true;
         }
         return false;
     }
 
-    internal async ValueTask<Type> WithThisAsync(Type type, Type? argument, bool apparent = false, CancellationToken cancellation = default)
+    internal ValueTask<Type> WithThisAsync(Type type, Type? argument, bool apparent = false, CancellationToken cancellation = default)
     {
-        await Task.CompletedTask.ConfigureAwait(RuntimeHelpers.TryEnsureSufficientExecutionStack()
-            ? ConfigureAwaitOptions.None : ConfigureAwaitOptions.ForceYielding);
+        cancellation.ThrowIfCancellationRequested();
+        context.RequireOwned(type);
+        if (!apparent
+            && !(type is TypeReference { ObjectFlags: var referenceFlags } && (referenceFlags & ObjectFlags.Reference) != 0)
+            && type is not IntersectionType)
+            return ValueTask.FromResult(type);
+        if (Diagnostics.CompilationCapture.StackGuard() != ConfigureAwaitOptions.None)
+            return WithThisYieldedAsync(type, argument, apparent, cancellation);
+        return WithThisCoreAsync(type, argument, apparent, cancellation);
+    }
+
+    private async ValueTask<Type> WithThisYieldedAsync(Type type, Type? argument, bool apparent, CancellationToken cancellation)
+    {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return await WithThisCoreAsync(type, argument, apparent, cancellation).ConfigureAwait(false);
+    }
+
+    private async ValueTask<Type> WithThisCoreAsync(Type type, Type? argument, bool apparent, CancellationToken cancellation)
+    {
         cancellation.ThrowIfCancellationRequested();
         context.RequireOwned(type);
         if (argument is not null)

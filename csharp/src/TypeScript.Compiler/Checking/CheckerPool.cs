@@ -119,6 +119,9 @@ internal sealed class CheckerPool
         using var capture = CompilationCapture.Measure("phase:checkPool"u8, traced: false);
         // r90 T0-2：TSHARP_GC_ARM 未设时中性，不改变任何行为。
         using var gcExperiment = GcExperiment.Begin();
+        if (Count > 1 && (selected is null || selected.Count == program.SourceFiles.Count)
+            && !typesFirst && !editorFirst && !reverseOrder && program.SourceFiles.Count >= LargeProjectFileCount)
+            return await CollectDynamicAsync(semantic, globals, selected, includeDeferredGlobals, cancellation).ConfigureAwait(false);
         async Task CheckGroupAsync(int index)
         {
             await gates[index].WaitAsync(cancellation);
@@ -204,6 +207,129 @@ internal sealed class CheckerPool
             await Task.WhenAll(Enumerable.Range(0, Count).Select(index => Task.Run(() => CheckGroupAsync(index), cancellation))).ConfigureAwait(false);
         cancellation.ThrowIfCancellationRequested();
         return (semantic.Select(d => d ?? Array.Empty<Diagnostic>()).ToArray(), DiagnosticCollection.SortAndDeduplicate(globals.SelectMany(d => d)));
+    }
+
+    private async ValueTask<(IReadOnlyList<Diagnostic>[] Semantic, IReadOnlyList<Diagnostic> Global)> CollectDynamicAsync(
+        IReadOnlyList<Diagnostic>?[] semantic, IReadOnlyList<Diagnostic>[] globals,
+        IReadOnlySet<SourceFileNode>? selected, bool includeDeferredGlobals, CancellationToken cancellation)
+    {
+        var cursors = new int[Count];
+        var grouped = new ILookup<SourceFileNode?, Diagnostic>?[Count];
+        var newGlobals = includeDeferredGlobals ? new List<Diagnostic>?[program.SourceFiles.Count] : null;
+        var queues = new List<int>[Count];
+        var weights = new long[program.SourceFiles.Count];
+        for (int i = 0; i < weights.Length; i++)
+        {
+            var syntax = program.SourceFiles[i].Syntax;
+            weights[i] = (long)syntax.NodeCount * 4 + syntax.Source.Bytes.Length / 64 + syntax.Imports.Count * 16L;
+        }
+        for (int i = 0; i < Count; i++)
+        {
+            var queue = new List<int>(filesByChecker[i]);
+            queue.Sort((left, right) =>
+            {
+                int weight = weights[right].CompareTo(weights[left]);
+                return weight != 0 ? weight : left.CompareTo(right);
+            });
+            queues[i] = queue;
+        }
+        async Task WorkerAsync(int index)
+        {
+            await gates[index].WaitAsync(cancellation).ConfigureAwait(false);
+            using var lease = new Lease(checkers[index], gates[index]);
+            var checker = checkers[index];
+            HashSet<Diagnostic>? seenGlobals = includeDeferredGlobals
+                ? new HashSet<Diagnostic>(checker.DetailedDiagnosticsForFile(null, includeEmitOnly: true), DiagnosticEqualityComparer.Instance)
+                : null;
+            using (CompilationCapture.Measure("phase:partition"u8, traced: false))
+            using (CompilationCapture.Measure(Utf8String.FromString("phase:partition#" + index), traced: false))
+            {
+                while (true)
+                {
+                    int fileIndex = Claim(cursors, queues, index);
+                    if (fileIndex < 0)
+                        break;
+                    var file = program.SourceFiles[fileIndex].Syntax;
+                    if ((selected is not null && !selected.Contains(file)) || checker.SkipProgramFile(file))
+                        continue;
+                    var mark = includeDeferredGlobals ? checker.CaptureDiagnosticMark() : default;
+                    await checker.CheckSourceFileAsync(file, cancellation).ConfigureAwait(false);
+                    if (seenGlobals is not null)
+                    {
+                        List<Diagnostic>? added = null;
+                        foreach (var diagnostic in checker.GlobalDiagnosticsSince(mark, includeEmitOnly: true))
+                            if (seenGlobals.Add(diagnostic))
+                                (added ??= []).Add(diagnostic);
+                        if (added is not null)
+                            newGlobals![fileIndex] = added;
+                    }
+                }
+            }
+            using (CompilationCapture.Measure("phase:partitionDiag"u8, traced: false))
+            {
+                var diagnostics = checker.GroupDiagnosticsByFile();
+                grouped[index] = diagnostics;
+                globals[index] = diagnostics[null].ToArray();
+            }
+        }
+        await Task.WhenAll(Enumerable.Range(0, Count).Select(index => Task.Run(() => WorkerAsync(index), cancellation))).ConfigureAwait(false);
+        cancellation.ThrowIfCancellationRequested();
+        var collector = checkers[0];
+        for (int i = 0; i < program.SourceFiles.Count; i++)
+        {
+            var file = program.SourceFiles[i].Syntax;
+            List<Diagnostic>? merged = null;
+            for (int worker = 0; worker < Count; worker++)
+            {
+                foreach (var diagnostic in grouped[worker]![file])
+                    (merged ??= []).Add(diagnostic);
+            }
+            IEnumerable<Diagnostic> fileDiagnostics = merged ?? Enumerable.Empty<Diagnostic>();
+            var detailed = collector.DetailedDiagnosticsForProgramFile(file, fileDiagnostics, includeEmitOnly: selected is not null);
+            if (newGlobals?[i] is { } added)
+            {
+                bool plainJavaScript = (file.Flags & NodeFlags.JavaScriptFile) != 0
+                    && file.CheckJsDirective?.Enabled != true && program.Configuration.Options.CheckJs != true;
+                if (plainJavaScript)
+                    added = added.Where(diagnostic => JavaScriptDiagnostics.IsPlainError(diagnostic.Code)).ToList();
+                if (added.Count != 0)
+                    detailed = DiagnosticCollection.SortAndDeduplicate(detailed.Concat(added));
+            }
+            semantic[i] = detailed;
+        }
+        return (semantic.Select(d => d ?? Array.Empty<Diagnostic>()).ToArray(),
+            DiagnosticCollection.SortAndDeduplicate(globals.SelectMany(d => d)));
+    }
+
+    private static int Claim(int[] cursors, List<int>[] queues, int self)
+    {
+        int index = self;
+        while (true)
+        {
+            var queue = queues[index];
+            int position = Volatile.Read(ref cursors[index]);
+            if (position < queue.Count)
+            {
+                if (Interlocked.CompareExchange(ref cursors[index], position + 1, position) == position)
+                    return queue[position];
+                continue;
+            }
+            int best = -1, bestRemaining = 0;
+            for (int victim = 0; victim < queues.Length; victim++)
+            {
+                if (victim == self)
+                    continue;
+                int remaining = queues[victim].Count - Volatile.Read(ref cursors[victim]);
+                if (remaining > bestRemaining)
+                {
+                    bestRemaining = remaining;
+                    best = victim;
+                }
+            }
+            if (best < 0)
+                return -1;
+            index = best;
+        }
     }
 
     internal sealed class Lease(Checker checker, SemaphoreSlim gate) : IDisposable

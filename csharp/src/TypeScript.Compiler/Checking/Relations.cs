@@ -196,14 +196,14 @@ internal sealed class RelationSession(
             if ((flags & RecursionFlags.Source) != 0)
             {
                 sourceStack.Add(source);
-                if ((expanding & ExpandingFlags.Source) == 0
+                if (sourceStack.Count >= 3 && (expanding & ExpandingFlags.Source) == 0
                     && await DeeplyNestedAsync(recursion, source, sourceStack, cancellation).ConfigureAwait(false))
                     expanding |= ExpandingFlags.Source;
             }
             if ((flags & RecursionFlags.Target) != 0)
             {
                 targetStack.Add(target);
-                if ((expanding & ExpandingFlags.Target) == 0
+                if (targetStack.Count >= 3 && (expanding & ExpandingFlags.Target) == 0
                     && await DeeplyNestedAsync(recursion, target, targetStack, cancellation).ConfigureAwait(false))
                     expanding |= ExpandingFlags.Target;
             }
@@ -290,10 +290,10 @@ internal sealed class RelationSession(
             Record(key, RelationComparisonResult.Failed | RelationComparisonResult.ComplexityOverflow);
             await reportOverflow(source, target, cancellation).ConfigureAwait(false);
         }
-        maybe.Clear();
-        maybeSet.Clear();
-        sourceStack.Clear();
-        targetStack.Clear();
+        if (maybe.Count != 0) maybe.Clear();
+        if (maybeSet.Count != 0) maybeSet.Clear();
+        if (sourceStack.Count != 0) sourceStack.Clear();
+        if (targetStack.Count != 0) targetStack.Clear();
     }
 
     private void Record(in RelationKey key, RelationComparisonResult result) => relation.Set(in key, result);

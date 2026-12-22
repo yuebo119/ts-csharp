@@ -148,10 +148,10 @@ internal sealed partial class TypeInference(TypeContext context, TypeAlgebra alg
         Type? inferred = null, fallback = null;
         if (inference.Signature is { } signature)
         {
-            var covariant = info.Candidates.Count == 0
+            var covariant = info.CandidateCount == 0
                 ? null
                 : await host.CovariantInferenceAsync(info, signature, cancellation).ConfigureAwait(false);
-            var contravariant = info.ContraCandidates.Count == 0 ? null
+            var contravariant = info.ContraCandidateCount == 0 ? null
                 : (info.Priority & InferencePriority.PriorityImpliesCombination) != 0
                     ? await algebra.IntersectionAsync(info.ContraCandidates, cancellation: cancellation).ConfigureAwait(false)
                     : await CommonSubtypeAsync(info.ContraCandidates, cancellation).ConfigureAwait(false);
@@ -259,11 +259,11 @@ internal sealed partial class TypeInference(TypeContext context, TypeAlgebra alg
     {
         cancellation.ThrowIfCancellationRequested();
         context.RequireOwned(info.Parameter);
-        return info.Candidates.Count != 0 ? await algebra.UnionAsync(
+        return info.CandidateCount != 0 ? await algebra.UnionAsync(
             info.Candidates,
             UnionReduction.Subtype,
             cancellation: cancellation).ConfigureAwait(false)
-            : info.ContraCandidates.Count != 0
+            : info.ContraCandidateCount != 0
                 ? await algebra.IntersectionAsync(info.ContraCandidates, cancellation: cancellation).ConfigureAwait(false)
                 : null;
     }

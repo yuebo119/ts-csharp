@@ -39,7 +39,7 @@ internal sealed partial class Checker : ITypeNormalizationHost, ITypeRelationHos
     public ValueTask<Ternary> IdentityAsync(RelationOperation operation, Type source, Type target, CancellationToken cancellation)
             => Identity.CompareAsync(operation, source, target, cancellation);
 
-    public async ValueTask<Ternary> RelatedAsync(
+    public ValueTask<Ternary> RelatedAsync(
         RelationOperation operation,
         Type source,
         Type target,
@@ -51,9 +51,35 @@ internal sealed partial class Checker : ITypeNormalizationHost, ITypeRelationHos
         if (counted)
             TypeScript.Compiler.Diagnostics.CompilationCapture.NoteRelationEnter();
         TypeScript.Compiler.Diagnostics.CompilationCapture.ProbeMark mark = TypeScript.Compiler.Diagnostics.CompilationCapture.Mark();
+        ValueTask<Ternary> pending;
         try
         {
-            return await Structural.RelatedAsync(operation, source, target, recursion, intersection, cancellation).ConfigureAwait(false);
+            pending = Structural.RelatedAsync(operation, source, target, recursion, intersection, cancellation);
+        }
+        catch
+        {
+            TypeScript.Compiler.Diagnostics.CompilationCapture.Report(TypeScript.Compiler.Diagnostics.AllocationProbes.CheckerRelated, mark);
+            if (counted)
+                TypeScript.Compiler.Diagnostics.CompilationCapture.NoteRelationExit();
+            throw;
+        }
+        if (pending.IsCompletedSuccessfully)
+        {
+            var result = pending.Result;
+            TypeScript.Compiler.Diagnostics.CompilationCapture.Report(TypeScript.Compiler.Diagnostics.AllocationProbes.CheckerRelated, mark);
+            if (counted)
+                TypeScript.Compiler.Diagnostics.CompilationCapture.NoteRelationExit();
+            return ValueTask.FromResult(result);
+        }
+        return AwaitRelatedAsync(pending, mark, counted);
+    }
+
+    private static async ValueTask<Ternary> AwaitRelatedAsync(ValueTask<Ternary> pending,
+        TypeScript.Compiler.Diagnostics.CompilationCapture.ProbeMark mark, bool counted)
+    {
+        try
+        {
+            return await pending.ConfigureAwait(false);
         }
         finally
         {

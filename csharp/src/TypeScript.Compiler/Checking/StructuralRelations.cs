@@ -70,14 +70,29 @@ internal interface IStructuralRelationHost
 internal sealed class StructuralRelations(TypeContext context, TypeAlgebra algebra, TypeNormalization normalization, TypeViews views,
     TypeConstraints constraints, TypeProperties properties, ObjectRelations objects, MappedTypes mapped, IStructuralRelationHost host)
 {
-    internal async ValueTask<Ternary> RelatedAsync(RelationOperation operation, Type source, Type target, RecursionFlags recursion,
+    internal ValueTask<Ternary> RelatedAsync(RelationOperation operation, Type source, Type target, RecursionFlags recursion,
         IntersectionState intersection, CancellationToken cancellation = default)
     {
-        await Task.CompletedTask.ConfigureAwait(CompilationCapture.StackGuard());
+        if (CompilationCapture.StackGuard() != ConfigureAwaitOptions.None)
+            return RelatedYieldedAsync(operation, source, target, recursion, intersection, cancellation);
+        return RelatedCoreAsync(operation, source, target, recursion, intersection, cancellation);
+    }
+
+    private async ValueTask<Ternary> RelatedYieldedAsync(RelationOperation operation, Type source, Type target, RecursionFlags recursion,
+        IntersectionState intersection, CancellationToken cancellation)
+    {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return await RelatedCoreAsync(operation, source, target, recursion, intersection, cancellation).ConfigureAwait(false);
+    }
+
+    private async ValueTask<Ternary> RelatedCoreAsync(RelationOperation operation, Type source, Type target, RecursionFlags recursion,
+        IntersectionState intersection, CancellationToken cancellation)
+    {
         cancellation.ThrowIfCancellationRequested();
         if (source is TypeParameter && await constraints.ConstraintAsync(source, cancellation).ConfigureAwait(false) == target)
             return Ternary.True;
-        target = await NormalizedTargetAsync(source, target, cancellation).ConfigureAwait(false);
+        if ((source.Flags & TypeFlags.DefinitelyNonNullable) != 0 && target is UnionType)
+            target = await normalization.RelationTargetAsync(source, target, cancellation).ConfigureAwait(false);
         if (source == target)
             return Ternary.True;
         if (operation.Kind == RelationKind.Comparable

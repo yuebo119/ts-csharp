@@ -81,6 +81,40 @@ internal sealed partial class FlowNarrowing
         => await DiscriminantAccessAsync(state, type, expression, cancellation).ConfigureAwait(false) is { } access
             ? await PropertyAsync(type, access, narrow, cancellation).ConfigureAwait(false) : type;
 
+    private async ValueTask<Type> DiscriminantFactsAsync(FlowState state, Type type, SyntaxNode expression,
+        TypeFacts include, CancellationToken cancellation)
+        => await DiscriminantAccessAsync(state, type, expression, cancellation).ConfigureAwait(false) is { } access
+            ? await PropertyFactsAsync(type, access, include, cancellation).ConfigureAwait(false) : type;
+
+    private async ValueTask<Type> PropertyFactsAsync(Type type, SyntaxNode access, TypeFacts include,
+        CancellationToken cancellation)
+    {
+        if (await host.AccessNameAsync(access, cancellation).ConfigureAwait(false) is not { } name)
+            return type;
+        bool optional = (access.Flags & NodeFlags.OptionalChain) != 0;
+        bool removeNullable = context.StrictNullChecks && (optional || access is PropertyAccessExpressionNode or ElementAccessExpressionNode
+            && FlowReferences.Receiver(access) is NonNullExpressionNode) && predicates.Maybe(type, TypeFlags.Nullable, cancellation);
+        var nonNull = removeNullable
+            ? await facts.FilterAsync(type, TypeFacts.NEUndefinedOrNull, cancellation).ConfigureAwait(false)
+            : type;
+        var property = await host.FlowPropertyTypeAsync(nonNull, name, false, cancellation).ConfigureAwait(false);
+        if (property is null)
+            return type;
+        if (removeNullable && optional)
+            property = await algebra.UnionAsync([property, context.UndefinedType], cancellation: cancellation).ConfigureAwait(false);
+        var narrowed = await facts.FilterAsync(property, include, cancellation).ConfigureAwait(false);
+        return await algebra.FilterAsync(type, async part =>
+        {
+            var discriminant = await host.FlowPropertyTypeAsync(
+                part,
+                name,
+                true,
+                cancellation).ConfigureAwait(false) ?? context.UnknownType;
+            return (discriminant.Flags & TypeFlags.Never) == 0 && (narrowed.Flags & TypeFlags.Never) == 0
+                && await ComparableAsync(narrowed, discriminant, cancellation).ConfigureAwait(false);
+        }, cancellation).ConfigureAwait(false);
+    }
+
     private async ValueTask<Type> PropertyAsync(
         Type type,
         SyntaxNode access,

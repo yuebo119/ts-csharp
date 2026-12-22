@@ -34,19 +34,20 @@ public abstract class SyntaxNode
     private const int BindingIdOverflow = (int)BindingIdMask;
     private const uint BindingFlagsOverrideBit = 1u << 31;
     private uint kindAndBinding;
-    private sealed class BindingFlagsBox(NodeFlags value)
-    {
-        internal NodeFlags Value = value;
-    }
+    private NodeFlags bindingFlags;
 
     public SyntaxKind Kind => (SyntaxKind)(kindAndBinding & KindMask);
     public NodeFlags Flags { get; set; }
     public int Pos { get; set; } = -1;
     public int End { get; set; } = -1;
     public SyntaxNode? Parent { get; internal set; }
+    public override bool Equals(object? obj) => ReferenceEquals(this, obj);
+
     // Stable per-node identity hash for reference-keyed tables. Position, extent, kind and owning
     // bound file avoid a runtime GetHashCode call on the checker's hottest map probes; reference
     // equality still decides collisions.
+    public override int GetHashCode() => CachedIdentityHash();
+
     internal int CachedIdentityHash()
     {
         unchecked
@@ -65,7 +66,6 @@ public abstract class SyntaxNode
         internal int Value = value;
     }
 
-    private static readonly ConditionalWeakTable<SyntaxNode, BindingFlagsBox> BindingFlagOverrides = new();
     private static readonly ConditionalWeakTable<SyntaxNode, OverflowBindingId> OverflowBindingIds = new();
 
     protected SyntaxNode(SyntaxKind kind)
@@ -105,12 +105,7 @@ public abstract class SyntaxNode
 
     internal NodeFlags BindingFlags
     {
-        get
-        {
-            if ((kindAndBinding & BindingFlagsOverrideBit) == 0)
-                return Flags;
-            return BindingFlagOverrides.TryGetValue(this, out var box) ? box.Value : Flags;
-        }
+        get => (kindAndBinding & BindingFlagsOverrideBit) == 0 ? Flags : bindingFlags;
         set
         {
             if (value == Flags)
@@ -118,17 +113,12 @@ public abstract class SyntaxNode
                 if ((kindAndBinding & BindingFlagsOverrideBit) != 0)
                 {
                     kindAndBinding &= ~BindingFlagsOverrideBit;
-                    BindingFlagOverrides.Remove(this);
+                    bindingFlags = 0;
                 }
                 return;
             }
-            if (BindingFlagOverrides.TryGetValue(this, out var box))
-                box.Value = value;
-            else
-            {
-                BindingFlagOverrides.Add(this, new BindingFlagsBox(value));
-                kindAndBinding |= BindingFlagsOverrideBit;
-            }
+            bindingFlags = value;
+            kindAndBinding |= BindingFlagsOverrideBit;
         }
     }
 
@@ -176,8 +166,26 @@ public abstract class SyntaxNode
         if ((kindAndBinding & BindingFlagsOverrideBit) != 0)
         {
             kindAndBinding &= ~BindingFlagsOverrideBit;
-            BindingFlagOverrides.Remove(this);
+            bindingFlags = 0;
         }
+        if (this is SourceFileNode source)
+        {
+            source.CachedBinding = null;
+            source.BindingGate = null;
+        }
+        patternIdentity = 0;
+    }
+
+    private static long nextPatternIdentity;
+    private long patternIdentity;
+    internal long EnsurePatternIdentity()
+    {
+        long value = patternIdentity;
+        if (value != 0)
+            return value;
+        value = Interlocked.Increment(ref nextPatternIdentity);
+        patternIdentity = value;
+        return value;
     }
     public abstract int ChildCount { get; }
 

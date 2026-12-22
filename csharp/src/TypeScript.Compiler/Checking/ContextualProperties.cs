@@ -22,7 +22,6 @@ internal sealed class ContextualProperties(TypeContext context, CheckerLinks lin
             if (type is ObjectType obj && (obj.ObjectFlags & ObjectFlags.MembersResolved) != 0
                 && (type.Flags & TypeFlags.Instantiable) == 0
                 && type is not (MappedType or UnionOrIntersectionType)
-                && (type is not TypeReference || type is InterfaceType)
                 && obj.Members is { } memberTable && memberTable.GetValueOrDefault(name) is { } property
                 && (property.Flags & SymbolFlags.Value) != 0
                 && ((property.CheckFlags & CheckFlags.Mapped) == 0

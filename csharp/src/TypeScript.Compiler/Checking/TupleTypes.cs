@@ -1,6 +1,7 @@
 using TypeScript.Compiler.Text;
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using TypeScript.Compiler.Binding;
 using F = TypeScript.Compiler.Checking.TypeFlags;
 using O = TypeScript.Compiler.Checking.ObjectFlags;
@@ -145,7 +146,7 @@ internal sealed class TupleTypes(TypeContext context, TypeAlgebra algebra, Check
         foreach (var type in elements)
             context.RequireOwned(type);
         if (target is not TupleType tuple || (tuple.CombinedFlags & E.NonRequired) == 0)
-            return context.CreateTypeReference(target, elements.ToArray(), objectFlags);
+            return CreateReference(target, elements, objectFlags);
         if (elements.Count < tuple.ElementInfos.Count)
             throw new ArgumentException("Tuple reference has too few type arguments");
         if ((tuple.CombinedFlags & E.Variadic) != 0)
@@ -173,8 +174,8 @@ internal sealed class TupleTypes(TypeContext context, TypeAlgebra algebra, Check
                             cancellation: cancellation).ConfigureAwait(false) ?? throw new InvalidOperationException("Tuple distribution removed all types");
                     }
                 }
-        var types = new List<Type>();
-        var infos = new List<TupleElementInfo>();
+        var types = new List<Type>(Math.Max(elements.Count, tuple.ElementInfos.Count));
+        var infos = new List<TupleElementInfo>(Math.Max(elements.Count, tuple.ElementInfos.Count));
         int lastRequired = -1, firstRest = -1, lastOptionalOrRest = -1;
         async ValueTask Add(Type type, TupleElementInfo info)
         {
@@ -248,6 +249,18 @@ internal sealed class TupleTypes(TypeContext context, TypeAlgebra algebra, Check
         return types.Count == 0
             ? normalizedTarget
             : context.CreateTypeReference((InterfaceType)normalizedTarget, types.ToArray(), objectFlags);
+    }
+
+    private Type CreateReference(InterfaceType target, IReadOnlyList<Type> elements, O objectFlags)
+    {
+        if (elements.GetType() == typeof(Type[]))
+            return context.CreateTypeReference(target, (Type[])elements, objectFlags);
+        if (elements is List<Type> list)
+            return context.CreateTypeReference(target, CollectionsMarshal.AsSpan(list), objectFlags);
+        var copy = new Type[elements.Count];
+        for (int i = 0; i < copy.Length; i++)
+            copy[i] = elements[i];
+        return context.CreateTypeReference(target, copy, objectFlags);
     }
 
     internal async ValueTask<IReadOnlyList<Type>> ElementsAsync(TypeReference reference, CancellationToken cancellation = default)

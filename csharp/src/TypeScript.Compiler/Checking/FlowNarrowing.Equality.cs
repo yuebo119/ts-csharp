@@ -130,11 +130,29 @@ internal sealed partial class FlowNarrowing
     {
         if (type is not UnionType union)
             return type == removed ? context.NeverType : type;
-        if (union.Origin is UnionType origin && origin.Types.Contains(removed))
-            return algebra.Filter(type, t => t != removed);
-        if (!union.Types.Contains(removed))
+        if (union.Origin is UnionType origin)
+        {
+            var originTypes = origin.Types;
+            for (int i = 0; i < originTypes.Count; i++)
+                if (ReferenceEquals(originTypes[i], removed))
+                    return algebra.Filter(type, t => t != removed);
+        }
+        var types = union.Types;
+        bool found = false;
+        for (int i = 0; i < types.Count; i++)
+            if (ReferenceEquals(types[i], removed))
+            {
+                found = true;
+                break;
+            }
+        if (!found)
             return type;
-        return context.GetUnionFromSortedTypes(union.Types.Where(t => t != removed).ToArray(),
+        var filteredTypes = new Type[types.Count - 1];
+        int index = 0;
+        for (int i = 0; i < types.Count; i++)
+            if (!ReferenceEquals(types[i], removed))
+                filteredTypes[index++] = types[i];
+        return context.GetUnionFromSortedTypes(filteredTypes,
             union.ObjectFlags & (ObjectFlags.PrimitiveUnion | ObjectFlags.ContainsIntersections));
     }
 

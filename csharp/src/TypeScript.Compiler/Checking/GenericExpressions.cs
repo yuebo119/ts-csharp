@@ -84,7 +84,7 @@ internal sealed class GenericExpressions(TypeContext context, StructuredMembers 
                     {
                         for (int i = 0; i < outer.Inferences.Length; i++)
                             if (!outer.Inferences[i].HasCandidates && collected.Inferences[i].HasCandidates)
-                                outer.Inferences[i] = collected.Inferences[i];
+                                outer.Inferences[i].CopyFrom(collected.Inferences[i]);
                         outer.InferredTypeParameters = [.. outer.InferredTypeParameters ?? [], .. unique];
                         return (Type)signatureInstantiation.FromSignature(instantiated);
                     }
@@ -95,10 +95,10 @@ internal sealed class GenericExpressions(TypeContext context, StructuredMembers 
         }, cancellation).ConfigureAwait(false);
     }
 
-    private IReadOnlyList<Type> Unique(InferenceContext outer, IReadOnlyList<TypeParameter> parameters)
+    private List<TypeParameter> Unique(InferenceContext outer, IReadOnlyList<TypeParameter> parameters)
     {
         var used = new HashSet<Utf8String>((outer.InferredTypeParameters ?? []).Select(t => t.Symbol!.Name), Utf8StringComparer.Ordinal);
-        var result = new List<Type>();
+        var result = new List<TypeParameter>();
         var oldTypes = new List<Type>();
         var newTypes = new List<TypeParameter>();
         foreach (var parameter in parameters)

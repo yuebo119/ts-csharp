@@ -44,25 +44,41 @@ internal sealed partial class TypeAlgebra(TypeContext context, TypeOrder order, 
     private readonly Dictionary<(uint First, uint Second, UnionReduction Reduction, TypeCacheKey Alias), Type> unionPairs = [];
     private readonly UnionPairCache pairCache = new();
     private readonly Dictionary<(TypeCacheKey Types, IntersectionFlags Flags), Type> intersections = [];
-    private readonly Dictionary<TypeCacheKey, Type[]> subtypeReductions = [];
+    private readonly Dictionary<TypeCacheKey, List<Type>> subtypeReductions = [];
     private List<Type> mergeScratch = [];
     private List<int> runs = [];
     private List<int> nextRuns = [];
 
     private void RequireOwned(IReadOnlyList<Type> types, TypeAlias? alias = null)
     {
-        foreach (var type in types)
-            context.RequireOwned(type);
+        for (int i = 0; i < types.Count; i++)
+            context.RequireOwned(types[i]);
         if (alias is not null)
-            foreach (var type in alias.TypeArguments)
-                context.RequireOwned(type);
+        {
+            var arguments = alias.TypeArguments;
+            for (int i = 0; i < arguments.Count; i++)
+                context.RequireOwned(arguments[i]);
+        }
     }
 
-    internal async ValueTask<Type> UnionAsync(IReadOnlyList<Type> types, UnionReduction reduction = UnionReduction.Literal,
+    internal ValueTask<Type> UnionAsync(IReadOnlyList<Type> types, UnionReduction reduction = UnionReduction.Literal,
         TypeAlias? alias = null, Type? origin = null, CancellationToken cancellation = default)
     {
-        await Task.CompletedTask.ConfigureAwait(RuntimeHelpers.TryEnsureSufficientExecutionStack()
-            ? ConfigureAwaitOptions.None : ConfigureAwaitOptions.ForceYielding);
+        if (Diagnostics.CompilationCapture.StackGuard() != ConfigureAwaitOptions.None)
+            return UnionYieldedAsync(types, reduction, alias, origin, cancellation);
+        return UnionCoreAsync(types, reduction, alias, origin, cancellation);
+    }
+
+    private async ValueTask<Type> UnionYieldedAsync(IReadOnlyList<Type> types, UnionReduction reduction,
+        TypeAlias? alias, Type? origin, CancellationToken cancellation)
+    {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return await UnionCoreAsync(types, reduction, alias, origin, cancellation).ConfigureAwait(false);
+    }
+
+    private async ValueTask<Type> UnionCoreAsync(IReadOnlyList<Type> types, UnionReduction reduction,
+        TypeAlias? alias, Type? origin, CancellationToken cancellation)
+    {
         cancellation.ThrowIfCancellationRequested();
         RequireOwned(types, alias);
         if (origin is not null)
@@ -71,27 +87,36 @@ internal sealed partial class TypeAlgebra(TypeContext context, TypeOrder order, 
             return context.NeverType;
         if (types.Count == 1)
             return types[0];
-        if (types.Count == 2 && origin is null && (types[0] is UnionType || types[1] is UnionType))
+        if (types.Count == 2 && origin is null)
         {
             uint first = types[0].Id, second = types[1].Id;
             if (first > second)
                 (first, second) = (second, first);
             // r90 T2-2：无别名的两类型联合先查 1024 槽直接映射，命中即跳过字典探查。
-            // 键只含两个句柄与归约模式；带别名的键不在这里覆盖（别名参数参与字典键）。
-            if (alias is null && UnionPairCache.Enabled && pairCache.TryGet(first, second, reduction, out var direct))
+            // r129: 覆盖任意两类型（此前仅在操作数为 UnionType 时生效），使 [T, undefined]
+            // 这类高频联合免去 List/数组分配与完整归约路径。
+            bool cacheable = alias is null && UnionPairCache.Enabled;
+            if (cacheable && pairCache.TryGet(first, second, reduction, out var direct))
                 return direct!;
-            var key = (first, second, reduction, alias is null ? default : TypeCacheKey.Union([], null, alias));
-            if (unionPairs.TryGetValue(key, out var cached))
+            if (types[0] is UnionType || types[1] is UnionType)
             {
-                if (alias is null && UnionPairCache.Enabled)
-                    pairCache.Set(first, second, reduction, cached);
-                return cached;
+                var key = (first, second, reduction, alias is null ? default : TypeCacheKey.Union([], null, alias));
+                if (unionPairs.TryGetValue(key, out var cached))
+                {
+                    if (cacheable)
+                        pairCache.Set(first, second, reduction, cached);
+                    return cached;
+                }
+                var result = await UnionWorker(types, reduction, alias, null, cancellation).ConfigureAwait(false);
+                unionPairs[key] = result;
+                if (cacheable)
+                    pairCache.Set(first, second, reduction, result);
+                return result;
             }
-            var result = await UnionWorker(types, reduction, alias, null, cancellation).ConfigureAwait(false);
-            unionPairs[key] = result;
-            if (alias is null && UnionPairCache.Enabled)
-                pairCache.Set(first, second, reduction, result);
-            return result;
+            var plain = await UnionWorker(types, reduction, alias, null, cancellation).ConfigureAwait(false);
+            if (cacheable)
+                pairCache.Set(first, second, reduction, plain);
+            return plain;
         }
         return await UnionWorker(types, reduction, alias, origin, cancellation).ConfigureAwait(false);
     }
@@ -207,8 +232,9 @@ internal sealed partial class TypeAlgebra(TypeContext context, TypeOrder order, 
             return (types, includes);
         }
         Type? previous = null;
-        foreach (var type in source)
+        for (int si = 0; si < source.Count; si++)
         {
+            var type = source[si];
             cancellation.ThrowIfCancellationRequested();
             if (type == previous)
                 continue;
@@ -402,7 +428,7 @@ internal sealed partial class TypeAlgebra(TypeContext context, TypeOrder order, 
             return types;
         var key = new TypeCacheKey(CollectionsMarshal.AsSpan(types));
         if (subtypeReductions.TryGetValue(key, out var cached))
-            return new(cached);
+            return cached;
         bool hasEmptyObject = false;
         if (hasObjects)
             foreach (var type in types)
@@ -476,7 +502,7 @@ internal sealed partial class TypeAlgebra(TypeContext context, TypeOrder order, 
                 }
             }
         }
-        subtypeReductions[key] = types.ToArray();
+        subtypeReductions[key] = types;
         return types;
     }
 
@@ -510,11 +536,24 @@ internal sealed partial class TypeAlgebra(TypeContext context, TypeOrder order, 
         return union.RegularType = result;
     }
 
-    internal async ValueTask<Type?> MapAsync(Type type, Func<Type, ValueTask<Type?>> map, bool noReductions = false,
+    internal ValueTask<Type?> MapAsync(Type type, Func<Type, ValueTask<Type?>> map, bool noReductions = false,
         CancellationToken cancellation = default)
     {
-        await Task.CompletedTask.ConfigureAwait(RuntimeHelpers.TryEnsureSufficientExecutionStack()
-            ? ConfigureAwaitOptions.None : ConfigureAwaitOptions.ForceYielding);
+        if (Diagnostics.CompilationCapture.StackGuard() != ConfigureAwaitOptions.None)
+            return MapYieldedAsync(type, map, noReductions, cancellation);
+        return MapCoreAsync(type, map, noReductions, cancellation);
+    }
+
+    private async ValueTask<Type?> MapYieldedAsync(Type type, Func<Type, ValueTask<Type?>> map, bool noReductions,
+        CancellationToken cancellation)
+    {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return await MapCoreAsync(type, map, noReductions, cancellation).ConfigureAwait(false);
+    }
+
+    private async ValueTask<Type?> MapCoreAsync(Type type, Func<Type, ValueTask<Type?>> map, bool noReductions,
+        CancellationToken cancellation)
+    {
         cancellation.ThrowIfCancellationRequested();
         context.RequireOwned(type);
         if ((type.Flags & F.Never) != 0)
@@ -527,10 +566,11 @@ internal sealed partial class TypeAlgebra(TypeContext context, TypeOrder order, 
             return single;
         }
         var source = union.Origin is UnionType origin ? origin.Types : union.Types;
-        var result = new List<Type>();
+        var result = new List<Type>(source.Count);
         bool changed = false;
-        foreach (var constituent in source)
+        for (int i = 0; i < source.Count; i++)
         {
+            var constituent = source[i];
             cancellation.ThrowIfCancellationRequested();
             var mapped = constituent is UnionType ? await MapAsync(constituent, map, noReductions, cancellation).ConfigureAwait(false)
                 : await map(constituent).ConfigureAwait(false);
@@ -587,7 +627,7 @@ internal sealed partial class TypeAlgebra(TypeContext context, TypeOrder order, 
         context.RequireOwned(type);
         if (type is not UnionType union)
             return (type.Flags & F.Never) != 0 || await predicate(type).ConfigureAwait(false) ? type : context.NeverType;
-        List<Type> filtered = [];
+        List<Type> filtered = new(union.TypesSpan.Length);
         var unionTypes = union.TypesSpan;
         for (int i = 0; i < unionTypes.Length; i++)
         {
@@ -601,7 +641,7 @@ internal sealed partial class TypeAlgebra(TypeContext context, TypeOrder order, 
         Type? origin = null;
         if (union.Origin is UnionType oldOrigin)
         {
-            List<Type> originTypes = [];
+            List<Type> originTypes = new(oldOrigin.TypesSpan.Length);
             var oldTypes = oldOrigin.TypesSpan;
             for (int i = 0; i < oldTypes.Length; i++)
             {

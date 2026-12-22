@@ -61,7 +61,14 @@ internal sealed class ObjectLiterals(TypeContext context, CheckerLinks links, Ch
         {
             k0 = k1 = k2 = k3 = default;
             v0 = v1 = v2 = v3 = count = 0;
-            overflow?.Clear();
+            if (overflow is { } map)
+            {
+                // 大对象字面量曾把字典容量撑大；复用时 Dictionary.Clear 会清零整个桶数组。
+                if (map.Capacity > 64)
+                    overflow = null;
+                else if (map.Count != 0)
+                    map.Clear();
+            }
         }
 
         internal bool TryGetValue(Utf8String key, out int value)

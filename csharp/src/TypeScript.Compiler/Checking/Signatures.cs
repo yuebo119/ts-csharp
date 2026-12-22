@@ -1,5 +1,6 @@
 using TypeScript.Compiler.Text;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using TypeScript.Compiler.Ast;
 using TypeScript.Compiler.Binding;
 using TypeScript.Compiler.Syntax;
@@ -79,23 +80,36 @@ internal sealed class Signatures(TypeContext context, CheckerLinks links, Checke
             result.Add(await host.FullSignatureAsync(declaration, cancellation).ConfigureAwait(false)
                 ?? await FromDeclarationAsync(declaration, cancellation).ConfigureAwait(false));
         }
-        return result.AsReadOnly();
+        return result;
     }
 
-    internal async ValueTask<Signature> FromDeclarationAsync(SyntaxNode declaration, CancellationToken cancellation = default)
+    internal ValueTask<Signature> FromDeclarationAsync(SyntaxNode declaration, CancellationToken cancellation = default)
     {
-        await Task.CompletedTask.ConfigureAwait(RuntimeHelpers.TryEnsureSufficientExecutionStack()
-            ? ConfigureAwaitOptions.None : ConfigureAwaitOptions.ForceYielding);
+        if (links.Signatures.TryGet(declaration)?.ResolvedSignature is { } cached)
+            return ValueTask.FromResult(cached);
+        if (Diagnostics.CompilationCapture.StackGuard() != ConfigureAwaitOptions.None)
+            return FromDeclarationYieldedAsync(declaration, cancellation);
+        return FromDeclarationCoreAsync(declaration, cancellation);
+    }
+
+    private async ValueTask<Signature> FromDeclarationYieldedAsync(SyntaxNode declaration, CancellationToken cancellation)
+    {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return await FromDeclarationCoreAsync(declaration, cancellation).ConfigureAwait(false);
+    }
+
+    private async ValueTask<Signature> FromDeclarationCoreAsync(SyntaxNode declaration, CancellationToken cancellation)
+    {
         cancellation.ThrowIfCancellationRequested();
         var data = links.Signatures.Get(declaration);
         if (data.ResolvedSignature is { } cached)
             return cached;
-        var parameters = new List<Symbol>();
+        var declarations = Parameters(declaration);
+        var parameters = new List<Symbol>(declarations?.Count ?? 0);
         SignatureFlags flags = 0;
         Symbol? thisParameter = null;
         int minimum = 0;
         bool hasThis = false;
-        var declarations = Parameters(declaration);
         var iife = Invoked(declaration);
         if (iife is null && (declaration.Flags & NodeFlags.JavaScriptFile) != 0
             && declaration.Kind is K.FunctionExpression or K.ArrowFunction or K.MethodDeclaration or K.GetAccessor
@@ -140,14 +154,41 @@ internal sealed class Signatures(TypeContext context, CheckerLinks links, Checke
         if (declaration is ConstructorDeclarationNode)
         {
             var type = await scopes.ClassOrInterfaceAsync(symbols.Declaration(declaration.Parent!)!, cancellation).ConfigureAwait(false);
-            typeParameters = type.AllTypeParameters.Skip(type.OuterTypeParameterCount)
-                .Take(type.AllTypeParameters.Count - type.OuterTypeParameterCount - 1).Cast<TypeParameter>().ToArray();
+            int start = type.OuterTypeParameterCount;
+            int count = type.AllTypeParameters.Count - start - 1;
+            if (count <= 0)
+                typeParameters = [];
+            else
+            {
+                var list = new TypeParameter[count];
+                for (int i = 0; i < count; i++)
+                    list[i] = (TypeParameter)type.AllTypeParameters[start + i];
+                typeParameters = list;
+            }
         }
         else
         {
-            var full = await host.FullSignatureAsync(declaration, cancellation).ConfigureAwait(false);
-            typeParameters = full?.TypeParameters ?? (declaration as IFunctionSignature)?.TypeParameters?.Select(n =>
-                scopes.Parameter(symbols.Binding(n)!.Get(n)!.Value.Symbol!)).Distinct().ToArray() ?? [];
+            Signature? full = null;
+            if ((declaration.Flags & NodeFlags.JavaScriptFile) != 0
+                && declaration is (FunctionDeclarationNode or MethodDeclarationNode or FunctionExpressionNode or ArrowFunctionNode)
+                && declaration is IFullSignatureNode { FullSignature: not null })
+                full = await host.FullSignatureAsync(declaration, cancellation).ConfigureAwait(false);
+            if (full is not null)
+                typeParameters = full.TypeParameters;
+            else if (declaration is IFunctionSignature { TypeParameters: { Count: > 0 } declared })
+            {
+                var list = new List<TypeParameter>(declared.Count);
+                for (int i = 0; i < declared.Count; i++)
+                {
+                    var node = declared[i];
+                    var parameter = scopes.Parameter(symbols.Binding(node)!.Get(node)!.Value.Symbol!);
+                    if (!list.Contains(parameter))
+                        list.Add(parameter);
+                }
+                typeParameters = list;
+            }
+            else
+                typeParameters = [];
         }
         if (declarations is { Count: > 0 } && declarations[^1] is ParameterDeclarationNode { DotDotDotToken: not null })
             flags |= SignatureFlags.HasRestParameter;
@@ -157,21 +198,36 @@ internal sealed class Signatures(TypeContext context, CheckerLinks links, Checke
             || declaration.Kind == K.Constructor && SemanticSyntax.HasModifier(declaration.Parent!, K.AbstractKeyword))
             flags |= SignatureFlags.Abstract;
         cancellation.ThrowIfCancellationRequested();
+        TypeParameter[] typeParameterArray = typeParameters as TypeParameter[] ?? typeParameters.ToArray();
         return data.ResolvedSignature = context.NewSignature(
             flags,
             declaration,
-            typeParameters.ToArray(),
+            typeParameterArray,
             thisParameter,
-            parameters.ToArray(),
+            CollectionsMarshal.AsSpan(parameters),
             null,
             null,
             minimum);
     }
 
-    internal async ValueTask<Type> ReturnAsync(Signature signature, CancellationToken cancellation = default)
+    internal ValueTask<Type> ReturnAsync(Signature signature, CancellationToken cancellation = default)
     {
-        await Task.CompletedTask.ConfigureAwait(RuntimeHelpers.TryEnsureSufficientExecutionStack()
-            ? ConfigureAwaitOptions.None : ConfigureAwaitOptions.ForceYielding);
+        RequireOwned(signature);
+        if (signature.ResolvedReturnType is { } cached)
+            return ValueTask.FromResult(cached);
+        if (Diagnostics.CompilationCapture.StackGuard() != ConfigureAwaitOptions.None)
+            return ReturnYieldedAsync(signature, cancellation);
+        return ReturnCoreAsync(signature, cancellation);
+    }
+
+    private async ValueTask<Type> ReturnYieldedAsync(Signature signature, CancellationToken cancellation)
+    {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return await ReturnCoreAsync(signature, cancellation).ConfigureAwait(false);
+    }
+
+    private async ValueTask<Type> ReturnCoreAsync(Signature signature, CancellationToken cancellation)
+    {
         cancellation.ThrowIfCancellationRequested();
         RequireOwned(signature);
         if (signature.ResolvedReturnType is { } cached)
