@@ -67,13 +67,6 @@ public sealed record ContentMapper(Utf8String Package, Utf8String[] Extensions, 
 
 public sealed partial class ConfigParser
 {
-    private static readonly Utf8String[] BuiltInMapperExtensions =
-    [
-        Utf8Literals.Ts, Utf8Literals.Tsx, Utf8Literals.DTs, Utf8Literals.Mts, Utf8Literals.Cts,
-        Utf8Literals.DMts, Utf8Literals.DCts, Utf8Literals.Js, Utf8Literals.Jsx, Utf8Literals.Mjs,
-        Utf8Literals.Cjs, Utf8Literals.Json
-    ];
-
     private sealed record MapperDefinition(
         Utf8String Package,
         Utf8String[]? Extensions,
