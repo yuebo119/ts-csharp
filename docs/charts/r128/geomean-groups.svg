@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 468" width="1280" height="468" role="img" aria-label="r128 总体：分组几何平均比值（C# ÷ 参考实现）" font-family="'Inter','Segoe UI','Microsoft YaHei',sans-serif">
+<style>
+text{font-family:'Inter','Segoe UI','Microsoft YaHei',sans-serif;font-variant-numeric:tabular-nums}
+.title{font-size:22px;font-weight:700;fill:#0f172a;letter-spacing:-.2px}
+.sub{font-size:12.5px;fill:#64748b}
+.label{font-size:12px;fill:#334155}
+.label-strong{font-size:12.5px;font-weight:600;fill:#0f172a}
+.value{font-size:12px;font-weight:700;fill:#0f172a}
+.small{font-size:10.5px;fill:#64748b}
+.axis{font-size:11px;fill:#64748b}
+</style>
+<rect width="1280" height="468" fill="#ffffff"/>
+<text x="32" y="40" class="title">r128 总体：分组几何平均比值（C# ÷ 参考实现）</text>
+<text x="32" y="62" class="sub">全部二进制均由最新源码重新构建；同批交替配对、含 95% bootstrap 置信区间</text>
+<line x1="260.0" y1="112" x2="260.0" y2="374" stroke="#e2e8f0"/>
+<text x="260.0" y="394" class="axis" text-anchor="middle">0.00</text>
+<line x1="497.3" y1="112" x2="497.3" y2="374" stroke="#eef2f7"/>
+<text x="497.3" y="394" class="axis" text-anchor="middle">0.50</text>
+<line x1="734.5" y1="112" x2="734.5" y2="374" stroke="#eef2f7"/>
+<text x="734.5" y="394" class="axis" text-anchor="middle">1.00</text>
+<line x1="971.8" y1="112" x2="971.8" y2="374" stroke="#eef2f7"/>
+<text x="971.8" y="394" class="axis" text-anchor="middle">1.50</text>
+<line x1="734.5" y1="102" x2="734.5" y2="374" stroke="#059669" stroke-width="1.5" stroke-dasharray="5 4"/>
+<text x="739.5" y="100" class="small" style="fill:#059669;font-weight:600">1.0 追平</text>
+<rect x="260" y="72" width="11" height="11" rx="2.5" fill="#2563eb"/><text x="277" y="82" class="small" style="font-size:11.5px;fill:#334155">C# ÷ tsrs PGO</text><rect x="442.6" y="72" width="11" height="11" rx="2.5" fill="#ea580c"/><text x="459.6" y="82" class="small" style="font-size:11.5px;fill:#334155">C# ÷ Go v7.1.2</text>
+<rect x="20" y="121" width="1240" height="40" rx="6" fill="#f8fafc"/>
+<text x="52" y="146" class="label-strong">启动</text>
+<rect x="260" y="130" width="607.0" height="11" rx="3" fill="#2563eb"/>
+<text x="874.0" y="140" class="small" style="fill:#334155;font-weight:700">1.279</text>
+<rect x="260" y="144" width="571.4" height="11" rx="3" fill="#ea580c"/>
+<text x="838.4" y="154" class="small" style="fill:#334155;font-weight:700">1.204</text>
+<text x="52" y="188" class="label-strong">medium 族</text>
+<rect x="260" y="172" width="613.4" height="11" rx="3" fill="#2563eb"/>
+<text x="880.4" y="182" class="small" style="fill:#334155;font-weight:700">1.293</text>
+<rect x="260" y="186" width="572.4" height="11" rx="3" fill="#ea580c"/>
+<text x="839.4" y="196" class="small" style="fill:#334155;font-weight:700">1.206</text>
+<rect x="20" y="205" width="1240" height="40" rx="6" fill="#f8fafc"/>
+<text x="52" y="230" class="label-strong">tiny-files 族</text>
+<rect x="260" y="214" width="480.1" height="11" rx="3" fill="#2563eb"/>
+<text x="747.1" y="224" class="small" style="fill:#334155;font-weight:700">1.012</text>
+<rect x="260" y="228" width="479.1" height="11" rx="3" fill="#ea580c"/>
+<text x="746.1" y="238" class="small" style="fill:#334155;font-weight:700">1.010</text>
+<text x="52" y="272" class="label-strong">project-references</text>
+<rect x="260" y="256" width="608.0" height="11" rx="3" fill="#2563eb"/>
+<text x="875.0" y="266" class="small" style="fill:#334155;font-weight:700">1.281</text>
+<rect x="260" y="270" width="608.1" height="11" rx="3" fill="#ea580c"/>
+<text x="875.1" y="280" class="small" style="fill:#334155;font-weight:700">1.282</text>
+<rect x="20" y="289" width="1240" height="40" rx="6" fill="#f8fafc"/>
+<text x="52" y="314" class="label-strong">其它</text>
+<rect x="260" y="298" width="627.1" height="11" rx="3" fill="#2563eb"/>
+<text x="894.1" y="308" class="small" style="fill:#334155;font-weight:700">1.321</text>
+<rect x="260" y="312" width="453.3" height="11" rx="3" fill="#ea580c"/>
+<text x="720.3" y="322" class="small" style="fill:#334155;font-weight:700">0.955</text>
+<text x="52" y="356" class="label-strong">全部 21 项</text>
+<rect x="260" y="340" width="591.2" height="11" rx="3" fill="#2563eb"/>
+<text x="858.2" y="350" class="small" style="fill:#334155;font-weight:700">1.246</text>
+<rect x="260" y="354" width="555.1" height="11" rx="3" fill="#ea580c"/>
+<text x="822.1" y="364" class="small" style="fill:#334155;font-weight:700">1.170</text>
+<text x="32" y="444" class="small">几何平均比值（C# ÷ 参考，21 项；分组为组内几何平均）；1.0 = 追平；控制组 p95：对 tsrs 26.75%，对 Go 16.27%</text>
+</svg>

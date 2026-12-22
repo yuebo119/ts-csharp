@@ -1,0 +1,233 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 1066" width="1280" height="1066" role="img" aria-label="r128 峰值 RSS：C# vs Go v7.1.2" font-family="'Inter','Segoe UI','Microsoft YaHei',sans-serif">
+<style>
+text{font-family:'Inter','Segoe UI','Microsoft YaHei',sans-serif;font-variant-numeric:tabular-nums}
+.title{font-size:22px;font-weight:700;fill:#0f172a;letter-spacing:-.2px}
+.sub{font-size:12.5px;fill:#64748b}
+.label{font-size:12px;fill:#334155}
+.label-strong{font-size:12.5px;font-weight:600;fill:#0f172a}
+.value{font-size:12px;font-weight:700;fill:#0f172a}
+.small{font-size:10.5px;fill:#64748b}
+.axis{font-size:11px;fill:#64748b}
+</style>
+<rect width="1280" height="1066" fill="#ffffff"/>
+<text x="32" y="40" class="title">r128 峰值 RSS：C# vs Go v7.1.2</text>
+<text x="32" y="62" class="sub">C# ÷ Go v7.1.2 的 21 项 RSS 几何倍数 = 1.189×；控制组 p95 16.27%</text>
+<line x1="330.0" y1="92" x2="330.0" y2="982" stroke="#e2e8f0"/>
+<text x="330.0" y="1002" class="axis" text-anchor="middle">0.0</text>
+<line x1="556.9" y1="92" x2="556.9" y2="982" stroke="#eef2f7"/>
+<text x="556.9" y="1002" class="axis" text-anchor="middle">50.0</text>
+<line x1="783.9" y1="92" x2="783.9" y2="982" stroke="#eef2f7"/>
+<text x="783.9" y="1002" class="axis" text-anchor="middle">100</text>
+<rect x="330" y="70" width="11" height="11" rx="2.5" fill="#2563eb"/><text x="347" y="80" class="small" style="font-size:11.5px;fill:#334155">C# r128-final</text><rect x="512.6" y="70" width="11" height="11" rx="2.5" fill="#ea580c"/><text x="529.6" y="80" class="small" style="font-size:11.5px;fill:#334155">Go v7.1.2</text>
+<text x="1252" y="80" class="small" text-anchor="end" style="font-weight:600">RSS 倍数</text>
+<rect x="20" y="101" width="1240" height="38" rx="5" fill="#f8fafc"/>
+<g><title>version: C# r128-final 12.98 MiB / Go v7.1.2 9.95 MiB</title>
+<rect x="34" y="115" width="4" height="10" rx="2" fill="#2563eb"/>
+<text x="52" y="124" class="label">version</text>
+<rect x="330" y="108" width="58.9" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="122" width="45.2" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="117" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">13.0</text>
+<text x="1000" y="131" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">10.0</text>
+<text x="1252" y="124" class="value" text-anchor="end" style="fill:#334155">1.30×</text>
+</g>
+<g><title>empty-project: C# r128-final 17.50 MiB / Go v7.1.2 11.63 MiB</title>
+<rect x="34" y="155" width="4" height="10" rx="2" fill="#2563eb"/>
+<text x="52" y="164" class="label">empty-project</text>
+<rect x="330" y="148" width="79.4" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="162" width="52.8" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="157" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">17.5</text>
+<text x="1000" y="171" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">11.6</text>
+<text x="1252" y="164" class="value" text-anchor="end" style="fill:#dc2626">1.51×</text>
+</g>
+<rect x="20" y="181" width="1240" height="38" rx="5" fill="#f8fafc"/>
+<g><title>small-first-diagnostic: C# r128-final 23.14 MiB / Go v7.1.2 17.54 MiB</title>
+<rect x="34" y="195" width="4" height="10" rx="2" fill="#2563eb"/>
+<text x="52" y="204" class="label">small-first-diagnostic</text>
+<rect x="330" y="188" width="105.0" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="202" width="79.6" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="197" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">23.1</text>
+<text x="1000" y="211" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">17.5</text>
+<text x="1252" y="204" class="value" text-anchor="end" style="fill:#334155">1.32×</text>
+</g>
+<g><title>medium: C# r128-final 49.25 MiB / Go v7.1.2 43.63 MiB</title>
+<rect x="34" y="235" width="4" height="10" rx="2" fill="#d97706"/>
+<text x="52" y="244" class="label">medium</text>
+<rect x="330" y="228" width="223.5" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="242" width="198.0" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="237" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">49.2</text>
+<text x="1000" y="251" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">43.6</text>
+<text x="1252" y="244" class="value" text-anchor="end" style="fill:#334155">1.13×</text>
+</g>
+<rect x="20" y="261" width="1240" height="38" rx="5" fill="#f8fafc"/>
+<g><title>declarations: C# r128-final 47.34 MiB / Go v7.1.2 40.02 MiB</title>
+<rect x="34" y="275" width="4" height="10" rx="2" fill="#d97706"/>
+<text x="52" y="284" class="label">declarations</text>
+<rect x="330" y="268" width="214.9" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="282" width="181.6" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="277" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">47.3</text>
+<text x="1000" y="291" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">40.0</text>
+<text x="1252" y="284" class="value" text-anchor="end" style="fill:#334155">1.18×</text>
+</g>
+<g><title>tiny-files: C# r128-final 50.11 MiB / Go v7.1.2 47.15 MiB</title>
+<rect x="34" y="315" width="4" height="10" rx="2" fill="#0d9488"/>
+<text x="52" y="324" class="label">tiny-files</text>
+<rect x="330" y="308" width="227.4" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="322" width="214.0" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="317" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">50.1</text>
+<text x="1000" y="331" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">47.2</text>
+<text x="1252" y="324" class="value" text-anchor="end" style="fill:#334155">1.06×</text>
+</g>
+<rect x="20" y="341" width="1240" height="38" rx="5" fill="#f8fafc"/>
+<g><title>huge-file: C# r128-final 123.06 MiB / Go v7.1.2 126.80 MiB</title>
+<rect x="34" y="355" width="4" height="10" rx="2" fill="#64748b"/>
+<text x="52" y="364" class="label">huge-file</text>
+<rect x="330" y="348" width="558.5" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="362" width="575.5" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="357" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">123.1</text>
+<text x="1000" y="371" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">126.8</text>
+<text x="1252" y="364" class="value" text-anchor="end" style="fill:#334155">0.97×</text>
+</g>
+<g><title>host-paths: C# r128-final 24.44 MiB / Go v7.1.2 18.61 MiB</title>
+<rect x="34" y="395" width="4" height="10" rx="2" fill="#64748b"/>
+<text x="52" y="404" class="label">host-paths</text>
+<rect x="330" y="388" width="110.9" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="402" width="84.4" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="397" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">24.4</text>
+<text x="1000" y="411" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">18.6</text>
+<text x="1252" y="404" class="value" text-anchor="end" style="fill:#334155">1.31×</text>
+</g>
+<rect x="20" y="421" width="1240" height="38" rx="5" fill="#f8fafc"/>
+<g><title>tiny-files-noemit: C# r128-final 40.59 MiB / Go v7.1.2 37.52 MiB</title>
+<rect x="34" y="435" width="4" height="10" rx="2" fill="#0d9488"/>
+<text x="52" y="444" class="label">tiny-files-noemit</text>
+<rect x="330" y="428" width="184.2" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="442" width="170.3" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="437" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">40.6</text>
+<text x="1000" y="451" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">37.5</text>
+<text x="1252" y="444" class="value" text-anchor="end" style="fill:#334155">1.08×</text>
+</g>
+<g><title>tiny-files-noemit-on-error: C# r128-final 56.48 MiB / Go v7.1.2 49.29 MiB</title>
+<rect x="34" y="475" width="4" height="10" rx="2" fill="#0d9488"/>
+<text x="52" y="484" class="label">tiny-files-noemit-on-error</text>
+<rect x="330" y="468" width="256.4" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="482" width="223.7" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="477" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">56.5</text>
+<text x="1000" y="491" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">49.3</text>
+<text x="1252" y="484" class="value" text-anchor="end" style="fill:#334155">1.15×</text>
+</g>
+<rect x="20" y="501" width="1240" height="38" rx="5" fill="#f8fafc"/>
+<g><title>tiny-files-incremental-edit: C# r128-final 53.61 MiB / Go v7.1.2 62.85 MiB</title>
+<rect x="34" y="515" width="4" height="10" rx="2" fill="#cbd5e1"/>
+<text x="52" y="524" class="label">tiny-files-incremental-edit</text>
+<rect x="330" y="508" width="243.3" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="522" width="285.3" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="517" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">53.6</text>
+<text x="1000" y="531" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">62.9</text>
+<text x="1252" y="524" class="value" text-anchor="end" style="fill:#334155">0.85×</text>
+</g>
+<g><title>medium-checkers-1: C# r128-final 46.94 MiB / Go v7.1.2 40.98 MiB</title>
+<rect x="34" y="555" width="4" height="10" rx="2" fill="#d97706"/>
+<text x="52" y="564" class="label">medium-checkers-1</text>
+<rect x="330" y="548" width="213.0" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="562" width="186.0" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="557" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">46.9</text>
+<text x="1000" y="571" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">41.0</text>
+<text x="1252" y="564" class="value" text-anchor="end" style="fill:#334155">1.15×</text>
+</g>
+<rect x="20" y="581" width="1240" height="38" rx="5" fill="#f8fafc"/>
+<g><title>medium-checkers-2: C# r128-final 47.50 MiB / Go v7.1.2 42.75 MiB</title>
+<rect x="34" y="595" width="4" height="10" rx="2" fill="#d97706"/>
+<text x="52" y="604" class="label">medium-checkers-2</text>
+<rect x="330" y="588" width="215.6" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="602" width="194.0" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="597" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">47.5</text>
+<text x="1000" y="611" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">42.7</text>
+<text x="1252" y="604" class="value" text-anchor="end" style="fill:#334155">1.11×</text>
+</g>
+<g><title>medium-checkers-4: C# r128-final 47.58 MiB / Go v7.1.2 43.50 MiB</title>
+<rect x="34" y="635" width="4" height="10" rx="2" fill="#d97706"/>
+<text x="52" y="644" class="label">medium-checkers-4</text>
+<rect x="330" y="628" width="215.9" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="642" width="197.4" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="637" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">47.6</text>
+<text x="1000" y="651" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">43.5</text>
+<text x="1252" y="644" class="value" text-anchor="end" style="fill:#334155">1.09×</text>
+</g>
+<rect x="20" y="661" width="1240" height="38" rx="5" fill="#f8fafc"/>
+<g><title>medium-checkers-8: C# r128-final 49.26 MiB / Go v7.1.2 45.18 MiB</title>
+<rect x="34" y="675" width="4" height="10" rx="2" fill="#d97706"/>
+<text x="52" y="684" class="label">medium-checkers-8</text>
+<rect x="330" y="668" width="223.6" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="682" width="205.1" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="677" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">49.3</text>
+<text x="1000" y="691" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">45.2</text>
+<text x="1252" y="684" class="value" text-anchor="end" style="fill:#334155">1.09×</text>
+</g>
+<g><title>medium-256m-heap-setting: C# r128-final 50.09 MiB / Go v7.1.2 43.60 MiB</title>
+<rect x="34" y="715" width="4" height="10" rx="2" fill="#d97706"/>
+<text x="52" y="724" class="label">medium-256m-heap-setting</text>
+<rect x="330" y="708" width="227.3" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="722" width="197.9" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="717" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">50.1</text>
+<text x="1000" y="731" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">43.6</text>
+<text x="1252" y="724" class="value" text-anchor="end" style="fill:#334155">1.15×</text>
+</g>
+<rect x="20" y="741" width="1240" height="38" rx="5" fill="#f8fafc"/>
+<g><title>project-references-clean: C# r128-final 26.61 MiB / Go v7.1.2 20.88 MiB</title>
+<rect x="34" y="755" width="4" height="10" rx="2" fill="#7c3aed"/>
+<text x="52" y="764" class="label">project-references-clean</text>
+<rect x="330" y="748" width="120.8" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="762" width="94.8" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="757" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">26.6</text>
+<text x="1000" y="771" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">20.9</text>
+<text x="1252" y="764" class="value" text-anchor="end" style="fill:#334155">1.27×</text>
+</g>
+<g><title>project-references-noop: C# r128-final 16.19 MiB / Go v7.1.2 13.11 MiB</title>
+<rect x="34" y="795" width="4" height="10" rx="2" fill="#7c3aed"/>
+<text x="52" y="804" class="label">project-references-noop</text>
+<rect x="330" y="788" width="73.5" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="802" width="59.5" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="797" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">16.2</text>
+<text x="1000" y="811" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">13.1</text>
+<text x="1252" y="804" class="value" text-anchor="end" style="fill:#334155">1.24×</text>
+</g>
+<rect x="20" y="821" width="1240" height="38" rx="5" fill="#f8fafc"/>
+<g><title>project-references-implementation: C# r128-final 24.13 MiB / Go v7.1.2 20.23 MiB</title>
+<rect x="34" y="835" width="4" height="10" rx="2" fill="#7c3aed"/>
+<text x="52" y="844" class="label">project-references-implementation</text>
+<rect x="330" y="828" width="109.5" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="842" width="91.8" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="837" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">24.1</text>
+<text x="1000" y="851" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">20.2</text>
+<text x="1252" y="844" class="value" text-anchor="end" style="fill:#334155">1.19×</text>
+</g>
+<g><title>project-references-declaration: C# r128-final 26.97 MiB / Go v7.1.2 21.19 MiB</title>
+<rect x="34" y="875" width="4" height="10" rx="2" fill="#7c3aed"/>
+<text x="52" y="884" class="label">project-references-declaration</text>
+<rect x="330" y="868" width="122.4" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="882" width="96.2" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="877" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">27.0</text>
+<text x="1000" y="891" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">21.2</text>
+<text x="1252" y="884" class="value" text-anchor="end" style="fill:#334155">1.27×</text>
+</g>
+<rect x="20" y="901" width="1240" height="38" rx="5" fill="#f8fafc"/>
+<g><title>project-references-config: C# r128-final 23.97 MiB / Go v7.1.2 20.02 MiB</title>
+<rect x="34" y="915" width="4" height="10" rx="2" fill="#7c3aed"/>
+<text x="52" y="924" class="label">project-references-config</text>
+<rect x="330" y="908" width="108.8" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="922" width="90.8" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="917" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">24.0</text>
+<text x="1000" y="931" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">20.0</text>
+<text x="1252" y="924" class="value" text-anchor="end" style="fill:#334155">1.20×</text>
+</g>
+<g><title>project-references-package: C# r128-final 25.27 MiB / Go v7.1.2 19.47 MiB</title>
+<rect x="34" y="955" width="4" height="10" rx="2" fill="#7c3aed"/>
+<text x="52" y="964" class="label">project-references-package</text>
+<rect x="330" y="948" width="114.7" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="962" width="88.4" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="957" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">25.3</text>
+<text x="1000" y="971" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">19.5</text>
+<text x="1252" y="964" class="value" text-anchor="end" style="fill:#334155">1.30×</text>
+</g>
+<text x="32" y="1042" class="small">单位：MiB；柱端数字为峰值 RSS（MiB），最右列为 C# ÷ 参考；≥1.5× 标红</text>
+</svg>

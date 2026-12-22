@@ -1,0 +1,233 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 1066" width="1280" height="1066" role="img" aria-label="r128 峰值 RSS：C# vs tsrs PGO" font-family="'Inter','Segoe UI','Microsoft YaHei',sans-serif">
+<style>
+text{font-family:'Inter','Segoe UI','Microsoft YaHei',sans-serif;font-variant-numeric:tabular-nums}
+.title{font-size:22px;font-weight:700;fill:#0f172a;letter-spacing:-.2px}
+.sub{font-size:12.5px;fill:#64748b}
+.label{font-size:12px;fill:#334155}
+.label-strong{font-size:12.5px;font-weight:600;fill:#0f172a}
+.value{font-size:12px;font-weight:700;fill:#0f172a}
+.small{font-size:10.5px;fill:#64748b}
+.axis{font-size:11px;fill:#64748b}
+</style>
+<rect width="1280" height="1066" fill="#ffffff"/>
+<text x="32" y="40" class="title">r128 峰值 RSS：C# vs tsrs PGO</text>
+<text x="32" y="62" class="sub">C# ÷ tsrs PGO 的 21 项 RSS 几何倍数 = 1.653×；控制组 p95 26.75%</text>
+<line x1="330.0" y1="92" x2="330.0" y2="982" stroke="#e2e8f0"/>
+<text x="330.0" y="1002" class="axis" text-anchor="middle">0.0</text>
+<line x1="563.8" y1="92" x2="563.8" y2="982" stroke="#eef2f7"/>
+<text x="563.8" y="1002" class="axis" text-anchor="middle">50.0</text>
+<line x1="797.7" y1="92" x2="797.7" y2="982" stroke="#eef2f7"/>
+<text x="797.7" y="1002" class="axis" text-anchor="middle">100</text>
+<rect x="330" y="70" width="11" height="11" rx="2.5" fill="#2563eb"/><text x="347" y="80" class="small" style="font-size:11.5px;fill:#334155">C# r128-final</text><rect x="512.6" y="70" width="11" height="11" rx="2.5" fill="#ea580c"/><text x="529.6" y="80" class="small" style="font-size:11.5px;fill:#334155">tsrs PGO</text>
+<text x="1252" y="80" class="small" text-anchor="end" style="font-weight:600">RSS 倍数</text>
+<rect x="20" y="101" width="1240" height="38" rx="5" fill="#f8fafc"/>
+<g><title>version: C# r128-final 12.97 MiB / tsrs PGO 5.53 MiB</title>
+<rect x="34" y="115" width="4" height="10" rx="2" fill="#2563eb"/>
+<text x="52" y="124" class="label">version</text>
+<rect x="330" y="108" width="60.6" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="122" width="25.9" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="117" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">13.0</text>
+<text x="1000" y="131" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">5.5</text>
+<text x="1252" y="124" class="value" text-anchor="end" style="fill:#dc2626">2.34×</text>
+</g>
+<g><title>empty-project: C# r128-final 17.50 MiB / tsrs PGO 9.15 MiB</title>
+<rect x="34" y="155" width="4" height="10" rx="2" fill="#2563eb"/>
+<text x="52" y="164" class="label">empty-project</text>
+<rect x="330" y="148" width="81.8" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="162" width="42.8" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="157" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">17.5</text>
+<text x="1000" y="171" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">9.2</text>
+<text x="1252" y="164" class="value" text-anchor="end" style="fill:#dc2626">1.91×</text>
+</g>
+<rect x="20" y="181" width="1240" height="38" rx="5" fill="#f8fafc"/>
+<g><title>small-first-diagnostic: C# r128-final 23.16 MiB / tsrs PGO 13.09 MiB</title>
+<rect x="34" y="195" width="4" height="10" rx="2" fill="#2563eb"/>
+<text x="52" y="204" class="label">small-first-diagnostic</text>
+<rect x="330" y="188" width="108.3" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="202" width="61.2" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="197" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">23.2</text>
+<text x="1000" y="211" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">13.1</text>
+<text x="1252" y="204" class="value" text-anchor="end" style="fill:#dc2626">1.77×</text>
+</g>
+<g><title>medium: C# r128-final 49.23 MiB / tsrs PGO 28.79 MiB</title>
+<rect x="34" y="235" width="4" height="10" rx="2" fill="#d97706"/>
+<text x="52" y="244" class="label">medium</text>
+<rect x="330" y="228" width="230.2" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="242" width="134.6" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="237" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">49.2</text>
+<text x="1000" y="251" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">28.8</text>
+<text x="1252" y="244" class="value" text-anchor="end" style="fill:#dc2626">1.71×</text>
+</g>
+<rect x="20" y="261" width="1240" height="38" rx="5" fill="#f8fafc"/>
+<g><title>declarations: C# r128-final 47.40 MiB / tsrs PGO 26.92 MiB</title>
+<rect x="34" y="275" width="4" height="10" rx="2" fill="#d97706"/>
+<text x="52" y="284" class="label">declarations</text>
+<rect x="330" y="268" width="221.7" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="282" width="125.9" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="277" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">47.4</text>
+<text x="1000" y="291" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">26.9</text>
+<text x="1252" y="284" class="value" text-anchor="end" style="fill:#dc2626">1.76×</text>
+</g>
+<g><title>tiny-files: C# r128-final 50.29 MiB / tsrs PGO 37.06 MiB</title>
+<rect x="34" y="315" width="4" height="10" rx="2" fill="#0d9488"/>
+<text x="52" y="324" class="label">tiny-files</text>
+<rect x="330" y="308" width="235.2" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="322" width="173.3" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="317" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">50.3</text>
+<text x="1000" y="331" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">37.1</text>
+<text x="1252" y="324" class="value" text-anchor="end" style="fill:#334155">1.36×</text>
+</g>
+<rect x="20" y="341" width="1240" height="38" rx="5" fill="#f8fafc"/>
+<g><title>huge-file: C# r128-final 123.05 MiB / tsrs PGO 81.77 MiB</title>
+<rect x="34" y="355" width="4" height="10" rx="2" fill="#64748b"/>
+<text x="52" y="364" class="label">huge-file</text>
+<rect x="330" y="348" width="575.5" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="362" width="382.4" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="357" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">123.1</text>
+<text x="1000" y="371" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">81.8</text>
+<text x="1252" y="364" class="value" text-anchor="end" style="fill:#dc2626">1.50×</text>
+</g>
+<g><title>host-paths: C# r128-final 24.45 MiB / tsrs PGO 13.64 MiB</title>
+<rect x="34" y="395" width="4" height="10" rx="2" fill="#64748b"/>
+<text x="52" y="404" class="label">host-paths</text>
+<rect x="330" y="388" width="114.4" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="402" width="63.8" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="397" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">24.5</text>
+<text x="1000" y="411" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">13.6</text>
+<text x="1252" y="404" class="value" text-anchor="end" style="fill:#dc2626">1.79×</text>
+</g>
+<rect x="20" y="421" width="1240" height="38" rx="5" fill="#f8fafc"/>
+<g><title>tiny-files-noemit: C# r128-final 40.66 MiB / tsrs PGO 20.23 MiB</title>
+<rect x="34" y="435" width="4" height="10" rx="2" fill="#0d9488"/>
+<text x="52" y="444" class="label">tiny-files-noemit</text>
+<rect x="330" y="428" width="190.1" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="442" width="94.6" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="437" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">40.7</text>
+<text x="1000" y="451" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">20.2</text>
+<text x="1252" y="444" class="value" text-anchor="end" style="fill:#dc2626">2.01×</text>
+</g>
+<g><title>tiny-files-noemit-on-error: C# r128-final 56.62 MiB / tsrs PGO 37.48 MiB</title>
+<rect x="34" y="475" width="4" height="10" rx="2" fill="#0d9488"/>
+<text x="52" y="484" class="label">tiny-files-noemit-on-error</text>
+<rect x="330" y="468" width="264.8" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="482" width="175.3" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="477" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">56.6</text>
+<text x="1000" y="491" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">37.5</text>
+<text x="1252" y="484" class="value" text-anchor="end" style="fill:#dc2626">1.51×</text>
+</g>
+<rect x="20" y="501" width="1240" height="38" rx="5" fill="#f8fafc"/>
+<g><title>tiny-files-incremental-edit: C# r128-final 53.71 MiB / tsrs PGO 38.67 MiB</title>
+<rect x="34" y="515" width="4" height="10" rx="2" fill="#cbd5e1"/>
+<text x="52" y="524" class="label">tiny-files-incremental-edit</text>
+<rect x="330" y="508" width="251.2" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="522" width="180.8" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="517" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">53.7</text>
+<text x="1000" y="531" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">38.7</text>
+<text x="1252" y="524" class="value" text-anchor="end" style="fill:#334155">1.39×</text>
+</g>
+<g><title>medium-checkers-1: C# r128-final 46.97 MiB / tsrs PGO 26.90 MiB</title>
+<rect x="34" y="555" width="4" height="10" rx="2" fill="#d97706"/>
+<text x="52" y="564" class="label">medium-checkers-1</text>
+<rect x="330" y="548" width="219.7" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="562" width="125.8" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="557" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">47.0</text>
+<text x="1000" y="571" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">26.9</text>
+<text x="1252" y="564" class="value" text-anchor="end" style="fill:#dc2626">1.75×</text>
+</g>
+<rect x="20" y="581" width="1240" height="38" rx="5" fill="#f8fafc"/>
+<g><title>medium-checkers-2: C# r128-final 47.52 MiB / tsrs PGO 28.07 MiB</title>
+<rect x="34" y="595" width="4" height="10" rx="2" fill="#d97706"/>
+<text x="52" y="604" class="label">medium-checkers-2</text>
+<rect x="330" y="588" width="222.2" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="602" width="131.3" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="597" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">47.5</text>
+<text x="1000" y="611" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">28.1</text>
+<text x="1252" y="604" class="value" text-anchor="end" style="fill:#dc2626">1.69×</text>
+</g>
+<g><title>medium-checkers-4: C# r128-final 47.60 MiB / tsrs PGO 28.81 MiB</title>
+<rect x="34" y="635" width="4" height="10" rx="2" fill="#d97706"/>
+<text x="52" y="644" class="label">medium-checkers-4</text>
+<rect x="330" y="628" width="222.6" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="642" width="134.7" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="637" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">47.6</text>
+<text x="1000" y="651" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">28.8</text>
+<text x="1252" y="644" class="value" text-anchor="end" style="fill:#dc2626">1.65×</text>
+</g>
+<rect x="20" y="661" width="1240" height="38" rx="5" fill="#f8fafc"/>
+<g><title>medium-checkers-8: C# r128-final 49.27 MiB / tsrs PGO 30.80 MiB</title>
+<rect x="34" y="675" width="4" height="10" rx="2" fill="#d97706"/>
+<text x="52" y="684" class="label">medium-checkers-8</text>
+<rect x="330" y="668" width="230.4" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="682" width="144.0" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="677" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">49.3</text>
+<text x="1000" y="691" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">30.8</text>
+<text x="1252" y="684" class="value" text-anchor="end" style="fill:#dc2626">1.60×</text>
+</g>
+<g><title>medium-256m-heap-setting: C# r128-final 50.23 MiB / tsrs PGO 28.74 MiB</title>
+<rect x="34" y="715" width="4" height="10" rx="2" fill="#d97706"/>
+<text x="52" y="724" class="label">medium-256m-heap-setting</text>
+<rect x="330" y="708" width="234.9" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="722" width="134.4" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="717" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">50.2</text>
+<text x="1000" y="731" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">28.7</text>
+<text x="1252" y="724" class="value" text-anchor="end" style="fill:#dc2626">1.75×</text>
+</g>
+<rect x="20" y="741" width="1240" height="38" rx="5" fill="#f8fafc"/>
+<g><title>project-references-clean: C# r128-final 26.61 MiB / tsrs PGO 15.67 MiB</title>
+<rect x="34" y="755" width="4" height="10" rx="2" fill="#7c3aed"/>
+<text x="52" y="764" class="label">project-references-clean</text>
+<rect x="330" y="748" width="124.5" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="762" width="73.3" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="757" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">26.6</text>
+<text x="1000" y="771" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">15.7</text>
+<text x="1252" y="764" class="value" text-anchor="end" style="fill:#dc2626">1.70×</text>
+</g>
+<g><title>project-references-noop: C# r128-final 16.17 MiB / tsrs PGO 15.86 MiB</title>
+<rect x="34" y="795" width="4" height="10" rx="2" fill="#7c3aed"/>
+<text x="52" y="804" class="label">project-references-noop</text>
+<rect x="330" y="788" width="75.6" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="802" width="74.1" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="797" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">16.2</text>
+<text x="1000" y="811" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">15.9</text>
+<text x="1252" y="804" class="value" text-anchor="end" style="fill:#334155">1.02×</text>
+</g>
+<rect x="20" y="821" width="1240" height="38" rx="5" fill="#f8fafc"/>
+<g><title>project-references-implementation: C# r128-final 24.12 MiB / tsrs PGO 15.87 MiB</title>
+<rect x="34" y="835" width="4" height="10" rx="2" fill="#7c3aed"/>
+<text x="52" y="844" class="label">project-references-implementation</text>
+<rect x="330" y="828" width="112.8" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="842" width="74.2" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="837" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">24.1</text>
+<text x="1000" y="851" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">15.9</text>
+<text x="1252" y="844" class="value" text-anchor="end" style="fill:#dc2626">1.52×</text>
+</g>
+<g><title>project-references-declaration: C# r128-final 26.96 MiB / tsrs PGO 15.91 MiB</title>
+<rect x="34" y="875" width="4" height="10" rx="2" fill="#7c3aed"/>
+<text x="52" y="884" class="label">project-references-declaration</text>
+<rect x="330" y="868" width="126.1" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="882" width="74.4" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="877" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">27.0</text>
+<text x="1000" y="891" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">15.9</text>
+<text x="1252" y="884" class="value" text-anchor="end" style="fill:#dc2626">1.69×</text>
+</g>
+<rect x="20" y="901" width="1240" height="38" rx="5" fill="#f8fafc"/>
+<g><title>project-references-config: C# r128-final 24.00 MiB / tsrs PGO 15.97 MiB</title>
+<rect x="34" y="915" width="4" height="10" rx="2" fill="#7c3aed"/>
+<text x="52" y="924" class="label">project-references-config</text>
+<rect x="330" y="908" width="112.2" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="922" width="74.7" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="917" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">24.0</text>
+<text x="1000" y="931" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">16.0</text>
+<text x="1252" y="924" class="value" text-anchor="end" style="fill:#dc2626">1.50×</text>
+</g>
+<g><title>project-references-package: C# r128-final 25.27 MiB / tsrs PGO 15.94 MiB</title>
+<rect x="34" y="955" width="4" height="10" rx="2" fill="#7c3aed"/>
+<text x="52" y="964" class="label">project-references-package</text>
+<rect x="330" y="948" width="118.2" height="11" rx="3.5" fill="#2563eb"/>
+<rect x="330" y="962" width="74.5" height="11" rx="3.5" fill="#ea580c"/>
+<text x="1000" y="957" class="small" text-anchor="end" style="fill:#2563eb;font-weight:600">25.3</text>
+<text x="1000" y="971" class="small" text-anchor="end" style="fill:#ea580c;font-weight:600">15.9</text>
+<text x="1252" y="964" class="value" text-anchor="end" style="fill:#dc2626">1.59×</text>
+</g>
+<text x="32" y="1042" class="small">单位：MiB；柱端数字为峰值 RSS（MiB），最右列为 C# ÷ 参考；≥1.5× 标红</text>
+</svg>

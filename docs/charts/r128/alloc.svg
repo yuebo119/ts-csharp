@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 346" width="1280" height="346" role="img" aria-label="r128 确定性分配：CLR allocated bytes" font-family="'Inter','Segoe UI','Microsoft YaHei',sans-serif">
+<style>
+text{font-family:'Inter','Segoe UI','Microsoft YaHei',sans-serif;font-variant-numeric:tabular-nums}
+.title{font-size:22px;font-weight:700;fill:#0f172a;letter-spacing:-.2px}
+.sub{font-size:12.5px;fill:#64748b}
+.label{font-size:12px;fill:#334155}
+.label-strong{font-size:12.5px;font-weight:600;fill:#0f172a}
+.value{font-size:12px;font-weight:700;fill:#0f172a}
+.small{font-size:10.5px;fill:#64748b}
+.axis{font-size:11px;fill:#64748b}
+</style>
+<rect width="1280" height="346" fill="#ffffff"/>
+<text x="32" y="40" class="title">r128 确定性分配：CLR allocated bytes</text>
+<text x="32" y="62" class="sub">绝对值不受机器负载影响；CLR managed 为进程结束时保留堆（3 次中位）</text>
+<line x1="240.0" y1="104" x2="240.0" y2="258" stroke="#e2e8f0"/>
+<text x="240.0" y="96" class="axis" text-anchor="middle">0 MB</text>
+<line x1="559.5" y1="104" x2="559.5" y2="258" stroke="#eef2f7"/>
+<text x="559.5" y="96" class="axis" text-anchor="middle">50 MB</text>
+<line x1="879.0" y1="104" x2="879.0" y2="258" stroke="#eef2f7"/>
+<text x="879.0" y="96" class="axis" text-anchor="middle">100 MB</text>
+<rect x="20" y="113" width="1240" height="46" rx="6" fill="#f8fafc"/>
+<text x="52" y="133" class="label-strong" style="font-size:14px">medium</text>
+<text x="52" y="150" class="small">CLR managed 13.17 MB</text>
+<g><title>medium: 27,706,944 B</title>
+<rect x="240" y="126" width="177.1" height="18" rx="4" fill="#2563eb"/>
+<text x="425.1" y="139" class="small" style="fill:#334155;font-weight:700">27.71 MB</text>
+</g>
+<text x="1160" y="139" class="value" text-anchor="end">27,706,944 B</text>
+<text x="52" y="181" class="label-strong" style="font-size:14px">huge-file</text>
+<text x="52" y="198" class="small">CLR managed 67.64 MB</text>
+<g><title>huge-file: 110,122,584 B</title>
+<rect x="240" y="174" width="703.7" height="18" rx="4" fill="#2563eb"/>
+<text x="951.7" y="187" class="small" style="fill:#334155;font-weight:700">110.12 MB</text>
+</g>
+<text x="1160" y="187" class="value" text-anchor="end">110,122,584 B</text>
+<rect x="20" y="209" width="1240" height="46" rx="6" fill="#f8fafc"/>
+<text x="52" y="229" class="label-strong" style="font-size:14px">declarations</text>
+<text x="52" y="246" class="small">CLR managed 13.20 MB</text>
+<g><title>declarations: 25,393,584 B</title>
+<rect x="240" y="222" width="162.3" height="18" rx="4" fill="#2563eb"/>
+<text x="410.3" y="235" class="small" style="fill:#334155;font-weight:700">25.39 MB</text>
+</g>
+<text x="1160" y="235" class="value" text-anchor="end">25,393,584 B</text>
+<text x="32" y="322" class="small">CLR allocated bytes（--checkers 1 --extendedDiagnostics，5 次独立运行中位，确定性可复现）；同一公开夹具定义；当前为 TypeScript v7.1.2 语义对齐后的代码</text>
+</svg>
