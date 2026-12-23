@@ -55,7 +55,7 @@ internal static class TracingTests
         Utf8String source = "export interface Box<T> { value: T; }\nexport type Picked<T> = T extends Box<infer U> ? U : never;\nexport const café: Box<number> = { value: 1 };\n"u8;
         MemoryFileSystem Files() => new(new Dictionary<Utf8String, byte[]>
         {
-            ["/p/tsconfig.json"u8] = "{\"compilerOptions\":{\"strict\":true,\"skipLibCheck\":true},\"files\":[\"source.ts\"]}"u8.ToArray(),
+            ["/p/tsconfig.json"u8] = "{\"compilerOptions\":{\"strict\":true,\"skipLibCheck\":true,\"checkers\":4},\"files\":[\"source.ts\"]}"u8.ToArray(),
             ["/p/source.ts"u8] = source.Span.ToArray(),
         }, true, "/p"u8);
 
@@ -106,7 +106,7 @@ internal static class TracingTests
             == new DocumentPosition(0, 26), "LSP position uses per-byte replacement accounting");
         var surrogateFs = new MemoryFileSystem(new Dictionary<Utf8String, byte[]>
         {
-            ["/s/tsconfig.json"u8] = "{\"compilerOptions\":{\"strict\":true,\"skipLibCheck\":true,\"noEmit\":true},\"files\":[\"source.ts\"]}"u8.ToArray(),
+            ["/s/tsconfig.json"u8] = "{\"compilerOptions\":{\"strict\":true,\"skipLibCheck\":true,\"noEmit\":true,\"checkers\":4},\"files\":[\"source.ts\"]}"u8.ToArray(),
             ["/s/source.ts"u8] = surrogateSource,
         }, true, "/s"u8);
         using (var surrogateOutput = new StringWriter())
