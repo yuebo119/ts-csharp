@@ -177,10 +177,33 @@ internal sealed class RelationKeys(TypeContext context, TypeReferences reference
             cancellation).ConfigureAwait(false);
     }
 
-    // Synchronous fast path for the overwhelmingly common non-generic key. Callers construct the
-    // key straight into a stack slot without the tuple/state-machine copies of the generic path.
-    private static bool GenericCandidate(Type type) => type is TypeReference { Node: null } candidate
-        && (candidate.ObjectFlags & ObjectFlags.Reference) != 0;
+    // 同步判定候选是否真的包含类型参数：已解析的具体实例（Promise<void>、Array<string> 等）
+    // 的泛型键与简单键等价，可直接走栈上的简单键，避免每次关系比较都异步构造泛型键。
+    private static bool GenericCandidate(Type type)
+    {
+        if (type is not TypeReference { Node: null } candidate
+            || (candidate.ObjectFlags & ObjectFlags.Reference) == 0)
+            return false;
+        return GenericArguments(candidate.ResolvedTypeArguments, 8);
+    }
+
+    private static bool GenericArguments(IReadOnlyList<Type>? arguments, int depth)
+    {
+        if (arguments is null)
+            return true;
+        for (int i = 0; i < arguments.Count; i++)
+        {
+            var argument = arguments[i];
+            if (argument is TypeParameter)
+                return true;
+            if (argument is TypeReference { Node: null } nested && (nested.ObjectFlags & ObjectFlags.Reference) != 0)
+            {
+                if (depth == 0 || GenericArguments(nested.ResolvedTypeArguments, depth - 1))
+                    return true;
+            }
+        }
+        return false;
+    }
 
     internal bool TryCreateSimple(Type source, Type target, IntersectionState intersection, bool identity, out RelationKey key)
     {

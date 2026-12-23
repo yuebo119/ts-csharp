@@ -124,8 +124,7 @@ internal sealed class GenericRelations(TypeContext context, TypeAlgebra algebra,
                 var name = await mapped.NameAsync(targetMap, cancellation).ConfigureAwait(false);
                 var bound = await mapped.ConstraintAsync(targetMap, cancellation).ConfigureAwait(false);
                 var targetKeys = name is not null && MappedMembers.HasKeyofConstraint(targetMap)
-                    ? await algebra.UnionAsync(
-                        [await members.ApparentKeysAsync(name, targetMap, cancellation).ConfigureAwait(false), name],
+                    ? await algebra.UnionAsync(await members.ApparentKeysAsync(name, targetMap, cancellation).ConfigureAwait(false), name,
                         cancellation: cancellation).ConfigureAwait(false)
                     : name ?? bound;
                 if (await operation.CompareAsync(
@@ -154,7 +153,7 @@ internal sealed class GenericRelations(TypeContext context, TypeAlgebra algebra,
                     var sourceKeys = await keys.GetAsync(source, IndexFlags.NoIndexSignatures, cancellation).ConfigureAwait(false);
                     bool optional = (modifiers & MappedTypeModifiers.IncludeOptional) != 0;
                     var filtered = optional
-                        ? await algebra.IntersectionAsync([targetKeys, sourceKeys], cancellation: cancellation).ConfigureAwait(false)
+                        ? await algebra.IntersectionAsync(targetKeys, sourceKeys, cancellation: cancellation).ConfigureAwait(false)
                         : null;
                     if (optional && (filtered!.Flags & TypeFlags.Never) == 0
                         || !optional
@@ -175,8 +174,7 @@ internal sealed class GenericRelations(TypeContext context, TypeAlgebra algebra,
                         else
                         {
                             Type index = remapped ? filtered ?? targetKeys : filtered is not null
-                                ? await algebra.IntersectionAsync(
-                                    [filtered, parameter],
+                                ? await algebra.IntersectionAsync(filtered, parameter,
                                     cancellation: cancellation).ConfigureAwait(false) : parameter;
                             var sourceValue = await indexed.GetAsync(source, index, cancellation: cancellation).ConfigureAwait(false);
                             result = await operation.CompareAsync(sourceValue, template, cancellation: cancellation).ConfigureAwait(false);

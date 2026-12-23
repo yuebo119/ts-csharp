@@ -1,6 +1,7 @@
 using TypeScript.Compiler.Text;
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using TypeScript.Compiler.Binding;
 using F = TypeScript.Compiler.Checking.TypeFlags;
 using O = TypeScript.Compiler.Checking.ObjectFlags;
@@ -123,7 +124,7 @@ internal sealed class TupleTypes(TypeContext context, TypeAlgebra algebra, Check
     {
         if (type is UnionOrIntersectionType composite)
         {
-            foreach (var part in composite.Types)
+            foreach (var part in composite.TypesSpan)
                 if (await IsInstantiableOrGenericMappedAsync(part, cancellation).ConfigureAwait(false))
                     return true;
             return false;
@@ -135,17 +136,24 @@ internal sealed class TupleTypes(TypeContext context, TypeAlgebra algebra, Check
         (type.Flags & F.InstantiableNonPrimitive) != 0
             || await host.IsGenericMappedAsync(type, cancellation).ConfigureAwait(false);
 
-    internal async ValueTask<Type> NormalizeReferenceAsync(InterfaceType target, IReadOnlyList<Type> elements, O objectFlags = 0,
+    internal ValueTask<Type> NormalizeReferenceAsync(InterfaceType target, IReadOnlyList<Type> elements, O objectFlags = 0,
         CancellationToken cancellation = default)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        context.RequireOwned(target);
+        for (int i = 0; i < elements.Count; i++)
+            context.RequireOwned(elements[i]);
+        if (target is not TupleType tuple || (tuple.CombinedFlags & E.NonRequired) == 0)
+            return ValueTask.FromResult(CreateReference(target, elements, objectFlags));
+        return NormalizeTupleReferenceAsync(tuple, elements, objectFlags, cancellation);
+    }
+
+    private async ValueTask<Type> NormalizeTupleReferenceAsync(TupleType tuple, IReadOnlyList<Type> elements, O objectFlags,
+        CancellationToken cancellation)
     {
         await Task.CompletedTask.ConfigureAwait(RuntimeHelpers.TryEnsureSufficientExecutionStack()
             ? ConfigureAwaitOptions.None : ConfigureAwaitOptions.ForceYielding);
         cancellation.ThrowIfCancellationRequested();
-        context.RequireOwned(target);
-        foreach (var type in elements)
-            context.RequireOwned(type);
-        if (target is not TupleType tuple || (tuple.CombinedFlags & E.NonRequired) == 0)
-            return context.CreateTypeReference(target, elements.ToArray(), objectFlags);
         if (elements.Count < tuple.ElementInfos.Count)
             throw new ArgumentException("Tuple reference has too few type arguments");
         if ((tuple.CombinedFlags & E.Variadic) != 0)
@@ -168,13 +176,13 @@ internal sealed class TupleTypes(TypeContext context, TypeAlgebra algebra, Check
                         {
                             var replaced = elements.ToArray();
                             replaced[index] = type;
-                            return await NormalizeReferenceAsync(target, replaced, objectFlags, cancellation).ConfigureAwait(false);
+                            return await NormalizeReferenceAsync(tuple, replaced, objectFlags, cancellation).ConfigureAwait(false);
                         },
                             cancellation: cancellation).ConfigureAwait(false) ?? throw new InvalidOperationException("Tuple distribution removed all types");
                     }
                 }
-        var types = new List<Type>();
-        var infos = new List<TupleElementInfo>();
+        var types = new List<Type>(Math.Max(elements.Count, tuple.ElementInfos.Count));
+        var infos = new List<TupleElementInfo>(Math.Max(elements.Count, tuple.ElementInfos.Count));
         int lastRequired = -1, firstRest = -1, lastOptionalOrRest = -1;
         async ValueTask Add(Type type, TupleElementInfo info)
         {
@@ -188,7 +196,7 @@ internal sealed class TupleTypes(TypeContext context, TypeAlgebra algebra, Check
             {
                 var missing = context.UndefinedOrMissingType;
                 if (type != missing && !(type is UnionType union && union.Types[0] == missing))
-                    type = await algebra.UnionAsync([type, missing], cancellation: cancellation).ConfigureAwait(false);
+                    type = await algebra.UnionAsync(type, missing, cancellation: cancellation).ConfigureAwait(false);
             }
             types.Add(type);
             infos.Add(info);
@@ -247,7 +255,19 @@ internal sealed class TupleTypes(TypeContext context, TypeAlgebra algebra, Check
             return context.EmptyObjectType;
         return types.Count == 0
             ? normalizedTarget
-            : context.CreateTypeReference((InterfaceType)normalizedTarget, types.ToArray(), objectFlags);
+            : context.CreateTypeReferenceOwned((InterfaceType)normalizedTarget, types.ToArray(), objectFlags);
+    }
+
+    private Type CreateReference(InterfaceType target, IReadOnlyList<Type> elements, O objectFlags)
+    {
+        if (elements.GetType() == typeof(Type[]))
+            return context.CreateTypeReference(target, (Type[])elements, objectFlags);
+        if (elements is List<Type> list)
+            return context.CreateTypeReference(target, CollectionsMarshal.AsSpan(list), objectFlags);
+        var copy = new Type[elements.Count];
+        for (int i = 0; i < copy.Length; i++)
+            copy[i] = elements[i];
+        return context.CreateTypeReference(target, copy, objectFlags);
     }
 
     internal async ValueTask<IReadOnlyList<Type>> ElementsAsync(TypeReference reference, CancellationToken cancellation = default)

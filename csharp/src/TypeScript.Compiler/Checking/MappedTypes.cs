@@ -124,7 +124,7 @@ internal sealed class MappedTypes(TypeContext context, TypeAlgebra algebra, Type
             if ((type.ObjectFlags & ObjectFlags.IsGenericTypeComputed) == 0)
             {
                 if (type is UnionOrIntersectionType composite)
-                    foreach (var part in composite.Types)
+                    foreach (var part in composite.TypesSpan)
                         flags |= await GenericFlagsAsync(part, cancellation).ConfigureAwait(false);
                 else
                 {
@@ -252,7 +252,7 @@ internal sealed class MappedTypes(TypeContext context, TypeAlgebra algebra, Type
         if (type.Instantiations is { } cache && cache.TryGetValue(key, out var cached))
             return cached;
         var result = await objects.AnonymousAsync(type, constituentMapper, alias, cancellation).ConfigureAwait(false);
-        (type.Instantiations ??= [])[key] = result;
+        (type.Instantiations ??= new())[key] = result;
         return result;
     }
 
@@ -332,7 +332,7 @@ internal sealed class MappedTypes(TypeContext context, TypeAlgebra algebra, Type
     internal async ValueTask<Type> RemoveOptionalAsync(Type type, CancellationToken cancellation)
     {
         context.RequireOwned(type);
-        var result = context.ExactOptionalPropertyTypes ? algebra.Filter(type, t => t != context.MissingType)
+        var result = context.ExactOptionalPropertyTypes ? algebra.FilterRemove(type, context.MissingType)
             : await host.WithoutUndefinedFactsAsync(type, cancellation).ConfigureAwait(false);
         context.RequireOwned(result);
         return result;
@@ -340,15 +340,18 @@ internal sealed class MappedTypes(TypeContext context, TypeAlgebra algebra, Type
 
     internal ValueTask<Type> OptionalAsync(Type type, CancellationToken cancellation)
         => type == context.UndefinedOrMissingType || type is UnionType union && union.Types[0] == context.UndefinedOrMissingType
-            ? ValueTask.FromResult(type) : algebra.UnionAsync([type, context.UndefinedOrMissingType], cancellation: cancellation);
+            ? ValueTask.FromResult(type) : algebra.UnionAsync(type, context.UndefinedOrMissingType, cancellation: cancellation);
 
     private async ValueTask<Type> RequiredAsync(Type type, TypeMapper? mapper, CancellationToken cancellation)
         => await instantiation.InstantiateAsync(type, mapper, cancellation: cancellation).ConfigureAwait(false)
             ?? throw new InvalidOperationException("Instantiation of a present type returned no type");
 
+    [ThreadStatic] private static ReusableStack<Type>? maybeKindStack;
+
     internal static bool MaybeKind(Type type, F kind, CancellationToken cancellation = default)
     {
-        var pending = new Stack<Type>();
+        var scratch = maybeKindStack ??= new();
+        using var pendingLease = scratch.Rent(out var pending);
         pending.Push(type);
         while (pending.TryPop(out var current))
         {
@@ -356,7 +359,7 @@ internal sealed class MappedTypes(TypeContext context, TypeAlgebra algebra, Type
             if ((current.Flags & kind) != 0)
                 return true;
             if (current is UnionOrIntersectionType composite)
-                foreach (var part in composite.Types)
+                foreach (var part in composite.TypesSpan)
                     pending.Push(part);
         }
         return false;

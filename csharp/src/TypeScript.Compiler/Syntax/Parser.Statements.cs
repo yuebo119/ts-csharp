@@ -314,20 +314,13 @@ public sealed partial class Parser
                 NodeList members;
                 try
                 {
-                    members = (await DelimitedCore(K.CloseBraceToken, async () =>
-                {
-                    int memberStart = Pos;
-                    TokenFlags memberTrivia = scanner.Flags;
-                    return await WithJSDocCore(
-                        Finish(
-                            factory.NewEnumMember(
-                                await NameCore().ConfigureAwait(false),
-                                await InitializerCore().ConfigureAwait(false)),
-                            memberStart),
-                        memberTrivia).ConfigureAwait(false);
-                }, startsElement: () => Token is K.OpenBracketToken or K.StringLiteral or K.NumericLiteral or K.BigIntLiteral
-                    || Token >= K.Identifier,
-                    elementExpected: Messages.Enum_member_expected).ConfigureAwait(false));
+                    members = (await DelimitedCore(
+                        this,
+                        K.CloseBraceToken,
+                        static parser => parser.EnumMemberCore(),
+                        startsElement: static parser => parser.Token is K.OpenBracketToken or K.StringLiteral
+                            or K.NumericLiteral or K.BigIntLiteral || parser.Token >= K.Identifier,
+                        elementExpected: Messages.Enum_member_expected).ConfigureAwait(false));
                 }
                 finally
                 {
@@ -475,12 +468,17 @@ public sealed partial class Parser
         NodeList statements;
         try
         {
-            statements = await ListCore(K.CloseBraceToken, ParseStatementCore, true,
-                stop: () => classMemberBodyDepth != 0 && Token is K.PublicKeyword or K.PrivateKeyword or K.ProtectedKeyword &&
-                    Peek(static parser =>
+            statements = await ListCore(
+                this,
+                K.CloseBraceToken,
+                static parser => parser.ParseStatementCore(),
+                true,
+                stop: static parser => parser.classMemberBodyDepth != 0
+                    && parser.Token is K.PublicKeyword or K.PrivateKeyword or K.ProtectedKeyword
+                    && parser.Peek(static inner =>
                     {
-                        parser.Next();
-                        return !parser.LineBreak && (parser.Token >= K.Identifier || parser.Token is K.PrivateIdentifier or K.OpenBracketToken);
+                        inner.Next();
+                        return !inner.LineBreak && (inner.Token >= K.Identifier || inner.Token is K.PrivateIdentifier or K.OpenBracketToken);
                     })).ConfigureAwait(false);
         }
         finally
@@ -849,39 +847,58 @@ public sealed partial class Parser
         Next();
         NodeFlags saved = context;
         context &= ~NodeFlags.DisallowInContext;
-        NodeList elements = await DelimitedCore(end, async () =>
-        {
-            int elementStart = Pos;
-            if (!objectPattern && Token == K.CommaToken)
-                return Finish(factory.NewBindingElement(null, null, null, null), elementStart, elementStart);
-            var rest = OptionalToken(K.DotDotDotToken);
-            SyntaxNode? property = null;
-            SyntaxNode name;
-            if (objectPattern)
-            {
-                bool binding = IsBindingIdentifier;
-                name = (await NameCore().ConfigureAwait(false));
-                if (!binding || Token == K.ColonToken)
-                {
-                    Expected(K.ColonToken);
-                    property = name;
-                    name = (await BindingNameCore().ConfigureAwait(false));
-                }
-            }
-            else
-                name = (await BindingNameCore().ConfigureAwait(false));
-            return Finish(factory.NewBindingElement(rest, property, name, await InitializerCore().ConfigureAwait(false)), elementStart);
-        }, startsElement: () => objectPattern
-            ? Token >= K.Identifier
-                || Token is K.OpenBracketToken or K.DotDotDotToken or K.StringLiteral or K.NumericLiteral or K.BigIntLiteral
-            : Token is K.CommaToken or K.DotDotDotToken or K.OpenBraceToken or K.OpenBracketToken or K.PrivateIdentifier
-                || IsBindingIdentifier,
+        NodeList elements = await DelimitedCore(
+            (Parser: this, ObjectPattern: objectPattern),
+            end,
+            static state => state.Parser.BindingElementCore(state.ObjectPattern),
+            startsElement: static state => state.ObjectPattern
+                ? state.Parser.Token >= K.Identifier
+                    || state.Parser.Token is K.OpenBracketToken or K.DotDotDotToken or K.StringLiteral or K.NumericLiteral or K.BigIntLiteral
+                : state.Parser.Token is K.CommaToken or K.DotDotDotToken or K.OpenBraceToken or K.OpenBracketToken or K.PrivateIdentifier
+                    || state.Parser.IsBindingIdentifier,
             elementExpected: objectPattern
                 ? Messages.Property_destructuring_pattern_expected
                 : Messages.Array_element_destructuring_pattern_expected).ConfigureAwait(false);
         context = saved;
         Expected(end);
         return Finish(factory.NewBindingPattern(objectPattern ? K.ObjectBindingPattern : K.ArrayBindingPattern, elements), start);
+    }
+
+    private async ValueTask<SyntaxNode> EnumMemberCore()
+    {
+        int memberStart = Pos;
+        TokenFlags memberTrivia = scanner.Flags;
+        return await WithJSDocCore(
+            Finish(
+                factory.NewEnumMember(
+                    await NameCore().ConfigureAwait(false),
+                    await InitializerCore().ConfigureAwait(false)),
+                memberStart),
+            memberTrivia).ConfigureAwait(false);
+    }
+
+    private async ValueTask<SyntaxNode> BindingElementCore(bool objectPattern)
+    {
+        int elementStart = Pos;
+        if (!objectPattern && Token == K.CommaToken)
+            return Finish(factory.NewBindingElement(null, null, null, null), elementStart, elementStart);
+        var rest = OptionalToken(K.DotDotDotToken);
+        SyntaxNode? property = null;
+        SyntaxNode name;
+        if (objectPattern)
+        {
+            bool binding = IsBindingIdentifier;
+            name = (await NameCore().ConfigureAwait(false));
+            if (!binding || Token == K.ColonToken)
+            {
+                Expected(K.ColonToken);
+                property = name;
+                name = (await BindingNameCore().ConfigureAwait(false));
+            }
+        }
+        else
+            name = (await BindingNameCore().ConfigureAwait(false));
+        return Finish(factory.NewBindingElement(rest, property, name, await InitializerCore().ConfigureAwait(false)), elementStart);
     }
 
     private async ValueTask<SyntaxNode> FunctionCore(bool expression, NodeList? modifiers, int start)
@@ -929,7 +946,11 @@ public sealed partial class Parser
         NodeList members;
         if (Expected(K.OpenBraceToken))
         {
-            members = await ListCore(K.CloseBraceToken, () => TypeMemberCore(true), stop: ClassMemberBoundary).ConfigureAwait(false);
+            members = await ListCore(
+                this,
+                K.CloseBraceToken,
+                static parser => parser.TypeMemberCore(true),
+                stop: static parser => parser.ClassMemberBoundary()).ConfigureAwait(false);
             Expected(K.CloseBraceToken);
         }
         else
@@ -992,7 +1013,11 @@ public sealed partial class Parser
         NodeList members;
         if (Expected(K.OpenBraceToken))
         {
-            members = await ListCore(K.CloseBraceToken, async () => await TypeMemberCore(false).ConfigureAwait(false), typeMembers: true).ConfigureAwait(false);
+            members = await ListCore(
+                this,
+                K.CloseBraceToken,
+                static parser => parser.TypeMemberCore(false),
+                typeMembers: true).ConfigureAwait(false);
             Expected(K.CloseBraceToken);
         }
         else members = new([], Pos, Pos, true);
@@ -1276,7 +1301,8 @@ public sealed partial class Parser
             if (Expected(K.OpenBraceToken))
             {
                 statementDepth++;
-                try { statements = await ListCore(K.CloseBraceToken, ParseStatementCore, true).ConfigureAwait(false); }
+                try { statements = await ListCore(this, K.CloseBraceToken,
+                        static parser => parser.ParseStatementCore(), true).ConfigureAwait(false); }
                 finally { statementDepth--; }
                 Expected(K.CloseBraceToken);
             }
@@ -1352,10 +1378,11 @@ public sealed partial class Parser
                     bool opened = Expected(K.OpenBraceToken);
                     var elements = opened
                         ? await DelimitedCore(
+                            this,
                             K.CloseBraceToken,
-                            async () => await ImportExportSpecifierCore(false).ConfigureAwait(false),
-                            stop: () => Token == K.FromKeyword && NextIs(K.StringLiteral),
-                            startsElement: () => Token >= K.Identifier || Token == K.StringLiteral,
+                            static parser => parser.ImportExportSpecifierCore(false),
+                            stop: static parser => parser.Token == K.FromKeyword && parser.NextIs(K.StringLiteral),
+                            startsElement: static parser => parser.Token >= K.Identifier || parser.Token == K.StringLiteral,
                             elementExpected: Messages.Identifier_expected).ConfigureAwait(false)
                         : new NodeList([], Pos, Pos, true);
                     if (opened)
@@ -1471,20 +1498,26 @@ public sealed partial class Parser
         if (!Expected(K.OpenBraceToken))
             return Finish(factory.NewImportAttributes(token, new NodeList([], Pos, Pos), false), start);
         bool multiline = LineBreak;
-        var attributes = await DelimitedCore(K.CloseBraceToken, async () =>
-        {
-            int at = Pos;
-            SyntaxNode? name = Token == K.StringLiteral ? Literal()
-                : Token >= K.Identifier ? Identifier(true) : null;
-            if (name is not null)
-                Expected(K.ColonToken);
-            else
-                Error(Messages.Identifier_or_string_literal_expected);
-            return Finish(factory.NewImportAttribute(name, await ExpressionCore(2).ConfigureAwait(false)), at);
-        }, startsElement: () => Token >= K.Identifier || Token == K.StringLiteral,
+        var attributes = await DelimitedCore(
+            this,
+            K.CloseBraceToken,
+            static parser => parser.ImportAttributeCore(),
+            startsElement: static parser => parser.Token >= K.Identifier || parser.Token == K.StringLiteral,
             elementExpected: Messages.Identifier_or_string_literal_expected).ConfigureAwait(false);
         Expected(K.CloseBraceToken);
         return Finish(factory.NewImportAttributes(token, attributes, multiline), start);
+    }
+
+    private async ValueTask<SyntaxNode> ImportAttributeCore()
+    {
+        int at = Pos;
+        SyntaxNode? name = Token == K.StringLiteral ? Literal()
+            : Token >= K.Identifier ? Identifier(true) : null;
+        if (name is not null)
+            Expected(K.ColonToken);
+        else
+            Error(Messages.Identifier_or_string_literal_expected);
+        return Finish(factory.NewImportAttribute(name, await ExpressionCore(2).ConfigureAwait(false)), at);
     }
 
     private ValueTask<SyntaxNode> ExportCore(NodeList? leadingModifiers = null, int? originalStart = null)
@@ -1568,10 +1601,11 @@ public sealed partial class Parser
             {
                 Next();
                 NodeList elements = await DelimitedCore(
+                    this,
                     K.CloseBraceToken,
-                    async () => (await ImportExportSpecifierCore(true).ConfigureAwait(false)),
-                    stop: () => Token == K.FromKeyword && NextIs(K.StringLiteral),
-                    startsElement: () => Token >= K.Identifier || Token == K.StringLiteral,
+                    static parser => parser.ImportExportSpecifierCore(true),
+                    stop: static parser => parser.Token == K.FromKeyword && parser.NextIs(K.StringLiteral),
+                    startsElement: static parser => parser.Token >= K.Identifier || parser.Token == K.StringLiteral,
                     elementExpected: Messages.Identifier_expected).ConfigureAwait(false);
                 Expected(K.CloseBraceToken);
                 clause = Finish(factory.NewNamedExports(elements), clauseStart);

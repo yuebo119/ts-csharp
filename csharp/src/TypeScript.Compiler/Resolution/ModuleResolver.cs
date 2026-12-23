@@ -50,6 +50,18 @@ public sealed partial class ModuleResolver
     private readonly ConcurrentDictionary<Utf8String, bool> files;
     private readonly ConcurrentDictionary<Utf8String, Utf8String> realPaths;
     private long generation;
+    private static T[] NonEmptyArray<T>(List<T> values) => values.Count == 0 ? [] : values.ToArray();
+
+    private static Utf8String[] SortedLocations(HashSet<Utf8String> locations)
+    {
+        if (locations.Count == 0)
+            return [];
+        var result = new Utf8String[locations.Count];
+        locations.CopyTo(result);
+        Array.Sort(result, Utf8StringComparer.Ordinal);
+        return result;
+    }
+
     public PackageJsonCache Packages { get; internal init; }
     public SemanticVersion CompilerVersion { get; }
     public Utf8String ResolutionKind { get; }
@@ -199,13 +211,15 @@ public sealed partial class ModuleResolver
         if (typeReference)
             result = result with { Primary = request.Primary };
         request.FinishTrace(result);
-        result = result with
-        {
-            Diagnostics = request.diagnostics.ToArray(),
-            Trace = request.trace.ToArray(),
-            TraceMessages = request.traceMessages.ToArray(),
-            AffectingLocations = request.locations.Order(Utf8StringComparer.Ordinal).ToArray()
-        };
+        if (request.diagnostics.Count != 0 || request.trace.Count != 0 || request.traceMessages.Count != 0
+            || request.locations.Count != 0)
+            result = result with
+            {
+                Diagnostics = NonEmptyArray(request.diagnostics),
+                Trace = NonEmptyArray(request.trace),
+                TraceMessages = NonEmptyArray(request.traceMessages),
+                AffectingLocations = SortedLocations(request.locations)
+            };
         lock (gate)
             if (generation == version)
                 cache[key] = result;
@@ -238,13 +252,15 @@ public sealed partial class ModuleResolver
         if (!result.IsResolved && !request.UnclaimedCandidate.IsEmpty)
             result = result with { UnclaimedContentMapperFile = request.UnclaimedCandidate };
         request.FinishTrace(result);
-        result = result with
-        {
-            Diagnostics = request.diagnostics.ToArray(),
-            Trace = request.trace.ToArray(),
-            TraceMessages = request.traceMessages.ToArray(),
-            AffectingLocations = request.locations.Order(Utf8StringComparer.Ordinal).ToArray()
-        };
+        if (request.diagnostics.Count != 0 || request.trace.Count != 0 || request.traceMessages.Count != 0
+            || request.locations.Count != 0)
+            result = result with
+            {
+                Diagnostics = NonEmptyArray(request.diagnostics),
+                Trace = NonEmptyArray(request.trace),
+                TraceMessages = NonEmptyArray(request.traceMessages),
+                AffectingLocations = SortedLocations(request.locations)
+            };
         lock (gate)
             if (generation == version)
                 cache[key] = result;
@@ -323,10 +339,12 @@ public sealed partial class ModuleResolver
         var request = new Request(resolver, name, CompilerPath.DirectoryName(containingFile), ReferenceResolutionMode.Require,
             false, cancellation, configLookup: true);
         var result = await request.RunAsync().ConfigureAwait(false);
+        if (request.diagnostics.Count == 0 && request.locations.Count == 0)
+            return result;
         return result with
         {
-            Diagnostics = request.diagnostics.ToArray(),
-            AffectingLocations = request.locations.Order(Utf8StringComparer.Ordinal).ToArray()
+            Diagnostics = NonEmptyArray(request.diagnostics),
+            AffectingLocations = SortedLocations(request.locations)
         };
     }
 

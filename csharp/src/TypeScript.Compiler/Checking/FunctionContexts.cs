@@ -37,7 +37,7 @@ internal sealed class FunctionContexts(TypeContext context, CheckerLinks links, 
         if (type is not UnionType union)
             return await CallAsync(type, node, cancellation).ConfigureAwait(false);
         var found = new List<Signature>();
-        foreach (var part in union.Types)
+        foreach (var part in union.TypesSpan)
         {
             var signature = await CallAsync(part, node, cancellation).ConfigureAwait(false);
             if (signature is null)
@@ -88,7 +88,7 @@ internal sealed class FunctionContexts(TypeContext context, CheckerLinks links, 
     {
         if (source.Count != target.Count)
             return false;
-        var mapper = TypeMapper.Create(target.Cast<Type>().ToArray(), source.Cast<Type>().ToArray());
+        var mapper = TypeMapper.Create(target, source);
         for (int i = 0; i < source.Count; i++)
             if (source[i] != target[i]
                 && !await relations.RelatedAsync(
@@ -187,9 +187,10 @@ internal sealed class FunctionContexts(TypeContext context, CheckerLinks links, 
             if (contextual is null)
             {
                 if (signature.ThisParameter is { } receiver)
-                    await AssignParameterAsync(receiver, null).ConfigureAwait(false);
-                foreach (var parameter in signature.Parameters)
-                    await AssignParameterAsync(parameter, null).ConfigureAwait(false);
+                    await AssignParameterAsync(changed, receiver, null, cancellation).ConfigureAwait(false);
+                var nullParameters = signature.Parameters;
+                for (int i = 0; i < nullParameters.Count; i++)
+                    await AssignParameterAsync(changed, nullParameters[i], null, cancellation).ConfigureAwait(false);
                 return;
             }
             if (contextual.TypeParameters.Count != 0)
@@ -203,8 +204,10 @@ internal sealed class FunctionContexts(TypeContext context, CheckerLinks links, 
             {
                 signature.ThisParameter ??= widening.WithType(contextThis, null);
                 await AssignParameterAsync(
+                    changed,
                     signature.ThisParameter,
-                    await values.GetAsync(contextThis, cancellation).ConfigureAwait(false)).ConfigureAwait(false);
+                    await values.GetAsync(contextThis, cancellation).ConfigureAwait(false),
+                    cancellation).ConfigureAwait(false);
             }
             int length = signature.Parameters.Count - (signature.HasRestParameter ? 1 : 0);
             for (int i = 0; i < length; i++)
@@ -224,7 +227,7 @@ internal sealed class FunctionContexts(TypeContext context, CheckerLinks links, 
                             type = initializer;
                     }
                 }
-                await AssignParameterAsync(parameter, type).ConfigureAwait(false);
+                await AssignParameterAsync(changed, parameter, type, cancellation).ConfigureAwait(false);
             }
             if (signature.HasRestParameter)
             {
@@ -232,11 +235,13 @@ internal sealed class FunctionContexts(TypeContext context, CheckerLinks links, 
                 if (parameter.ValueDeclaration is ITypedNode { Type: null }
                     || parameter.ValueDeclaration is null && (parameter.CheckFlags & CheckFlags.DeferredType) != 0)
                     await AssignParameterAsync(
+                        changed,
                         parameter,
                         await parameters.RestAtAsync(
                             contextual,
                             length,
-                            cancellation: cancellation).ConfigureAwait(false)).ConfigureAwait(false);
+                            cancellation: cancellation).ConfigureAwait(false),
+                        cancellation).ConfigureAwait(false);
             }
             cancellation.ThrowIfCancellationRequested();
         }
@@ -249,50 +254,57 @@ internal sealed class FunctionContexts(TypeContext context, CheckerLinks links, 
             throw;
         }
 
-        void Set(Symbol symbol, Type type)
+    }
+
+    private void SetAssigned(Dictionary<Symbol, Type?> changed, Symbol symbol, Type type)
+    {
+        var data = links.Values.Get(symbol);
+        changed.TryAdd(symbol, data.ResolvedType);
+        data.ResolvedType = type;
+    }
+
+    private async ValueTask AssignParameterAsync(Dictionary<Symbol, Type?> changed, Symbol parameter, Type? contextualType,
+        CancellationToken cancellation)
+    {
+        if (links.Values.Get(parameter).ResolvedType is not null)
+            return;
+        var declaration = parameter.ValueDeclaration;
+        var type = contextualType ?? (declaration is not null
+            ? await variables.GetAsync(
+                declaration,
+                true,
+                cancellation).ConfigureAwait(false) : await values.GetAsync(parameter, cancellation).ConfigureAwait(false));
+        if (context.StrictNullChecks && declaration is ParameterDeclarationNode { Initializer: null, QuestionToken: not null })
+            type = await algebra.UnionAsync(type, context.UndefinedType, cancellation: cancellation).ConfigureAwait(false);
+        SetAssigned(changed, parameter, type);
+        if (declaration is INamedNode { Name: BindingPatternNode pattern })
         {
-            var data = links.Values.Get(symbol);
-            changed.TryAdd(symbol, data.ResolvedType);
-            data.ResolvedType = type;
-        }
-        async ValueTask AssignParameterAsync(Symbol parameter, Type? contextualType)
-        {
-            if (links.Values.Get(parameter).ResolvedType is not null)
-                return;
-            var declaration = parameter.ValueDeclaration;
-            var type = contextualType ?? (declaration is not null
-                ? await variables.GetAsync(
-                    declaration,
-                    true,
-                    cancellation).ConfigureAwait(false) : await values.GetAsync(parameter, cancellation).ConfigureAwait(false));
-            if (context.StrictNullChecks && declaration is ParameterDeclarationNode { Initializer: null, QuestionToken: not null })
-                type = await algebra.UnionAsync([type, context.UndefinedType], cancellation: cancellation).ConfigureAwait(false);
-            Set(parameter, type);
-            if (declaration is INamedNode { Name: BindingPatternNode pattern })
+            if (type == context.UnknownType)
+                SetAssigned(changed, parameter,
+                    type = await patterns.GetAsync(pattern, cancellation: cancellation).ConfigureAwait(false));
+            var pending = new Stack<(BindingElementNode Element, Type Type)>();
+            PushBindingParameters(pending, pattern, type);
+            while (pending.TryPop(out var item))
             {
-                if (type == context.UnknownType)
-                    Set(parameter, type = await patterns.GetAsync(pattern, cancellation: cancellation).ConfigureAwait(false));
-                var pending = new Stack<(BindingElementNode Element, Type Type)>();
-                Push(pattern, type);
-                while (pending.TryPop(out var item))
-                {
-                    var inferred = await bindings.FromParentAsync(
-                        item.Element,
-                        item.Type,
-                        cancellation: cancellation).ConfigureAwait(false);
-                    if (item.Element.Name is IdentifierNode)
-                        Set(symbols.Declaration(item.Element)!, inferred);
-                    else if (item.Element.Name is BindingPatternNode nested)
-                        Push(nested, inferred);
-                }
-                void Push(BindingPatternNode nested, Type parent)
-                {
-                    for (int i = nested.Elements!.Count - 1; i >= 0; i--)
-                        if (nested.Elements[i] is BindingElementNode element)
-                            pending.Push((element, parent));
-                }
+                var inferred = await bindings.FromParentAsync(
+                    item.Element,
+                    item.Type,
+                    cancellation: cancellation).ConfigureAwait(false);
+                if (item.Element.Name is IdentifierNode)
+                    SetAssigned(changed, symbols.Declaration(item.Element)!, inferred);
+                else if (item.Element.Name is BindingPatternNode nested)
+                    PushBindingParameters(pending, nested, inferred);
             }
         }
+    }
+
+    private static void PushBindingParameters(Stack<(BindingElementNode Element, Type Type)> pending,
+        BindingPatternNode nested, Type parent)
+    {
+        var elements = nested.Elements!;
+        for (int i = elements.Count - 1; i >= 0; i--)
+            if (elements[i] is BindingElementNode element)
+                pending.Push((element, parent));
     }
 
     internal async ValueTask InferAnnotationsAsync(Signature signature, Signature contextual, InferenceContext inferenceContext,
@@ -304,7 +316,7 @@ internal sealed class FunctionContexts(TypeContext context, CheckerLinks links, 
             {
                 var type = await host.TypeFromNodeAsync(annotation, cancellation).ConfigureAwait(false);
                 if (context.StrictNullChecks && VariableTypes.Optional((SyntaxNode)declaration))
-                    type = await algebra.UnionAsync([type, context.UndefinedType], cancellation: cancellation).ConfigureAwait(false);
+                    type = await algebra.UnionAsync(type, context.UndefinedType, cancellation: cancellation).ConfigureAwait(false);
                 await inference.InferAsync(
                     inferenceContext,
                     type,

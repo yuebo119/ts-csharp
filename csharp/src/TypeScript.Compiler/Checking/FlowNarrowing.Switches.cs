@@ -38,16 +38,10 @@ internal sealed partial class FlowNarrowing
         if (context.StrictNullChecks)
         {
             if (await references.ContainsAsync(expression, state.Reference, true, cancellation).ConfigureAwait(false))
-                type = await SwitchOptionalAsync(
-                    type,
-                    flow,
-                    t => (t.Flags & (TypeFlags.Undefined | TypeFlags.Never)) == 0,
-                    cancellation).ConfigureAwait(false);
+                type = await SwitchOptionalAsync(type, flow, false, cancellation).ConfigureAwait(false);
             else if (expression is TypeOfExpressionNode optionalTypeof
                 && await references.ContainsAsync(optionalTypeof.Expression!, state.Reference, true, cancellation).ConfigureAwait(false))
-                type = await SwitchOptionalAsync(type, flow, t => (t.Flags & TypeFlags.Never) == 0
-                    && !(t is LiteralType { Value: Utf8String { Span: var matchedText } } && matchedText.SequenceEqual("undefined"u8) && (t.Flags & TypeFlags.StringLiteral) != 0),
-                    cancellation).ConfigureAwait(false);
+                type = await SwitchOptionalAsync(type, flow, true, cancellation).ConfigureAwait(false);
         }
         if (await DiscriminantAccessAsync(state, type, expression, cancellation).ConfigureAwait(false) is { } access)
         {
@@ -56,17 +50,14 @@ internal sealed partial class FlowNarrowing
                 && await discriminants.KeyAsync(union, cancellation).ConfigureAwait(false) == name)
             {
                 var clauses = await ClauseTypesAsync(statement, cancellation).ConfigureAwait(false);
-                var candidates = clauses[flow.ClauseStart..flow.ClauseEnd].Select(
-                    t => union.ConstituentMap!.GetValueOrDefault(t) ?? context.UnknownType).ToArray();
+                var candidates = new Type[flow.ClauseEnd - flow.ClauseStart];
+                for (int i = flow.ClauseStart; i < flow.ClauseEnd; i++)
+                    candidates[i - flow.ClauseStart] = union.ConstituentMap!.GetValueOrDefault(clauses[i]) ?? context.UnknownType;
                 var candidate = await algebra.UnionAsync(candidates, cancellation: cancellation).ConfigureAwait(false);
                 if (candidate != context.UnknownType)
                     return candidate;
             }
-            return await PropertyAsync(
-                type,
-                access,
-                t => SwitchDiscriminantAsync(t, flow, cancellation),
-                cancellation).ConfigureAwait(false);
+            return await PropertySwitchAsync(type, access, flow, cancellation).ConfigureAwait(false);
         }
         return type;
     }
@@ -98,29 +89,43 @@ internal sealed partial class FlowNarrowing
             if (algebra.UnionContains((UnionType)type, regular, false))
                 caseType = regular;
         }
-        caseType ??= await ReplacePrimitivesAsync(await algebra.FilterAsync(type,
-            t => ComparableAsync(discriminant, t, cancellation),
-            cancellation).ConfigureAwait(false),
-            discriminant,
+        var comparable = await algebra.FilterAsync(type,
+            (Self: this, Discriminant: discriminant),
+            static async (state, t, token) => await state.Self.ComparableAsync(state.Discriminant, t, token).ConfigureAwait(false),
             cancellation).ConfigureAwait(false);
+        caseType ??= await ReplacePrimitivesAsync(comparable, discriminant, cancellation).ConfigureAwait(false);
         if (!hasDefault)
             return caseType;
-        var defaultType = await algebra.FilterAsync(type, async part =>
-        {
-            if (!await UnitLikeAsync(part, cancellation).ConfigureAwait(false))
+        var defaultType = await algebra.FilterAsync(type, (Self: this, Types: types),
+            static async (state, part, token) =>
+            {
+                if (!await state.Self.UnitLikeAsync(part, token).ConfigureAwait(false))
+                    return true;
+                Type unit = state.Self.context.UndefinedType;
+                if ((part.Flags & TypeFlags.Undefined) == 0)
+                {
+                    Type candidate = part;
+                    if (part is IntersectionType intersection)
+                    {
+                        for (int i = 0; i < intersection.Types.Count; i++)
+                            if (intersection.Types[i].IsUnit)
+                            {
+                                candidate = intersection.Types[i];
+                                break;
+                            }
+                    }
+                    unit = await state.Self.algebra.RegularTypeAsync(candidate, token).ConfigureAwait(false);
+                }
+                for (int i = 0; i < state.Types.Length; i++)
+                {
+                    var clause = state.Types[i];
+                    if (clause.IsUnit && await state.Self.ComparableAsync(clause, unit, token).ConfigureAwait(false))
+                        return false;
+                }
                 return true;
-            Type unit = context.UndefinedType;
-            if ((part.Flags & TypeFlags.Undefined) == 0)
-                unit = await algebra.RegularTypeAsync(
-                    part is IntersectionType intersection ? intersection.Types.FirstOrDefault(t => t.IsUnit) ?? part : part,
-                    cancellation).ConfigureAwait(false);
-            foreach (var clause in types)
-                if (clause.IsUnit && await ComparableAsync(clause, unit, cancellation).ConfigureAwait(false))
-                    return false;
-            return true;
-        }, cancellation).ConfigureAwait(false);
+            }, cancellation).ConfigureAwait(false);
         return (caseType.Flags & TypeFlags.Never) != 0 ? defaultType
-            : await algebra.UnionAsync([caseType, defaultType], cancellation: cancellation).ConfigureAwait(false);
+            : await algebra.UnionAsync(caseType, defaultType, cancellation: cancellation).ConfigureAwait(false);
     }
 
     private async ValueTask<Type> SwitchTypeofAsync(Type type, FlowNode flow, CancellationToken cancellation)
@@ -133,7 +138,8 @@ internal sealed partial class FlowNarrowing
             var exclude = ExcludeFacts(flow.ClauseStart, flow.ClauseEnd, witnesses);
             return await algebra.FilterAsync(
                 type,
-                async t => await facts.GetAsync(t, exclude, cancellation).ConfigureAwait(false) == exclude,
+                (Self: this, Exclude: exclude),
+                static async (state, t, token) => await state.Self.facts.GetAsync(t, state.Exclude, token).ConfigureAwait(false) == state.Exclude,
                 cancellation).ConfigureAwait(false);
         }
         List<Type> types = [];
@@ -166,12 +172,26 @@ internal sealed partial class FlowNarrowing
         return await algebra.UnionAsync(types, cancellation: cancellation).ConfigureAwait(false);
     }
 
-    private async ValueTask<Type> SwitchOptionalAsync(Type type, FlowNode flow, Func<Type, bool> predicate, CancellationToken cancellation)
-        => flow.ClauseStart != flow.ClauseEnd
-            && (await ClauseTypesAsync(
-                (SwitchStatementNode)flow.Node!,
-                cancellation).ConfigureAwait(false))[flow.ClauseStart..flow.ClauseEnd].All(predicate)
-            ? await facts.FilterAsync(type, TypeFacts.NEUndefinedOrNull, cancellation).ConfigureAwait(false) : type;
+    private async ValueTask<Type> SwitchOptionalAsync(Type type, FlowNode flow, bool typeofVariant, CancellationToken cancellation)
+    {
+        if (flow.ClauseStart == flow.ClauseEnd)
+            return type;
+        var clauses = await ClauseTypesAsync((SwitchStatementNode)flow.Node!, cancellation).ConfigureAwait(false);
+        for (int i = flow.ClauseStart; i < flow.ClauseEnd; i++)
+        {
+            var clause = clauses[i];
+            if (typeofVariant)
+            {
+                if ((clause.Flags & TypeFlags.Never) != 0
+                    || clause is LiteralType { Value: Utf8String { Span: var matchedText } }
+                        && matchedText.SequenceEqual("undefined"u8) && (clause.Flags & TypeFlags.StringLiteral) != 0)
+                    return type;
+            }
+            else if ((clause.Flags & (TypeFlags.Undefined | TypeFlags.Never)) != 0)
+                return type;
+        }
+        return await facts.FilterAsync(type, TypeFacts.NEUndefinedOrNull, cancellation).ConfigureAwait(false);
+    }
 
     internal async ValueTask<bool> ExhaustiveAsync(SwitchStatementNode statement, CancellationToken cancellation = default)
     {
@@ -221,13 +241,20 @@ internal sealed partial class FlowNarrowing
         if (!DiscriminantRelations.Literal(type))
             return false;
         var types = await ClauseTypesAsync(statement, cancellation).ConfigureAwait(false);
-        if (types.Length == 0 || types.Any(t => (t.Flags & (TypeFlags.Unit | TypeFlags.Never)) == 0))
+        if (types.Length == 0)
             return false;
-        var regular = await algebra.MapAsync(
-            type,
-            async t => await algebra.RegularTypeAsync(t, cancellation).ConfigureAwait(false),
+        for (int i = 0; i < types.Length; i++)
+            if ((types[i].Flags & (TypeFlags.Unit | TypeFlags.Never)) == 0)
+                return false;
+        var regular = await algebra.MapAsync(type, this, static async (self, t, token) =>
+            await self.algebra.RegularTypeAsync(t, token).ConfigureAwait(false),
             cancellation: cancellation).ConfigureAwait(false) ?? context.NeverType;
-        return regular is UnionType regularUnion ? regularUnion.Types.All(types.Contains) : types.Contains(regular);
+        if (regular is not UnionType regularUnion)
+            return types.Contains(regular);
+        for (int i = 0; i < regularUnion.Types.Count; i++)
+            if (!types.Contains(regularUnion.Types[i]))
+                return false;
+        return true;
     }
 
     private async ValueTask<Type[]> ClauseTypesAsync(SwitchStatementNode statement, CancellationToken cancellation)

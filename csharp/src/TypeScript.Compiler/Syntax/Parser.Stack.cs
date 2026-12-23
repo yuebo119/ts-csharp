@@ -204,6 +204,60 @@ public sealed partial class Parser
         }
     }
 
+    private async ValueTask<NodeList> DelimitedCore<TState>(
+        TState state,
+        K end,
+        Func<TState, ValueTask<SyntaxNode>> element,
+        bool semicolons = false,
+        Func<TState, bool>? stop = null,
+        Func<TState, bool>? startsElement = null,
+        DiagnosticMessage? elementExpected = null,
+        Action<TState>? reportInvalidElement = null,
+        Func<TState, bool>? recoveryBoundary = null)
+    {
+        await ParseStack;
+        int start = Pos;
+        var nodes = RentNodeBuilder();
+        try
+        {
+            bool recoveringReparse = reparsingTopLevelAwait && speculationDepth == 0;
+            while (Token != end && Token != K.EndOfFile && stop?.Invoke(state) != true)
+            {
+                if (startsElement?.Invoke(state) == false)
+                {
+                    if (reportInvalidElement is not null)
+                        reportInvalidElement(state);
+                    else
+                        Error(elementExpected!);
+                    if ((context & NodeFlags.JSDoc) != 0
+                        || (recoveryBoundary?.Invoke(state) ?? !recoveringReparse && Token != K.SemicolonToken && StartsStatement())
+                        || variableDeclarationDepth != 0 && Token == K.EqualsGreaterThanToken
+                        || !recoveringReparse && Token is K.CloseBraceToken or K.CloseParenToken or K.CloseBracketToken)
+                        break;
+                    Next();
+                    continue;
+                }
+                int before = Pos;
+                nodes.Add(await element(state).ConfigureAwait(false));
+                if (Token == end || Token == K.EndOfFile || stop?.Invoke(state) == true)
+                    break;
+                if (!Take(K.CommaToken) && !(semicolons && (Take(K.SemicolonToken) || LineBreak)))
+                {
+                    Error(Messages.X_0_expected, semicolons ? Utf8Literals.Semicolon : Utf8Literals.Comma);
+                    if (!recoveringReparse && Token is K.CloseBraceToken or K.CloseParenToken or K.CloseBracketToken)
+                        break;
+                }
+                if (Pos == before)
+                    Next();
+            }
+            return nodes.ToNodeList(start, Pos);
+        }
+        finally
+        {
+            ReturnNodeBuilder(nodes);
+        }
+    }
+
     private async ValueTask<NodeList> ListCore(
         K end,
         Func<ValueTask<SyntaxNode>> element,
@@ -240,6 +294,66 @@ public sealed partial class Parser
                 }
                 int before = Pos;
                 SyntaxNode node = await element().ConfigureAwait(false);
+                foreach (SyntaxNode reparse in reparsedStatements)
+                    if (!statementList && reparse.Kind is K.JSTypeAliasDeclaration or K.JSImportDeclaration)
+                        outerReparses.Add(reparse);
+                    else
+                        nodes.Add(reparse);
+                reparsedStatements.Clear();
+                nodes.Add(node);
+                if (Pos == before)
+                {
+                    Error(Messages.Declaration_or_statement_expected);
+                    Next();
+                }
+            }
+            return nodes.ToNodeList(start, Pos);
+        }
+        finally
+        {
+            ReturnNodeBuilder(nodes);
+            ReturnNodeList(reparsedStatements);
+            reparsedStatements = outerReparses;
+        }
+    }
+
+    private async ValueTask<NodeList> ListCore<TState>(
+        TState state,
+        K end,
+        Func<TState, ValueTask<SyntaxNode>> element,
+        bool statementList = false,
+        Func<TState, bool>? stop = null,
+        bool typeMembers = false)
+    {
+        await ParseStack;
+        int start = Pos;
+        var nodes = RentNodeBuilder();
+        var outerReparses = reparsedStatements;
+        reparsedStatements = RentNodeList();
+        try
+        {
+            while (Token != end && Token != K.EndOfFile && stop?.Invoke(state) != true)
+            {
+                if (typeMembers && !(Token == K.Identifier && NextSignificantByte() == (byte)':')
+                    && !Peek(static parser => parser.ScanTypeMemberStart()))
+                {
+                    Error(Messages.Property_or_signature_expected);
+                    if ((context & NodeFlags.JSDoc) != 0
+                        || Token is K.CloseParenToken or K.CloseBracketToken || Token != K.SemicolonToken && StartsStatement())
+                        break;
+                    Next();
+                    continue;
+                }
+                if (statementList && !StartsStatement())
+                {
+                    Error(Messages.Declaration_or_statement_expected);
+                    if (classMemberBodyDepth != 0 && Peek(static parser => parser.StartsClassMember()))
+                        break;
+                    Next();
+                    continue;
+                }
+                int before = Pos;
+                SyntaxNode node = await element(state).ConfigureAwait(false);
                 foreach (SyntaxNode reparse in reparsedStatements)
                     if (!statementList && reparse.Kind is K.JSTypeAliasDeclaration or K.JSImportDeclaration)
                         outerReparses.Add(reparse);

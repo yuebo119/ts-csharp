@@ -167,8 +167,7 @@ internal sealed class GeneratorTypes(TypeContext context, TypeAlgebra algebra, I
         var result = await expressions.GetAsync(node, flags, cancellation).ConfigureAwait(false) ?? context.SilentNeverType;
         var next = iteration.Next ?? context.UnknownType;
         var generator = await CreateAsync(yield, result, next, false, cancellation).ConfigureAwait(false);
-        return async ? await algebra.UnionAsync(
-            [generator, await CreateAsync(yield, result, next, true, cancellation).ConfigureAwait(false)],
+        return async ? await algebra.UnionAsync(generator, await CreateAsync(yield, result, next, true, cancellation).ConfigureAwait(false),
             cancellation: cancellation).ConfigureAwait(false) : generator;
     }
 }

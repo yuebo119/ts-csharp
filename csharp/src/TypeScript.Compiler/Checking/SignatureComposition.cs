@@ -142,7 +142,7 @@ internal sealed class SignatureComposition(TypeContext context, CheckerLinks lin
         cancellation.ThrowIfCancellationRequested();
         var typeParameters = left.TypeParameters.Count != 0 ? left.TypeParameters : right.TypeParameters;
         var mapper = left.TypeParameters.Count != 0 && right.TypeParameters.Count != 0
-            ? TypeMapper.Create(right.TypeParameters.ToArray(), left.TypeParameters.ToArray()) : null;
+            ? TypeMapper.Create(right.TypeParameters, left.TypeParameters) : null;
         var flags = (left.Flags | right.Flags) & (SignatureFlags.PropagatingFlags & ~SignatureFlags.HasRestParameter);
         var allocated = new List<Symbol>();
         try
@@ -158,10 +158,9 @@ internal sealed class SignatureComposition(TypeContext context, CheckerLinks lin
                     await values.GetAsync(r, cancellation).ConfigureAwait(false),
                     mapper,
                     cancellation).ConfigureAwait(false);
-                var type = isUnion ? await algebra.IntersectionAsync(
-                    [leftType, rightType],
+                var type = isUnion ? await algebra.IntersectionAsync(leftType, rightType,
                     cancellation: cancellation).ConfigureAwait(false)
-                    : await algebra.UnionAsync([leftType, rightType], cancellation: cancellation).ConfigureAwait(false);
+                    : await algebra.UnionAsync(leftType, rightType, cancellation: cancellation).ConfigureAwait(false);
                 receiver = properties.Clone(l, type);
                 allocated.Add(receiver);
             }
@@ -209,10 +208,9 @@ internal sealed class SignatureComposition(TypeContext context, CheckerLinks lin
             var shorterType = await parameters.TryAtAsync(shorter, i, cancellation).ConfigureAwait(false) ?? context.UnknownType;
             if (shorter == right)
                 shorterType = await InstantiateAsync(shorterType, mapper, cancellation).ConfigureAwait(false);
-            var type = isUnion ? await algebra.IntersectionAsync(
-                [longestType, shorterType],
+            var type = isUnion ? await algebra.IntersectionAsync(longestType, shorterType,
                 cancellation: cancellation).ConfigureAwait(false)
-                : await algebra.UnionAsync([longestType, shorterType], cancellation: cancellation).ConfigureAwait(false);
+                : await algebra.UnionAsync(longestType, shorterType, cancellation: cancellation).ConfigureAwait(false);
             bool rest = hasRest && !extraRest && i == count - 1;
             bool optional = i >= await parameters.MinimumAsync(longest, cancellation: cancellation).ConfigureAwait(false)
                 && i >= await parameters.MinimumAsync(shorter, cancellation: cancellation).ConfigureAwait(false);
@@ -270,16 +268,20 @@ internal sealed class SignatureComposition(TypeContext context, CheckerLinks lin
             else if (name != part.Symbol.Name)
                 return [];
         }
-        var argument = await algebra.MapAsync(type, async part =>
-        {
-            var target = await SameSymbolAsync(part.Symbol!.Parent!, readOnlyArray.Symbol, cancellation).ConfigureAwait(false)
-                ? readOnlyArray
-                : array;
-            var parameter = ((InterfaceType)target).AllTypeParameters[0];
-            return await ((ObjectType)part).Mapper!.MapAsync(parameter, cancellation).ConfigureAwait(false);
-        }, cancellation: cancellation).ConfigureAwait(false) ?? throw new InvalidOperationException("Array member arguments are absent");
+        var argument = await algebra.MapAsync(
+            type,
+            (Self: this, ReadonlyArray: readOnlyArray, Array: array),
+            static async (state, part, token) =>
+            {
+                var target = await state.Self.SameSymbolAsync(part.Symbol!.Parent!, state.ReadonlyArray.Symbol!, token).ConfigureAwait(false)
+                    ? state.ReadonlyArray
+                    : state.Array;
+                var parameter = ((InterfaceType)target).AllTypeParameters[0];
+                return await ((ObjectType)part).Mapper!.MapAsync(parameter, token).ConfigureAwait(false);
+            },
+            cancellation: cancellation).ConfigureAwait(false) ?? throw new InvalidOperationException("Array member arguments are absent");
         bool isReadonly = false;
-        foreach (var part in type.Types)
+        foreach (var part in type.TypesSpan)
             if (await SameSymbolAsync(part.Symbol!.Parent!, readOnlyArray.Symbol, cancellation).ConfigureAwait(false))
             {
                 isReadonly = true;

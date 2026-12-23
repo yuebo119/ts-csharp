@@ -51,7 +51,10 @@ internal sealed partial class CallResolution
                 types = await callInference.InferAsync(state.Node, candidate, state.Arguments,
                     mode | CheckMode.SkipContextSensitive | CheckMode.SkipGenericFunctions, inferred, cancellation).ConfigureAwait(false);
             }
-            return state.Candidates[best] = await instantiation.CreateAsync(candidate, types, cancellation).ConfigureAwait(false);
+            var instantiated = await instantiation.CreateAsync(candidate, types, cancellation).ConfigureAwait(false);
+            state.EnsureMutable();
+            state.MutableCandidates![best] = instantiated;
+            return instantiated;
         }
         var candidates = state.Candidates;
         Symbol? receiver = null;

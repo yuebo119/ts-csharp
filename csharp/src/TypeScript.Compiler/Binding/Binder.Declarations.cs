@@ -250,16 +250,16 @@ public sealed partial class Binder
             Error(node, Messages.Identifier_expected_0_is_a_reserved_word_that_cannot_be_used_here, SourceName(node));
     }
 
-    private static bool IdentifierName(SyntaxNode node) => node.Parent switch
+    private static bool IdentifierName(SyntaxNode node) => node.Parent is not { } parent ? false : parent.Kind switch
     {
-        PropertyAccessExpressionNode p => p.Name == node,
-        QualifiedNameNode q => q.Right == node,
-        PropertyDeclarationNode or PropertySignatureDeclarationNode or PropertyAssignmentNode or MethodDeclarationNode
-            or MethodSignatureDeclarationNode
-            or GetAccessorDeclarationNode or SetAccessorDeclarationNode or EnumMemberNode or JsxAttributeNode => Name(node.Parent) == node,
-        BindingElementNode b => b.PropertyName == node,
-        ImportSpecifierNode i => i.PropertyName == node,
-        ExportSpecifierNode or JsxSelfClosingElementNode or JsxOpeningElementNode or JsxClosingElementNode => true,
+        K.PropertyAccessExpression => ((PropertyAccessExpressionNode)parent).Name == node,
+        K.QualifiedName => ((QualifiedNameNode)parent).Right == node,
+        K.PropertyDeclaration or K.PropertySignature or K.PropertyAssignment or K.MethodDeclaration
+            or K.MethodSignature
+            or K.GetAccessor or K.SetAccessor or K.EnumMember or K.JsxAttribute => Name(parent) == node,
+        K.BindingElement => ((BindingElementNode)parent).PropertyName == node,
+        K.ImportSpecifier => ((ImportSpecifierNode)parent).PropertyName == node,
+        K.ExportSpecifier or K.JsxSelfClosingElement or K.JsxOpeningElement or K.JsxClosingElement => true,
         _ => false
     };
 

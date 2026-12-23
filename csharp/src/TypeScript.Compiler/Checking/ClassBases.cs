@@ -208,11 +208,11 @@ internal sealed class ClassBases(TypeContext context, DeclaredTypes declared, Ty
             if (signature.TypeParameters.Count != 0)
             {
                 var filled = await constraints.FillMissingArgumentsAsync(arguments, signature.TypeParameters, javaScript,
-                    (s, t, token) => relations.RelatedAsync(s, t, RelationKind.Identity, token), cancellation).ConfigureAwait(false);
+                    relations.IdentityPredicate, cancellation).ConfigureAwait(false);
                 instantiated = await instantiation.SignatureAsync(signature,
                     TypeMapper.Create(
-                        (await signatureInstantiation.ParametersAsync(signature, cancellation).ConfigureAwait(false)).ToArray(),
-                        filled.ToArray()),
+                        await signatureInstantiation.ParametersAsync(signature, cancellation).ConfigureAwait(false),
+                        filled),
                     true,
                     cancellation).ConfigureAwait(false);
             }

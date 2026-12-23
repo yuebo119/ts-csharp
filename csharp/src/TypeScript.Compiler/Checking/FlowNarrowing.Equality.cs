@@ -47,9 +47,11 @@ internal sealed partial class FlowNarrowing
             }
             var filtered = await algebra.FilterAsync(
                 type,
-                async part => await ComparableAsync(part, valueType, cancellation).ConfigureAwait(false)
-                || loose && (part.Flags & (TypeFlags.Number | TypeFlags.String | TypeFlags.BooleanLiteral)) != 0
-                    && (valueType.Flags & (TypeFlags.Number | TypeFlags.String | TypeFlags.Boolean)) != 0,
+                (Self: this, ValueType: valueType, Loose: loose),
+                static async (state, part, token) =>
+                    await state.Self.ComparableAsync(part, state.ValueType, token).ConfigureAwait(false)
+                    || state.Loose && (part.Flags & (TypeFlags.Number | TypeFlags.String | TypeFlags.BooleanLiteral)) != 0
+                        && (state.ValueType.Flags & (TypeFlags.Number | TypeFlags.String | TypeFlags.Boolean)) != 0,
                 cancellation).ConfigureAwait(false);
             return await ReplacePrimitivesAsync(filtered, valueType, cancellation).ConfigureAwait(false);
         }
@@ -61,18 +63,24 @@ internal sealed partial class FlowNarrowing
                 if (removed != type)
                     return removed;
             }
-            return await algebra.FilterAsync(type, async part => !(await UnitLikeAsync(part, cancellation).ConfigureAwait(false)
-                && await ComparableAsync(part, valueType, cancellation).ConfigureAwait(false)), cancellation).ConfigureAwait(false);
+            return await algebra.FilterAsync(type, (Self: this, ValueType: valueType), static async (state, part, token) =>
+                !(await state.Self.UnitLikeAsync(part, token).ConfigureAwait(false)
+                    && await state.Self.ComparableAsync(part, state.ValueType, token).ConfigureAwait(false)),
+                cancellation).ConfigureAwait(false);
         }
         return type;
     }
 
     private async ValueTask<bool> SomeEmptyAsync(Type type, CancellationToken cancellation)
     {
-        foreach (var part in type is UnionType union ? union.Types : (IReadOnlyList<Type>)[type])
-            if (await views.EmptyAnonymousAsync(part, cancellation).ConfigureAwait(false))
-                return true;
-        return false;
+        if (type is UnionType union)
+        {
+            for (int i = 0; i < union.Types.Count; i++)
+                if (await views.EmptyAnonymousAsync(union.Types[i], cancellation).ConfigureAwait(false))
+                    return true;
+            return false;
+        }
+        return await views.EmptyAnonymousAsync(type, cancellation).ConfigureAwait(false);
     }
 
     private async ValueTask<bool> ComparableAsync(Type source, Type target, CancellationToken cancellation)
@@ -82,7 +90,12 @@ internal sealed partial class FlowNarrowing
     private async ValueTask<bool> UnitLikeAsync(Type type, CancellationToken cancellation)
     {
         type = await constraints.BaseConstraintOrTypeAsync(type, cancellation).ConfigureAwait(false);
-        return type is IntersectionType intersection ? intersection.Types.Any(t => t.IsUnit) : type.IsUnit;
+        if (type is not IntersectionType intersection)
+            return type.IsUnit;
+        for (int i = 0; i < intersection.Types.Count; i++)
+            if (intersection.Types[i].IsUnit)
+                return true;
+        return false;
     }
 
     internal bool Uniform(Type type)
@@ -130,11 +143,29 @@ internal sealed partial class FlowNarrowing
     {
         if (type is not UnionType union)
             return type == removed ? context.NeverType : type;
-        if (union.Origin is UnionType origin && origin.Types.Contains(removed))
-            return algebra.Filter(type, t => t != removed);
-        if (!union.Types.Contains(removed))
+        if (union.Origin is UnionType origin)
+        {
+            var originTypes = origin.Types;
+            for (int i = 0; i < originTypes.Count; i++)
+                if (ReferenceEquals(originTypes[i], removed))
+                    return algebra.FilterRemove(type, removed);
+        }
+        var types = union.Types;
+        bool found = false;
+        for (int i = 0; i < types.Count; i++)
+            if (ReferenceEquals(types[i], removed))
+            {
+                found = true;
+                break;
+            }
+        if (!found)
             return type;
-        return context.GetUnionFromSortedTypes(union.Types.Where(t => t != removed).ToArray(),
+        var filteredTypes = new Type[types.Count - 1];
+        int index = 0;
+        for (int i = 0; i < types.Count; i++)
+            if (!ReferenceEquals(types[i], removed))
+                filteredTypes[index++] = types[i];
+        return context.GetUnionFromSortedTypes(filteredTypes,
             union.ObjectFlags & (ObjectFlags.PrimitiveUnion | ObjectFlags.ContainsIntersections));
     }
 
@@ -146,15 +177,15 @@ internal sealed partial class FlowNarrowing
                 TypeFlags.StringLiteral | TypeFlags.TemplateLiteral | TypeFlags.StringMapping | TypeFlags.NumberLiteral | TypeFlags.BigIntLiteral,
                 cancellation))
             return primitives;
-        return await algebra.MapAsync(primitives, part =>
+        return await algebra.MapAsync(primitives, (Self: this, Literals: literals), static (state, part, token) =>
         {
             var flags = (part.Flags & TypeFlags.String) != 0 ? TypeFlags.String | TypeFlags.StringLiteral | TypeFlags.TemplateLiteral | TypeFlags.StringMapping
                 : TypeAlgebra.IsPatternLiteral(part)
-                    && !predicates.Maybe(literals, TypeFlags.String | TypeFlags.TemplateLiteral | TypeFlags.StringMapping, cancellation)
+                    && !state.Self.predicates.Maybe(state.Literals, TypeFlags.String | TypeFlags.TemplateLiteral | TypeFlags.StringMapping, token)
                     ? TypeFlags.StringLiteral
                 : (part.Flags & TypeFlags.Number) != 0 ? TypeFlags.Number | TypeFlags.NumberLiteral
                 : (part.Flags & TypeFlags.BigInt) != 0 ? TypeFlags.BigInt | TypeFlags.BigIntLiteral : TypeFlags.None;
-            return ValueTask.FromResult<Type?>(flags == 0 ? part : algebra.Filter(literals, t => (t.Flags & flags) != 0));
+            return ValueTask.FromResult<Type?>(flags == 0 ? part : state.Self.algebra.FilterFlags(state.Literals, flags));
         }, cancellation: cancellation).ConfigureAwait(false) ?? context.NeverType;
     }
 }

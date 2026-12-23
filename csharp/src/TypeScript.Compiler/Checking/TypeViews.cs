@@ -32,12 +32,25 @@ internal sealed class TypeViews(TypeContext context, TypeAlgebra algebra, TypeCo
 {
     private readonly Dictionary<Type, Type> apparentIntersections = [];
 
-    internal async ValueTask<Type> ApparentAsync(Type type, CancellationToken cancellation = default)
+    internal ValueTask<Type> ApparentAsync(Type type, CancellationToken cancellation = default)
     {
-        await Task.CompletedTask.ConfigureAwait(RuntimeHelpers.TryEnsureSufficientExecutionStack()
-            ? ConfigureAwaitOptions.None : ConfigureAwaitOptions.ForceYielding);
         cancellation.ThrowIfCancellationRequested();
         context.RequireOwned(type);
+        if (type is ObjectType && type is not MappedType && (type.Flags & TypeFlags.Instantiable) == 0)
+            return ValueTask.FromResult(type);
+        if (Diagnostics.CompilationCapture.StackGuard() != ConfigureAwaitOptions.None)
+            return ApparentYieldedAsync(type, cancellation);
+        return ApparentCoreAsync(type, cancellation);
+    }
+
+    private async ValueTask<Type> ApparentYieldedAsync(Type type, CancellationToken cancellation)
+    {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return await ApparentCoreAsync(type, cancellation).ConfigureAwait(false);
+    }
+
+    private async ValueTask<Type> ApparentCoreAsync(Type type, CancellationToken cancellation)
+    {
         var original = type;
         if ((type.Flags & TypeFlags.Instantiable) != 0)
             type = await constraints.BaseConstraintAsync(type, cancellation).ConfigureAwait(false) ?? context.UnknownType;
@@ -102,12 +115,25 @@ internal sealed class TypeViews(TypeContext context, TypeAlgebra algebra, TypeCo
 
     private bool ArrayOrTuple(Type type) => host.IsArray(type) || type is TypeReference { Target: TupleType };
 
-    internal async ValueTask<Type> ReducedAsync(Type type, CancellationToken cancellation = default)
+    internal ValueTask<Type> ReducedAsync(Type type, CancellationToken cancellation = default)
     {
-        await Task.CompletedTask.ConfigureAwait(RuntimeHelpers.TryEnsureSufficientExecutionStack()
-            ? ConfigureAwaitOptions.None : ConfigureAwaitOptions.ForceYielding);
         cancellation.ThrowIfCancellationRequested();
         context.RequireOwned(type);
+        if (type is not UnionOrIntersectionType)
+            return ValueTask.FromResult(type);
+        if (Diagnostics.CompilationCapture.StackGuard() != ConfigureAwaitOptions.None)
+            return ReducedYieldedAsync(type, cancellation);
+        return ReducedCoreAsync(type, cancellation);
+    }
+
+    private async ValueTask<Type> ReducedYieldedAsync(Type type, CancellationToken cancellation)
+    {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return await ReducedCoreAsync(type, cancellation).ConfigureAwait(false);
+    }
+
+    private async ValueTask<Type> ReducedCoreAsync(Type type, CancellationToken cancellation)
+    {
         if (type is UnionType union && (type.ObjectFlags & ObjectFlags.ContainsIntersections) != 0)
         {
             if (union.ResolvedReducedType is { } cached)
@@ -187,7 +213,16 @@ internal sealed class TypeViews(TypeContext context, TypeAlgebra algebra, TypeCo
             && ((await host.SymbolTypeAsync(property, cancellation).ConfigureAwait(false)).Flags & TypeFlags.Never) != 0
             || property.ValueDeclaration is null && (property.CheckFlags & CheckFlags.ContainsPrivate) != 0;
 
-    internal async ValueTask<Type> ReducedApparentAsync(Type type, CancellationToken cancellation = default)
+    internal ValueTask<Type> ReducedApparentAsync(Type type, CancellationToken cancellation = default)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        context.RequireOwned(type);
+        if (type is ObjectType && type is not MappedType && (type.Flags & TypeFlags.Instantiable) == 0)
+            return ValueTask.FromResult(type);
+        return ReducedApparentCoreAsync(type, cancellation);
+    }
+
+    private async ValueTask<Type> ReducedApparentCoreAsync(Type type, CancellationToken cancellation)
         =>
             await ReducedAsync(
                 await ApparentAsync(await ReducedAsync(type, cancellation).ConfigureAwait(false), cancellation).ConfigureAwait(false),
@@ -216,7 +251,7 @@ internal sealed class TypeViews(TypeContext context, TypeAlgebra algebra, TypeCo
             return true;
         if (type is UnionOrIntersectionType composite)
         {
-            foreach (var part in composite.Types)
+            foreach (var part in composite.TypesSpan)
             {
                 bool empty = await EmptyObjectAsync(part, cancellation).ConfigureAwait(false);
                 if (type is UnionType && empty)
@@ -247,7 +282,7 @@ internal sealed class TypeViews(TypeContext context, TypeAlgebra algebra, TypeCo
                 if (union.Types.Count >= 3
                     && (union.Types[0].Flags & TypeFlags.Undefined) != 0
                     && (union.Types[1].Flags & TypeFlags.Null) != 0)
-                    foreach (var part in union.Types)
+                    foreach (var part in union.TypesSpan)
                         if (await EmptyAnonymousAsync(part, cancellation).ConfigureAwait(false))
                         {
                             type.ObjectFlags |= ObjectFlags.IsUnknownLikeUnion;

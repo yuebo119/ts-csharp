@@ -28,7 +28,7 @@ internal sealed partial class Checker
         if (contextual is not UnionType union)
             return await Properties.PropertyAsync(contextual, text, cancellation: cancellation) is { } property ? [property] : [];
         List<Type> filtered = [];
-        foreach (var type in union.Types)
+        foreach (var type in union.TypesSpan)
             if (node.Parent is not (ObjectLiteralExpressionNode or JsxAttributesNode) || !await InvalidDiscriminantAsync(type, node.Parent, cancellation)) filtered.Add(type);
         List<Symbol> symbols = [];
         foreach (var type in filtered)
@@ -36,7 +36,7 @@ internal sealed partial class Checker
         if (unionSymbolOk && (symbols.Count == 0 || symbols.Count == union.Types.Count)
             && await Properties.PropertyAsync(contextual, text, cancellation: cancellation) is { } combined) return [combined];
         if (filtered.Count == 0 && symbols.Count == 0)
-            foreach (var type in union.Types)
+            foreach (var type in union.TypesSpan)
                 if (await Properties.PropertyAsync(type, text, cancellation: cancellation) is { } property) symbols.Add(property);
         return symbols.Distinct().ToArray();
     }

@@ -13,10 +13,14 @@ namespace TypeScript.Compiler.Checking;
 
 internal sealed partial class TypeAlgebra
 {
-    private readonly Dictionary<(TypeCacheKey Types, Utf8String Texts), TemplateLiteralType> templates = new()
+    private readonly TypeCacheMap2<Utf8String, TemplateLiteralType> templates = CreateTemplateCache(context);
+
+    private static TypeCacheMap2<Utf8String, TemplateLiteralType> CreateTemplateCache(TypeContext context)
     {
-        [(new TypeCacheKey([context.NumberType]), Utf8Literals.EmptyFrame)] = context.NumericStringType
-    };
+        var map = new TypeCacheMap2<Utf8String, TemplateLiteralType>();
+        map.Set(new TypeCacheKey([context.NumberType]), Utf8Literals.EmptyFrame, context.NumericStringType);
+        return map;
+    }
     private readonly Dictionary<(Symbol Symbol, Type Target), StringMappingType> stringMappings = [];
 
     internal async ValueTask<Type> TemplateAsync(
@@ -109,9 +113,10 @@ internal sealed partial class TypeAlgebra
                 return newTypes[0];
         }
         // Length framing is unambiguous for embedded NULs and lone surrogates.
-        var key = (new TypeCacheKey(newTypes.ToArray()), Utf8String.Frame(CollectionsMarshal.AsSpan(newTexts)));
-        if (!templates.TryGetValue(key, out var result))
-            templates.Add(key, result = context.NewTemplateLiteralType(newTexts.ToArray(), newTypes.ToArray()));
+        var typesKey = new TypeCacheKey(CollectionsMarshal.AsSpan(newTypes));
+        var textsKey = Utf8String.Frame(CollectionsMarshal.AsSpan(newTexts));
+        if (!templates.TryGetValue(typesKey, textsKey, out var result))
+            templates.Add(typesKey, textsKey, result = context.NewTemplateLiteralType(newTexts.ToArray(), newTypes.ToArray()));
         return result;
     }
 

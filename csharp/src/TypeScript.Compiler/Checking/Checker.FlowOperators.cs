@@ -68,8 +68,7 @@ internal sealed partial class Checker
             if (await PropertyPresenceAsync(part, name, true, cancellation))
                 return await Algebra.FilterAsync(type, part => PropertyPresenceAsync(part, name, assumeTrue, cancellation), cancellation);
         if (assumeTrue && await program.Globals.AliasAsync(Utf8Literals.Record, 2, Declared, cancellation) is { } record)
-            return await Algebra.IntersectionAsync([type,
-                await References.AliasInstantiationAsync(record, [nameType, context.UnknownType], cancellation: cancellation)],
+            return await Algebra.IntersectionAsync(type, await References.AliasInstantiationAsync(record, [nameType, context.UnknownType], cancellation: cancellation),
                 cancellation: cancellation);
         return type;
     }

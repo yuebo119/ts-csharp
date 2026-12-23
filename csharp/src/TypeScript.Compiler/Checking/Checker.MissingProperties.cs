@@ -96,7 +96,7 @@ internal sealed partial class Checker
             Utf8String receiver = await TypeDisplay.GetAsync(await Views.ReducedAsync(type, cancellation), cancellation);
             Diagnostic? chain = null;
             if (node is not PrivateIdentifierNode && type is UnionType union && (type.Flags & TypeFlags.Primitive) == 0)
-                foreach (var part in union.Types)
+                foreach (var part in union.TypesSpan)
                     if (await Properties.PropertyAsync(part, name, cancellation: cancellation) is null
                         && await ApplicableIndexAsync(part, name, cancellation) is null)
                     {
@@ -217,7 +217,7 @@ internal sealed partial class Checker
         {
             if (current is UnionOrIntersectionType composite)
             {
-                foreach (var part in composite.Types)
+                foreach (var part in composite.TypesSpan)
                     pending.Push(part);
                 continue;
             }

@@ -106,7 +106,7 @@ internal sealed class CallSignatures(TypeContext context, CheckerSymbols symbols
             supplied.Add(await host.TypeFromNodeAsync(node, cancellation).ConfigureAwait(false));
         var arguments = await constraints.FillMissingArgumentsAsync(supplied, signature.TypeParameters,
             ((signature.Declaration?.Flags ?? 0) & NodeFlags.JavaScriptFile) != 0,
-            (s, t, token) => relations.RelatedAsync(s, t, RelationKind.Identity, token), cancellation).ConfigureAwait(false);
+            relations.IdentityPredicate, cancellation).ConfigureAwait(false);
         TypeMapper? mapper = null;
         for (int i = 0; i < nodes.Count; i++)
         {
@@ -115,7 +115,7 @@ internal sealed class CallSignatures(TypeContext context, CheckerSymbols symbols
             var constraint = await constraints.ConstraintAsync(signature.TypeParameters[i], cancellation).ConfigureAwait(false);
             if (constraint is null)
                 continue;
-            mapper ??= TypeMapper.Create(signature.TypeParameters.Cast<Type>().ToArray(), arguments.ToArray());
+            mapper ??= TypeMapper.Create(signature.TypeParameters, arguments);
             var target = await bases.WithThisAsync(
                 (await instantiation.InstantiateAsync(constraint, mapper, cancellation: cancellation).ConfigureAwait(false))!,
                 arguments[i], cancellation: cancellation).ConfigureAwait(false);
@@ -134,7 +134,7 @@ internal sealed class CallSignatures(TypeContext context, CheckerSymbols symbols
         SyntaxNode? lastParent = null;
         Symbol? lastSymbol = null;
         int index = 0, cutoff = 0, specialized = -1;
-        var result = new List<Signature>();
+        var result = new List<Signature>(signatures.Count);
         foreach (var item in signatures)
         {
             var symbol = item.Declaration is { } declaration ? symbols.Declaration(declaration) : null;

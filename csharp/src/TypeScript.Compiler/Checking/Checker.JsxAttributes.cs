@@ -115,7 +115,7 @@ internal sealed partial class Checker
                         Error(spreadAttribute.Expression!, DiagnosticCode.SpreadTypesMayOnlyBeCreatedFromObjectTypes);
                         invalidSpread = invalidSpread is null
                             ? type
-                            : await Algebra.IntersectionAsync([invalidSpread, type], cancellation: cancellation);
+                            : await Algebra.IntersectionAsync(invalidSpread, type, cancellation: cancellation);
                     }
                 }
             }
@@ -176,7 +176,7 @@ internal sealed partial class Checker
             return context.AnyType;
         if (invalidSpread is not null)
             return spread == emptyJsxType ? invalidSpread
-            : await Algebra.IntersectionAsync([invalidSpread, spread], cancellation: cancellation);
+            : await Algebra.IntersectionAsync(invalidSpread, spread, cancellation: cancellation);
         return spread == emptyJsxType ? JsxObject(symbol, members, flags, true) : spread;
     }
 }

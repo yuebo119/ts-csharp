@@ -2,19 +2,36 @@ namespace TypeScript.Compiler.Checking;
 
 internal sealed partial class TypeInference
 {
+    private readonly ReusableStack<Type> covarianceStack = new();
+    private readonly ReusableStack<Type> commonSupertypeStack = new();
+    private readonly ReusableStack<Type> topLevelStack = new();
+    private readonly ReusableStack<(Type Type, int Remaining, int Depth)> depthStack = new();
     internal async ValueTask<Type> CovariantAsync(InferenceInfo info, Signature signature, CancellationToken cancellation = default)
     {
-        IReadOnlyList<Type> candidates = info.Candidates;
+        IReadOnlyList<Type> candidates = info.CandidatesView;
         if (candidates.Count > 1)
         {
-            bool LiteralObject(Type type) => (type.ObjectFlags & (ObjectFlags.ObjectLiteral | ObjectFlags.ArrayLiteral)) != 0;
-            var literals = candidates.Where(LiteralObject).ToArray();
-            if (literals.Length != 0)
-                candidates =
-                    [
-                        .. candidates.Where(t => !LiteralObject(t)),
-                        await algebra.UnionAsync(literals, UnionReduction.Subtype, cancellation: cancellation).ConfigureAwait(false)
-                    ];
+            static bool LiteralObject(Type type) => (type.ObjectFlags & (ObjectFlags.ObjectLiteral | ObjectFlags.ArrayLiteral)) != 0;
+            int literalCount = 0;
+            for (int i = 0; i < candidates.Count; i++)
+                if (LiteralObject(candidates[i]))
+                    literalCount++;
+            if (literalCount != 0)
+            {
+                var literals = new Type[literalCount];
+                var rest = new List<Type>(candidates.Count - literalCount + 1);
+                int literalIndex = 0;
+                for (int i = 0; i < candidates.Count; i++)
+                {
+                    var candidate = candidates[i];
+                    if (LiteralObject(candidate))
+                        literals[literalIndex++] = candidate;
+                    else
+                        rest.Add(candidate);
+                }
+                rest.Add(await algebra.UnionAsync(literals, UnionReduction.Subtype, cancellation: cancellation).ConfigureAwait(false));
+                candidates = rest;
+            }
         }
         bool primitive = await PrimitiveConstraintAsync((TypeParameter)info.Parameter, cancellation).ConfigureAwait(false)
             || await ConstVariableAsync(info.Parameter, cancellation).ConfigureAwait(false);
@@ -46,7 +63,7 @@ internal sealed partial class TypeInference
         const TypeFlags primitiveFlags = TypeFlags.Primitive | TypeFlags.Index | TypeFlags.TemplateLiteral | TypeFlags.StringMapping;
         if (bound is not UnionOrIntersectionType)
             return (bound.Flags & primitiveFlags) != 0;
-        var pending = new Stack<Type>();
+        using var pendingLease = covarianceStack.Rent(out var pending);
         pending.Push(bound);
         while (pending.TryPop(out var type))
         {
@@ -54,7 +71,7 @@ internal sealed partial class TypeInference
             if ((type.Flags & (TypeFlags.Primitive | TypeFlags.Index | TypeFlags.TemplateLiteral | TypeFlags.StringMapping)) != 0)
                 return true;
             if (type is UnionOrIntersectionType composite)
-                foreach (var part in composite.Types)
+                foreach (var part in composite.TypesSpan)
                     pending.Push(part);
         }
         return false;
@@ -75,8 +92,14 @@ internal sealed partial class TypeInference
         cancellation.ThrowIfCancellationRequested();
         if (types.Count == 1)
             return types[0];
-        var primary = types.Select(
-            t => context.StrictNullChecks ? algebra.Filter(t, p => (p.Flags & TypeFlags.Nullable) == 0) : t).ToArray();
+        var primary = new Type[types.Count];
+        for (int i = 0; i < primary.Length; i++)
+        {
+            var type = types[i];
+            primary[i] = context.StrictNullChecks
+                ? algebra.FilterFlag(type, TypeFlags.Nullable)
+                : type;
+        }
         Type? baseType = null;
         bool literals = true;
         foreach (var type in primary)
@@ -108,13 +131,23 @@ internal sealed partial class TypeInference
             if (!strict)
                 candidate = await LeftmostAsync(primary, RelationKind.Subtype, cancellation).ConfigureAwait(false);
         }
-        if (primary.SequenceEqual(types))
+        bool same = primary.Length == types.Count;
+        if (same)
+            for (int i = 0; i < primary.Length; i++)
+                if (!ReferenceEquals(primary[i], types[i]))
+                {
+                    same = false;
+                    break;
+                }
+        if (same)
             return candidate;
         var nullable = TypeFlags.None;
-        var pending = new Stack<Type>(types);
+        using var pendingLease = commonSupertypeStack.Rent(out var pending);
+        for (int i = 0; i < types.Count; i++)
+            pending.Push(types[i]);
         while (pending.TryPop(out var type))
             if (type is UnionType union)
-                foreach (var part in union.Types)
+                foreach (var part in union.TypesSpan)
                     pending.Push(part);
             else
                 nullable |= type.Flags & TypeFlags.Nullable;
@@ -129,9 +162,9 @@ internal sealed partial class TypeInference
     private async ValueTask<Type> LeftmostAsync(IReadOnlyList<Type> types, RelationKind relation, CancellationToken cancellation)
     {
         var candidate = types[0];
-        foreach (var type in types.Skip(1))
-            if (await relations.RelatedAsync(candidate, type, relation, cancellation).ConfigureAwait(false))
-                candidate = type;
+        for (int i = 1; i < types.Count; i++)
+            if (await relations.RelatedAsync(candidate, types[i], relation, cancellation).ConfigureAwait(false))
+                candidate = types[i];
         return candidate;
     }
 }

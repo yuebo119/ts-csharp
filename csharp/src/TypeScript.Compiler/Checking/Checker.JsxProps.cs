@@ -88,14 +88,14 @@ internal sealed partial class Checker
                         parameters, (node.Flags & NodeFlags.JavaScriptFile) != 0, IdenticalAsync, cancellation);
                     intrinsic = (await Instantiation.Engine.InstantiateAsync(
                         intrinsic,
-                        TypeMapper.Create(parameters.Cast<Type>().ToArray(), arguments.ToArray()),
+                        TypeMapper.Create(parameters, arguments),
                         cancellation: cancellation))!;
                 }
-                props = await Algebra.IntersectionAsync([intrinsic, props], cancellation: cancellation);
+                props = await Algebra.IntersectionAsync(intrinsic, props, cancellation: cancellation);
             }
         }
         var attributes = await JsxTypeAsync(Utf8Literals.IntrinsicAttributes, node, cancellation);
-        return attributes == context.ErrorType ? props : await Algebra.IntersectionAsync([attributes, props], cancellation: cancellation);
+        return attributes == context.ErrorType ? props : await Algebra.IntersectionAsync(attributes, props, cancellation: cancellation);
     }
 
     private async ValueTask<Type?> JsxMemberPropsAsync(Signature signature, Utf8String name, CancellationToken cancellation)

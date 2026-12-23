@@ -40,6 +40,7 @@ internal interface IObjectRelationHost
 internal sealed class ObjectRelations(TypeContext context, TypeAlgebra algebra, StructuredMembers members, TypeProperties properties,
     SymbolTypes values, IndexSignatures indexes, TypeReferences references, TupleTypes tuples, MappedTypes mapped, IObjectRelationHost host)
 {
+    private readonly ReusableStack<Type> knownStack = new();
     internal bool ArrayOrTuple(Type type) => host.IsArray(type) || type is TypeReference { Target: TupleType };
 
     internal async ValueTask<bool> WeakAsync(Type type, CancellationToken cancellation = default)
@@ -90,7 +91,7 @@ internal sealed class ObjectRelations(TypeContext context, TypeAlgebra algebra, 
             return await KnownObjectAsync(type, name, jsx, cancellation).ConfigureAwait(false);
         if (type is not UnionOrIntersectionType)
             return false;
-        var pending = new Stack<Type>();
+        using var pendingLease = knownStack.Rent(out var pending);
         pending.Push(type);
         while (pending.TryPop(out var current))
         {
@@ -328,7 +329,7 @@ internal sealed class ObjectRelations(TypeContext context, TypeAlgebra algebra, 
             await values.GetAsync(target, cancellation).ConfigureAwait(false),
             (target.Flags & SymbolFlags.Optional) != 0);
         if (context.StrictNullChecks && (target.CheckFlags & CheckFlags.Partial) != 0)
-            targetType = await algebra.UnionAsync([targetType, context.UndefinedType], cancellation: cancellation).ConfigureAwait(false);
+            targetType = await algebra.UnionAsync(targetType, context.UndefinedType, cancellation: cancellation).ConfigureAwait(false);
         Ternary related = Ternary.True;
         if ((targetType.Flags & (operation.Kind == RelationKind.StrictSubtype ? TypeFlags.Any : TypeFlags.AnyOrUnknown)) == 0)
         {
@@ -510,10 +511,17 @@ internal sealed class ObjectRelations(TypeContext context, TypeAlgebra algebra, 
         CancellationToken cancellation = default)
     {
         var targetIndexes = await host.IndexesAsync(target, cancellation).ConfigureAwait(false);
-        bool stringIndex = targetIndexes.Any(i => i.KeyType == context.StringType);
+        bool stringIndex = false;
+        for (int i = 0; i < targetIndexes.Count; i++)
+            if (targetIndexes[i].KeyType == context.StringType)
+            {
+                stringIndex = true;
+                break;
+            }
         Ternary result = Ternary.True;
-        foreach (var index in targetIndexes)
+        for (int targetIndex = 0; targetIndex < targetIndexes.Count; targetIndex++)
         {
+            var index = targetIndexes[targetIndex];
             Ternary related;
             if (operation.Kind != RelationKind.StrictSubtype
                 && !sourcePrimitive
@@ -622,7 +630,10 @@ internal sealed class ObjectRelations(TypeContext context, TypeAlgebra algebra, 
             }
             result &= related;
         }
-        foreach (var info in await host.IndexesAsync(source, cancellation).ConfigureAwait(false))
+        var sourceIndexes = await host.IndexesAsync(source, cancellation).ConfigureAwait(false);
+        for (int sourceIndexIndex = 0; sourceIndexIndex < sourceIndexes.Count; sourceIndexIndex++)
+        {
+            var info = sourceIndexes[sourceIndexIndex];
             if (await indexes.ApplicableTypeAsync(info.KeyType, target.KeyType, cancellation).ConfigureAwait(false))
             {
                 var related = await operation.CompareAsync(
@@ -642,6 +653,7 @@ internal sealed class ObjectRelations(TypeContext context, TypeAlgebra algebra, 
                 }
                 result &= related;
             }
+        }
         return result;
     }
 }

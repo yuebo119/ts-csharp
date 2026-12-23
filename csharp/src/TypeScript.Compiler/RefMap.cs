@@ -13,6 +13,7 @@ internal static class IdentityKeys
             Binding.Symbol symbol => (uint)symbol.Id,
             Checking.Type type => type.Id,
             Ast.SyntaxNode node => (uint)node.CachedIdentityHash(),
+            Binding.FlowNode flow => (uint)flow.IdentityHash,
             _ => (uint)RuntimeHelpers.GetHashCode(key)
         };
         // Avalanche the high bits (thread identity blocks differ above bit 16) into the low mask

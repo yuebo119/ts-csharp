@@ -1,5 +1,6 @@
 using TypeScript.Compiler.Text;
 using TypeScript.Compiler.Ast;
+using TypeScript.Compiler.Binding;
 using TypeScript.Compiler.Syntax;
 
 namespace TypeScript.Compiler.Checking;
@@ -76,19 +77,24 @@ internal sealed partial class FlowNarrowing
         return initializer;
     }
 
-    private async ValueTask<Type> DiscriminantAsync(FlowState state, Type type, SyntaxNode expression,
-        Func<Type, ValueTask<Type>> narrow, CancellationToken cancellation)
-        => await DiscriminantAccessAsync(state, type, expression, cancellation).ConfigureAwait(false) is { } access
-            ? await PropertyAsync(type, access, narrow, cancellation).ConfigureAwait(false) : type;
+    private readonly struct DiscriminantProperty
+    {
+        internal readonly Utf8String Name;
+        internal readonly Type Property;
+        internal readonly bool Valid;
 
-    private async ValueTask<Type> PropertyAsync(
-        Type type,
-        SyntaxNode access,
-        Func<Type, ValueTask<Type>> narrow,
-        CancellationToken cancellation)
+        internal DiscriminantProperty(Utf8String name, Type property)
+        {
+            Name = name;
+            Property = property;
+            Valid = true;
+        }
+    }
+
+    private async ValueTask<DiscriminantProperty> ResolvePropertyAsync(Type type, SyntaxNode access, CancellationToken cancellation)
     {
         if (await host.AccessNameAsync(access, cancellation).ConfigureAwait(false) is not { } name)
-            return type;
+            return default;
         bool optional = (access.Flags & NodeFlags.OptionalChain) != 0;
         bool removeNullable = context.StrictNullChecks && (optional || access is PropertyAccessExpressionNode or ElementAccessExpressionNode
             && FlowReferences.Receiver(access) is NonNullExpressionNode) && predicates.Maybe(type, TypeFlags.Nullable, cancellation);
@@ -97,20 +103,113 @@ internal sealed partial class FlowNarrowing
             : type;
         var property = await host.FlowPropertyTypeAsync(nonNull, name, false, cancellation).ConfigureAwait(false);
         if (property is null)
-            return type;
+            return default;
         if (removeNullable && optional)
-            property = await algebra.UnionAsync([property, context.UndefinedType], cancellation: cancellation).ConfigureAwait(false);
-        var narrowed = await narrow(property).ConfigureAwait(false);
-        return await algebra.FilterAsync(type, async part =>
+            property = await algebra.UnionAsync(property, context.UndefinedType, cancellation: cancellation).ConfigureAwait(false);
+        return new(name, property);
+    }
+
+    private async ValueTask<Type> FilterDiscriminantsAsync(Type type, Utf8String name, Type narrowed, CancellationToken cancellation)
+    {
+        context.RequireOwned(type);
+        if (type is not UnionType union)
         {
-            var discriminant = await host.FlowPropertyTypeAsync(
-                part,
-                name,
-                true,
-                cancellation).ConfigureAwait(false) ?? context.UnknownType;
-            return (discriminant.Flags & TypeFlags.Never) == 0 && (narrowed.Flags & TypeFlags.Never) == 0
-                && await ComparableAsync(narrowed, discriminant, cancellation).ConfigureAwait(false);
-        }, cancellation).ConfigureAwait(false);
+            if ((type.Flags & TypeFlags.Never) != 0)
+                return type;
+            var single = await host.FlowPropertyTypeAsync(type, name, true, cancellation).ConfigureAwait(false) ?? context.UnknownType;
+            return (single.Flags & TypeFlags.Never) == 0 && (narrowed.Flags & TypeFlags.Never) == 0
+                && await ComparableAsync(narrowed, single, cancellation).ConfigureAwait(false) ? type : context.NeverType;
+        }
+        var unionTypes = union.TypesSpan;
+        var filtered = new List<Type>(unionTypes.Length);
+        for (int i = 0; i < unionTypes.Length; i++)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var part = unionTypes[i];
+            var discriminant = await host.FlowPropertyTypeAsync(part, name, true, cancellation).ConfigureAwait(false) ?? context.UnknownType;
+            if ((discriminant.Flags & TypeFlags.Never) == 0 && (narrowed.Flags & TypeFlags.Never) == 0
+                && await ComparableAsync(narrowed, discriminant, cancellation).ConfigureAwait(false))
+                filtered.Add(part);
+        }
+        if (filtered.Count == unionTypes.Length)
+            return type;
+        Type? origin = null;
+        if (union.Origin is UnionType oldOrigin)
+        {
+            var originTypes = new List<Type>(oldOrigin.TypesSpan.Length);
+            var oldTypes = oldOrigin.TypesSpan;
+            for (int i = 0; i < oldTypes.Length; i++)
+            {
+                var part = oldTypes[i];
+                if (part is UnionType)
+                {
+                    originTypes.Add(part);
+                    continue;
+                }
+                var discriminant = await host.FlowPropertyTypeAsync(part, name, true, cancellation).ConfigureAwait(false) ?? context.UnknownType;
+                if ((discriminant.Flags & TypeFlags.Never) == 0 && (narrowed.Flags & TypeFlags.Never) == 0
+                    && await ComparableAsync(narrowed, discriminant, cancellation).ConfigureAwait(false))
+                    originTypes.Add(part);
+            }
+            if (oldOrigin.Types.Count - originTypes.Count == union.Types.Count - filtered.Count)
+            {
+                if (originTypes.Count == 1)
+                    return originTypes[0];
+                origin = context.NewUnionTypeOwned(originTypes);
+            }
+        }
+        return context.GetUnionFromSortedTypesOwned(
+            filtered,
+            union.ObjectFlags & (ObjectFlags.PrimitiveUnion | ObjectFlags.ContainsIntersections),
+            origin: origin);
+    }
+
+    private async ValueTask<Type> DiscriminantFactsAsync(FlowState state, Type type, SyntaxNode expression,
+        TypeFacts include, CancellationToken cancellation)
+        => await DiscriminantAccessAsync(state, type, expression, cancellation).ConfigureAwait(false) is { } access
+            ? await PropertyFactsAsync(type, access, include, cancellation).ConfigureAwait(false) : type;
+
+    private async ValueTask<Type> DiscriminantTypeNameAsync(FlowState state, Type type, SyntaxNode expression,
+        Utf8String literal, bool assumeTrue, CancellationToken cancellation)
+    {
+        if (await DiscriminantAccessAsync(state, type, expression, cancellation).ConfigureAwait(false) is not { } access)
+            return type;
+        var resolved = await ResolvePropertyAsync(type, access, cancellation).ConfigureAwait(false);
+        if (!resolved.Valid)
+            return type;
+        var narrowed = await TypeNameAsync(resolved.Property, literal, assumeTrue, cancellation).ConfigureAwait(false);
+        return await FilterDiscriminantsAsync(type, resolved.Name, narrowed, cancellation).ConfigureAwait(false);
+    }
+
+    private async ValueTask<Type> DiscriminantNarrowedAsync(FlowState state, Type type, SyntaxNode expression,
+        Type asserted, bool assumeTrue, CancellationToken cancellation)
+    {
+        if (await DiscriminantAccessAsync(state, type, expression, cancellation).ConfigureAwait(false) is not { } access)
+            return type;
+        var resolved = await ResolvePropertyAsync(type, access, cancellation).ConfigureAwait(false);
+        if (!resolved.Valid)
+            return type;
+        var narrowed = await NarrowedAsync(resolved.Property, asserted, assumeTrue, cancellation: cancellation).ConfigureAwait(false);
+        return await FilterDiscriminantsAsync(type, resolved.Name, narrowed, cancellation).ConfigureAwait(false);
+    }
+
+    private async ValueTask<Type> PropertySwitchAsync(Type type, SyntaxNode access, FlowNode flow, CancellationToken cancellation)
+    {
+        var resolved = await ResolvePropertyAsync(type, access, cancellation).ConfigureAwait(false);
+        if (!resolved.Valid)
+            return type;
+        var narrowed = await SwitchDiscriminantAsync(resolved.Property, flow, cancellation).ConfigureAwait(false);
+        return await FilterDiscriminantsAsync(type, resolved.Name, narrowed, cancellation).ConfigureAwait(false);
+    }
+
+    private async ValueTask<Type> PropertyFactsAsync(Type type, SyntaxNode access, TypeFacts include,
+        CancellationToken cancellation)
+    {
+        var resolved = await ResolvePropertyAsync(type, access, cancellation).ConfigureAwait(false);
+        if (!resolved.Valid)
+            return type;
+        var narrowed = await facts.FilterAsync(resolved.Property, include, cancellation).ConfigureAwait(false);
+        return await FilterDiscriminantsAsync(type, resolved.Name, narrowed, cancellation).ConfigureAwait(false);
     }
 
     private async ValueTask<Type> UnmatchedEqualityAsync(FlowState state, Type type, SyntaxNode left, SyntaxNode right,
@@ -204,10 +303,10 @@ internal sealed partial class FlowNarrowing
                 }
             }
         }
-        return await PropertyAsync(
-            type,
-            access,
-            t => EqualityAsync(t, op, value, assumeTrue, cancellation),
-            cancellation).ConfigureAwait(false);
+        var resolved = await ResolvePropertyAsync(type, access, cancellation).ConfigureAwait(false);
+        if (!resolved.Valid)
+            return type;
+        var narrowed = await EqualityAsync(resolved.Property, op, value, assumeTrue, cancellation).ConfigureAwait(false);
+        return await FilterDiscriminantsAsync(type, resolved.Name, narrowed, cancellation).ConfigureAwait(false);
     }
 }

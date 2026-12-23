@@ -39,12 +39,14 @@ internal sealed class SymbolTypes(TypeContext context, CheckerLinks links, Check
         // property reads its contextual property type): answer them before the stack guard,
         // probe frame and async dispatch. Gated off while probes are active so diagnostic
         // attribution stays identical.
-        if (!Diagnostics.CompilationCapture.ProbesEnabled
-            && (symbol.Flags & (S.Variable | S.Property)) != 0
-            && (symbol.Flags & S.Accessor) == 0
-            && (symbol.CheckFlags & (CheckFlags.DeferredType | CheckFlags.Instantiated
-                | CheckFlags.Mapped | CheckFlags.ReverseMapped)) == 0
-            && links.Values.TryGet(symbol) is { ResolvedType: { } cached })
+        // Every symbol kind's resolver (variable/property, accessor, function/class/module,
+        // enum member, alias) returns the cached ResolvedType before doing any other work.
+        // Answer that cache hit before the stack guard and async dispatch for all of them;
+        // the check-flag kinds below are resolved through separate paths that may ignore the
+        // cached slot.
+        // 每个符号解析器（变量/属性、访问器、函数/类/模块、枚举成员、别名、实例化/映射/
+        // 延迟符号）都会先检查 ResolvedType 缓存；这里统一提前返回，避免落入慢路径与异步状态机。
+        if (links.Values.TryGet(symbol) is { ResolvedType: { } cached })
         {
             cancellation.ThrowIfCancellationRequested();
             return ValueTask.FromResult(cached);
@@ -199,7 +201,7 @@ internal sealed class SymbolTypes(TypeContext context, CheckerLinks links, Check
     }
 
     internal Type NonMissing(Type type, bool optional)
-        => context.ExactOptionalPropertyTypes && optional ? algebra.Filter(type, t => t != context.MissingType) : type;
+        => context.ExactOptionalPropertyTypes && optional ? algebra.FilterRemove(type, context.MissingType) : type;
 
     private async ValueTask<Type> DeferredAsync(Symbol symbol, bool write, CancellationToken cancellation)
     {
@@ -309,10 +311,10 @@ internal sealed class SymbolTypes(TypeContext context, CheckerLinks links, Check
                 : (baseConstructor as IntersectionType)?.Types.FirstOrDefault(t => (t.Flags & TypeFlags.TypeVariable) != 0);
             return baseVariable is null
                 ? type
-                : await algebra.IntersectionAsync([type, baseVariable], cancellation: cancellation).ConfigureAwait(false);
+                : await algebra.IntersectionAsync(type, baseVariable, cancellation: cancellation).ConfigureAwait(false);
         }
         return context.StrictNullChecks && (symbol.Flags & S.Optional) != 0
-            ? await algebra.UnionAsync([type, context.UndefinedOrMissingType], cancellation: cancellation).ConfigureAwait(false) : type;
+            ? await algebra.UnionAsync(type, context.UndefinedOrMissingType, cancellation: cancellation).ConfigureAwait(false) : type;
     }
 
     private async ValueTask<Type> AliasAsync(Symbol symbol, CancellationToken cancellation)

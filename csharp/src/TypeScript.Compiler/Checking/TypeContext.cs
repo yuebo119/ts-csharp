@@ -1,5 +1,6 @@
 using TypeScript.Compiler.Text;
 using System.Buffers;
+using System.Runtime.InteropServices;
 using System.Numerics;
 using TypeScript.Compiler.Ast;
 using TypeScript.Compiler.Binding;
@@ -11,13 +12,13 @@ namespace TypeScript.Compiler.Checking;
 public sealed class TypeContext
 {
     private uint typeCount, signatureCount;
-    internal Stack<(TypeMapper Mapper, Type? Original)>? MappingScratch;
+    internal MappingScratch? MappingScratch;
     private readonly Dictionary<Utf8String, LiteralType> strings = new();
     private readonly Dictionary<double, LiteralType> numbers = [];
     private readonly Dictionary<BigInteger, LiteralType> bigints = [];
     private readonly Dictionary<(Symbol Enum, object Value), LiteralType> enumLiterals = [];
-    private readonly Dictionary<TypeCacheKey, UnionType> unions = [];
-    private readonly Dictionary<(TypeCacheKey Types, AccessFlags Flags), IndexedAccessType> indexedAccesses = [];
+    private readonly TypeCacheMap<UnionType> unions = new();
+    private readonly TypeCacheMap2<AccessFlags, IndexedAccessType> indexedAccesses = new();
     private readonly Dictionary<(Type, bool), IndexType> indexes = [];
     private readonly Dictionary<(Type, Type), SubstitutionType> substitutions = [];
     private readonly Dictionary<Symbol, UniqueSymbolType> uniqueSymbols = [];
@@ -128,7 +129,7 @@ public sealed class TypeContext
         UnknownEmptyObjectType = NewObjectType(ObjectFlags.Anonymous | ObjectFlags.MembersResolved);
         UnknownUnionType = strictNullChecks ? GetUnionFromSortedTypes([UndefinedType, NullType, UnknownEmptyObjectType], 0) : UnknownType;
         EmptyGenericType = NewObjectType(ObjectFlags.Anonymous | ObjectFlags.MembersResolved);
-        EmptyGenericType.Instantiations = [];
+        EmptyGenericType.Instantiations = new();
         AnyFunctionType = NewObjectType(ObjectFlags.Anonymous | ObjectFlags.MembersResolved | ObjectFlags.NonInferrableType);
         NoConstraintType = NewObjectType(ObjectFlags.Anonymous | ObjectFlags.MembersResolved);
         CircularConstraintType = NewObjectType(ObjectFlags.Anonymous | ObjectFlags.MembersResolved);
@@ -248,14 +249,37 @@ public sealed class TypeContext
     {
         RequireOwned(target);
         RequireOwned(arguments);
-        var key = new TypeCacheKey(arguments);
-        var cache = target.Instantiations ??= [];
+        var key = arguments.Length == 1 ? new TypeCacheKey(unchecked((int)arguments[0].Id)) : new TypeCacheKey(arguments);
+        var cache = target.Instantiations ??= new();
         if (cache.TryGetValue(key, out var existing))
             return (TypeReference)existing;
-        var result = new TypeReference(this, ObjectFlags.Reference | flags | PropagatingFlags(arguments), target.Symbol)
+        var objectFlags = arguments.Length == 1
+            ? arguments[0].ObjectFlags & ObjectFlags.PropagatingFlags
+            : PropagatingFlags(arguments);
+        var result = new TypeReference(this, ObjectFlags.Reference | flags | objectFlags, target.Symbol)
         {
             Target = target,
             ResolvedTypeArguments = arguments.ToArray()
+        };
+        cache.Add(key, result);
+        return result;
+    }
+
+    internal TypeReference CreateTypeReferenceOwned(InterfaceType target, Type[] arguments, ObjectFlags flags = 0)
+    {
+        RequireOwned(target);
+        RequireOwned(arguments);
+        var key = arguments.Length == 1 ? new TypeCacheKey(unchecked((int)arguments[0].Id)) : new TypeCacheKey(arguments);
+        var cache = target.Instantiations ??= new();
+        if (cache.TryGetValue(key, out var existing))
+            return (TypeReference)existing;
+        var objectFlags = arguments.Length == 1
+            ? arguments[0].ObjectFlags & ObjectFlags.PropagatingFlags
+            : PropagatingFlags(arguments);
+        var result = new TypeReference(this, ObjectFlags.Reference | flags | objectFlags, target.Symbol)
+        {
+            Target = target,
+            ResolvedTypeArguments = arguments
         };
         cache.Add(key, result);
         return result;
@@ -284,6 +308,12 @@ public sealed class TypeContext
         return new(symbol, arguments);
     }
 
+    internal TypeAlias CreateAliasOwned(Symbol symbol, Type[] arguments)
+    {
+        RequireOwned(arguments);
+        return new(symbol, arguments, owned: true);
+    }
+
     // This is the canonicalization step after union normalization. It deliberately
     // does not perform subtype, literal, template, or constrained-variable reduction.
     internal Type GetUnionFromSortedTypes(ReadOnlySpan<Type> types, ObjectFlags flags, TypeAlias? alias = null, Type? origin = null)
@@ -308,16 +338,90 @@ public sealed class TypeContext
         return result;
     }
 
+    internal Type GetUnionFromSortedTypesOwned(List<Type> types, ObjectFlags flags, TypeAlias? alias = null, Type? origin = null)
+    {
+        var span = CollectionsMarshal.AsSpan(types);
+        RequireOwned(span);
+        if (origin is not null)
+            RequireOwned(origin);
+        if (alias is not null)
+            foreach (var argument in alias.TypeArguments)
+                RequireOwned(argument);
+        if (span.Length == 0)
+            return NeverType;
+        if (span.Length == 1)
+            return span[0];
+        var key = TypeCacheKey.Union(span, origin, alias);
+        if (unions.TryGetValue(key, out var existing))
+            return existing;
+        var result = new UnionType(this, flags | PropagatingFlags(span, TypeFlags.Nullable), types) { Alias = alias, Origin = origin };
+        if (span.Length == 2 && (span[0].Flags & TypeFlags.BooleanLiteral) != 0 && (span[1].Flags & TypeFlags.BooleanLiteral) != 0)
+            result.Flags |= TypeFlags.Boolean;
+        unions.Add(key, result);
+        return result;
+    }
+
+    internal Type GetUnionFromSortedTypesOwned(Type[] types, ObjectFlags flags, TypeAlias? alias = null, Type? origin = null)
+    {
+        var span = types.AsSpan();
+        RequireOwned(span);
+        if (origin is not null)
+            RequireOwned(origin);
+        if (alias is not null)
+            foreach (var argument in alias.TypeArguments)
+                RequireOwned(argument);
+        if (span.Length == 0)
+            return NeverType;
+        if (span.Length == 1)
+            return span[0];
+        var key = TypeCacheKey.Union(span, origin, alias);
+        if (unions.TryGetValue(key, out var existing))
+            return existing;
+        var result = new UnionType(this, flags | PropagatingFlags(span, TypeFlags.Nullable), types, owned: true) { Alias = alias, Origin = origin };
+        if (span.Length == 2 && (span[0].Flags & TypeFlags.BooleanLiteral) != 0 && (span[1].Flags & TypeFlags.BooleanLiteral) != 0)
+            result.Flags |= TypeFlags.Boolean;
+        unions.Add(key, result);
+        return result;
+    }
+
     internal UnionType NewUnionType(ReadOnlySpan<Type> types, ObjectFlags flags = 0)
     {
         RequireOwned(types);
         return new(this, flags, types);
     }
 
+    internal UnionType NewUnionTypeOwned(List<Type> types, ObjectFlags flags = 0)
+    {
+        var span = CollectionsMarshal.AsSpan(types);
+        RequireOwned(span);
+        return new(this, flags, types);
+    }
+
+    internal UnionType NewUnionTypeOwned(Type[] types, ObjectFlags flags = 0)
+    {
+        var span = types.AsSpan();
+        RequireOwned(span);
+        return new(this, flags, types, owned: true);
+    }
+
     internal IntersectionType NewIntersectionType(ReadOnlySpan<Type> types, ObjectFlags flags = 0)
     {
         RequireOwned(types);
         return new(this, flags, types);
+    }
+
+    internal IntersectionType NewIntersectionTypeOwned(List<Type> types, ObjectFlags flags = 0)
+    {
+        var span = CollectionsMarshal.AsSpan(types);
+        RequireOwned(span);
+        return new(this, flags, types);
+    }
+
+    internal IntersectionType NewIntersectionTypeOwned(Type[] types, ObjectFlags flags = 0)
+    {
+        var span = types.AsSpan();
+        RequireOwned(span);
+        return new(this, flags, types, owned: true);
     }
 
     internal IndexType GetIndexTypeForGenericType(Type type, IndexFlags flags = 0)
@@ -344,9 +448,9 @@ public sealed class TypeContext
             foreach (var argument in alias.TypeArguments)
                 RequireOwned(argument);
         var persistent = flags & AccessFlags.Persistent;
-        var key = (TypeCacheKey.Instantiation([objectType, indexType], alias, false), persistent);
-        if (!indexedAccesses.TryGetValue(key, out var result))
-            indexedAccesses.Add(key, result = new(this, objectType, indexType, persistent) { Alias = alias });
+        var key = TypeCacheKey.Instantiation([objectType, indexType], alias, false);
+        if (!indexedAccesses.TryGetValue(key, persistent, out var result))
+            indexedAccesses.Add(key, persistent, result = new(this, objectType, indexType, persistent) { Alias = alias });
         return result;
     }
 
@@ -409,6 +513,28 @@ public sealed class TypeContext
         };
     }
 
+    internal Signature NewSignatureOwned(SignatureFlags flags, SyntaxNode? declaration, TypeParameter[] typeParameters,
+        Symbol? thisParameter, Symbol[] parameters, Type? returnType, TypePredicate? predicate, int minimumArgumentCount)
+    {
+        foreach (var parameter in typeParameters)
+            RequireOwned(parameter);
+        if (returnType is not null)
+            RequireOwned(returnType);
+        if (predicate?.Type is { } predicateType)
+            RequireOwned(predicateType);
+        return new(this, signatureCount = checked(signatureCount + 1))
+        {
+            Flags = flags,
+            Declaration = declaration,
+            TypeParameters = typeParameters.Length == 0 ? EmptyTypeParameters : typeParameters,
+            ThisParameter = thisParameter,
+            Parameters = parameters.Length == 0 ? EmptySignatureParameters : parameters,
+            ResolvedReturnType = returnType,
+            ResolvedTypePredicate = predicate,
+            MinArgumentCount = minimumArgumentCount
+        };
+    }
+
     internal IndexInfo NewIndexInfo(Type keyType, Type valueType, bool isReadonly = false, SyntaxNode? declaration = null,
         ReadOnlySpan<SyntaxNode> components = default)
     {
@@ -421,8 +547,9 @@ public sealed class TypeContext
     {
         if (source.Context != this)
             throw new ArgumentException("Signature belongs to a different checker context", nameof(source));
-        var result = NewSignature(source.Flags & SignatureFlags.PropagatingFlags, source.Declaration,
-            source.TypeParameters.ToArray(), source.ThisParameter, source.Parameters.ToArray(), null, null, source.MinArgumentCount);
+        var result = NewSignatureOwned(source.Flags & SignatureFlags.PropagatingFlags, source.Declaration,
+            source.TypeParameters as TypeParameter[] ?? source.TypeParameters.ToArray(), source.ThisParameter,
+            source.Parameters as Symbol[] ?? source.Parameters.ToArray(), null, null, source.MinArgumentCount);
         result.Target = source.Target;
         result.Mapper = source.Mapper;
         result.Composite = source.Composite;
@@ -445,11 +572,13 @@ internal readonly struct TypeCacheKey : IEquatable<TypeCacheKey>
 {
     // Keys of up to six ids stay inline: every union, reference and instantiation cache probe
     // constructs one, so a heap array per probe (on cache hits included) was pure garbage.
+    // Ids fit in 31 bits (tens of millions max), so inline slots are ints: 40 bytes total
+    // instead of 64, which also shrinks every cache table entry by a quarter.
     private const int InlineCapacity = 6;
     private const int StackBuffer = 32;
 
-    private readonly long v0, v1, v2, v3, v4, v5;
-    private readonly long[]? overflow;
+    private readonly int v0, v1, v2, v3, v4, v5;
+    private readonly int[]? overflow;
     private readonly int count;
     private readonly int hash;
 
@@ -460,26 +589,38 @@ internal readonly struct TypeCacheKey : IEquatable<TypeCacheKey>
         // stack at about 200k elements, and STATUS_STACK_OVERFLOW cannot be caught.
         if (types.Length <= StackBuffer)
         {
-            Span<long> values = stackalloc long[StackBuffer];
+            Span<int> values = stackalloc int[StackBuffer];
             for (int i = 0; i < types.Length; i++)
-                values[i] = types[i].Id;
+                values[i] = unchecked((int)types[i].Id);
             this = new TypeCacheKey(values[..types.Length]);
             return;
         }
-        long[] rented = ArrayPool<long>.Shared.Rent(types.Length);
+        int[] rented = ArrayPool<int>.Shared.Rent(types.Length);
         try
         {
             for (int i = 0; i < types.Length; i++)
-                rented[i] = types[i].Id;
+                rented[i] = unchecked((int)types[i].Id);
             this = new TypeCacheKey(rented.AsSpan(0, types.Length));
         }
         finally
         {
-            ArrayPool<long>.Shared.Return(rented);
+            ArrayPool<int>.Shared.Return(rented);
         }
     }
 
-    private TypeCacheKey(ReadOnlySpan<long> values)
+    internal TypeCacheKey(int single)
+    {
+        count = 1;
+        uint hash = 2166136261u;
+        hash = (hash ^ (uint)single) * 16777619u;
+        hash ^= hash >> 16;
+        this.hash = (int)hash;
+        overflow = null;
+        v0 = single;
+        v1 = v2 = v3 = v4 = v5 = 0;
+    }
+
+    private TypeCacheKey(ReadOnlySpan<int> values)
     {
         count = values.Length;
         hash = Hash(values);
@@ -492,12 +633,28 @@ internal readonly struct TypeCacheKey : IEquatable<TypeCacheKey>
         v5 = values.Length > 5 ? values[5] : 0;
     }
 
-    internal static TypeCacheKey Sequence(ReadOnlySpan<long> values) => new(values);
+    internal static TypeCacheKey FromList(IReadOnlyList<Type> types)
+    {
+        int count = types.Count;
+        if (count <= StackBuffer)
+        {
+            Span<int> values = stackalloc int[StackBuffer];
+            for (int i = 0; i < count; i++)
+                values[i] = unchecked((int)types[i].Id);
+            return new TypeCacheKey(values[..count]);
+        }
+        var rented = new int[count];
+        for (int i = 0; i < count; i++)
+            rented[i] = unchecked((int)types[i].Id);
+        return new TypeCacheKey(rented);
+    }
+
+    internal static TypeCacheKey Sequence(ReadOnlySpan<int> values) => new(values);
 
     internal static TypeCacheKey Union(ReadOnlySpan<Type> types, Type? origin, TypeAlias? alias)
     {
         int length = UnionValueLength(types, origin, alias, suffixLength: 0);
-        Span<long> buffer = length <= StackBuffer ? stackalloc long[StackBuffer] : new long[length];
+        Span<int> buffer = length <= StackBuffer ? stackalloc int[StackBuffer] : new int[length];
         int count = WriteUnionValues(types, origin, alias, suffixLength: 0, buffer);
         return new(buffer[..count]);
     }
@@ -510,7 +667,7 @@ internal readonly struct TypeCacheKey : IEquatable<TypeCacheKey>
     }
 
     // Writes the key values and returns the total length including the caller-filled suffix slots.
-    private static int WriteUnionValues(ReadOnlySpan<Type> types, Type? origin, TypeAlias? alias, int suffixLength, Span<long> values)
+    private static int WriteUnionValues(ReadOnlySpan<Type> types, Type? origin, TypeAlias? alias, int suffixLength, Span<int> values)
     {
         int offset = 0;
         switch (origin)
@@ -518,18 +675,18 @@ internal readonly struct TypeCacheKey : IEquatable<TypeCacheKey>
             case null:
                 values[offset++] = 0;
                 foreach (var type in types)
-                    values[offset++] = type.Id;
+                    values[offset++] = unchecked((int)type.Id);
                 break;
             case UnionOrIntersectionType composite:
                 values[offset++] = composite is UnionType ? 1 : 2;
-                foreach (var type in composite.Types)
-                    values[offset++] = type.Id;
+                foreach (var type in composite.TypesSpan)
+                    values[offset++] = unchecked((int)type.Id);
                 break;
             case IndexType index:
                 values[offset++] = 3;
-                values[offset++] = index.Id;
+                values[offset++] = unchecked((int)index.Id);
                 foreach (var type in types)
-                    values[offset++] = type.Id;
+                    values[offset++] = unchecked((int)type.Id);
                 break;
             default:
                 throw new ArgumentException("Invalid union origin", nameof(origin));
@@ -537,9 +694,9 @@ internal readonly struct TypeCacheKey : IEquatable<TypeCacheKey>
         values[offset++] = -1;
         if (alias is not null)
         {
-            values[offset++] = alias.Symbol.Id;
+            values[offset++] = unchecked((int)alias.Symbol.Id);
             foreach (var type in alias.TypeArguments)
-                values[offset++] = type.Id;
+                values[offset++] = unchecked((int)type.Id);
         }
         return offset + suffixLength;
     }
@@ -547,25 +704,31 @@ internal readonly struct TypeCacheKey : IEquatable<TypeCacheKey>
     internal static TypeCacheKey Instantiation(ReadOnlySpan<Type> types, TypeAlias? alias, bool singleSignature)
     {
         int length = UnionValueLength(types, null, alias, suffixLength: 2);
-        Span<long> buffer = length <= StackBuffer ? stackalloc long[StackBuffer] : new long[length];
+        Span<int> buffer = length <= StackBuffer ? stackalloc int[StackBuffer] : new int[length];
         int count = WriteUnionValues(types, null, alias, suffixLength: 2, buffer);
         buffer[count - 2] = -2;
         buffer[count - 1] = singleSignature ? 1 : 0;
         return new(buffer[..count]);
     }
 
-    private static int Hash(ReadOnlySpan<long> values)
+    private static int Hash(ReadOnlySpan<int> values)
     {
-        var hash = new HashCode();
-        foreach (long value in values)
-            hash.Add(value);
-        return hash.ToHashCode();
+        uint hash = 2166136261u;
+        for (int i = 0; i < values.Length; i++)
+        {
+            hash ^= (uint)values[i];
+            hash *= 16777619u;
+        }
+        hash ^= hash >> 16;
+        return (int)hash;
     }
 
-    public bool Equals(TypeCacheKey other) => hash == other.hash && count == other.count
+    internal bool EqualsRef(in TypeCacheKey other) => hash == other.hash && count == other.count
         && (overflow is null
             ? other.overflow is null && v0 == other.v0 && v1 == other.v1 && v2 == other.v2 && v3 == other.v3 && v4 == other.v4 && v5 == other.v5
             : other.overflow is not null && overflow.AsSpan().SequenceEqual(other.overflow));
+
+    public bool Equals(TypeCacheKey other) => EqualsRef(in other);
 
     public override bool Equals(object? obj) => obj is TypeCacheKey other && Equals(other);
 

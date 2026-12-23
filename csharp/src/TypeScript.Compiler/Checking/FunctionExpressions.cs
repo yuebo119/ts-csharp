@@ -26,19 +26,90 @@ internal sealed class FunctionExpressions(TypeContext context, CheckerLinks link
     Signatures signatures, FunctionContexts contexts, FunctionBodies bodies, ExpressionContexts expressions,
     SignatureParameters parameters, TypeInstantiation instantiation, TypeVariables variables, IFunctionExpressionHost host)
 {
-    private List<Action>? rollback;
+    private bool rollbackActive;
+    private readonly List<byte> rollbackKinds = [];
+    private readonly List<NodeLinks> rollbackFlagNodes = [];
+    private readonly List<NodeCheckFlags> rollbackFlagPrevious = [];
+    private readonly List<Signature> rollbackSignatures = [];
+    private readonly List<IReadOnlyList<TypeParameter>> rollbackSignatureTypeParameters = [];
+    private readonly List<Symbol?> rollbackSignatureThisParameters = [];
+    private readonly List<Type?> rollbackSignatureReturnTypes = [];
+    private readonly List<Symbol> rollbackSymbols = [];
+    private readonly List<Type?> rollbackSymbolPrevious = [];
+    private readonly List<SyntaxNode> rollbackCacheNodes = [];
+    private readonly List<Type?> rollbackCacheExpected = [];
+    private readonly List<Type?> rollbackCachePrevious = [];
 
     internal void RecordExpressionCache(SyntaxNode node, Type type)
     {
-        if (rollback is null)
+        if (!rollbackActive)
             return;
         var data = links.TypeNodes.Get(node);
-        var previous = data.ResolvedType;
-        rollback.Add(() =>
+        rollbackKinds.Add(3);
+        rollbackCacheNodes.Add(node);
+        rollbackCacheExpected.Add(type);
+        rollbackCachePrevious.Add(data.ResolvedType);
+    }
+
+    private void CaptureSymbol(Symbol symbol)
+    {
+        var value = links.Values.Get(symbol);
+        rollbackKinds.Add(2);
+        rollbackSymbols.Add(symbol);
+        rollbackSymbolPrevious.Add(value.ResolvedType);
+    }
+
+    private void RollbackAll()
+    {
+        int flagIndex = rollbackFlagNodes.Count;
+        int signatureIndex = rollbackSignatures.Count;
+        int symbolIndex = rollbackSymbols.Count;
+        int cacheIndex = rollbackCacheNodes.Count;
+        for (int i = rollbackKinds.Count - 1; i >= 0; i--)
         {
-            if (data.ResolvedType == type)
-                data.ResolvedType = previous;
-        });
+            switch (rollbackKinds[i])
+            {
+                case 0:
+                    flagIndex--;
+                    var flagsData = rollbackFlagNodes[flagIndex];
+                    flagsData.Flags = flagsData.Flags & ~NodeCheckFlags.ContextChecked
+                        | rollbackFlagPrevious[flagIndex] & NodeCheckFlags.ContextChecked;
+                    break;
+                case 1:
+                    signatureIndex--;
+                    var signature = rollbackSignatures[signatureIndex];
+                    signature.TypeParameters = rollbackSignatureTypeParameters[signatureIndex]!;
+                    signature.ThisParameter = rollbackSignatureThisParameters[signatureIndex];
+                    signature.ResolvedReturnType = rollbackSignatureReturnTypes[signatureIndex];
+                    break;
+                case 2:
+                    symbolIndex--;
+                    links.Values.Get(rollbackSymbols[symbolIndex]).ResolvedType = rollbackSymbolPrevious[symbolIndex];
+                    break;
+                case 3:
+                    cacheIndex--;
+                    var cacheData = links.TypeNodes.Get(rollbackCacheNodes[cacheIndex]);
+                    if (cacheData.ResolvedType == rollbackCacheExpected[cacheIndex])
+                        cacheData.ResolvedType = rollbackCachePrevious[cacheIndex];
+                    break;
+            }
+        }
+    }
+
+    private void ClearRollback()
+    {
+        rollbackKinds.Clear();
+        rollbackFlagNodes.Clear();
+        rollbackFlagPrevious.Clear();
+        rollbackSignatures.Clear();
+        rollbackSignatureTypeParameters.Clear();
+        rollbackSignatureThisParameters.Clear();
+        rollbackSignatureReturnTypes.Clear();
+        rollbackSymbols.Clear();
+        rollbackSymbolPrevious.Clear();
+        rollbackCacheNodes.Clear();
+        rollbackCacheExpected.Clear();
+        rollbackCachePrevious.Clear();
     }
 
     internal async ValueTask<Type> CheckAsync(SyntaxNode node, CheckMode mode = 0, CancellationToken cancellation = default)
@@ -90,10 +161,16 @@ internal sealed class FunctionExpressions(TypeContext context, CheckerLinks link
         var contextual = await contexts.GetAsync(node, cancellation).ConfigureAwait(false);
         if ((data.Flags & NodeCheckFlags.ContextChecked) != 0)
             return;
-        bool owner = rollback is null;
-        rollback ??= [];
+        bool owner = !rollbackActive;
+        if (owner)
+        {
+            rollbackActive = true;
+            ClearRollback();
+        }
         var previousFlags = data.Flags;
-        rollback.Add(() => data.Flags = data.Flags & ~NodeCheckFlags.ContextChecked | previousFlags & NodeCheckFlags.ContextChecked);
+        rollbackKinds.Add(0);
+        rollbackFlagNodes.Add(data);
+        rollbackFlagPrevious.Add(previousFlags);
         data.Flags |= NodeCheckFlags.ContextChecked;
         try
         {
@@ -103,23 +180,16 @@ internal sealed class FunctionExpressions(TypeContext context, CheckerLinks link
                 cancellation).ConfigureAwait(false)).FirstOrDefault();
             if (signature is null)
                 return;
-            var oldParameters = signature.TypeParameters;
-            var oldThis = signature.ThisParameter;
-            var oldReturn = signature.ResolvedReturnType;
-            rollback.Add(() =>
-            {
-                signature.TypeParameters = oldParameters;
-                signature.ThisParameter = oldThis;
-                signature.ResolvedReturnType = oldReturn;
-            });
-            foreach (var parameter in signature.Parameters.Concat(signature.ThisParameter is { } receiver ? [receiver] : []))
-            {
-                Capture(parameter);
-                if (parameter.ValueDeclaration is INamedNode { Name: BindingPatternNode pattern })
-                    foreach (var element in pattern.DescendantsAndSelf().OfType<BindingElementNode>())
-                        if (symbols.Declaration(element) is { } symbol)
-                            Capture(symbol);
-            }
+            rollbackKinds.Add(1);
+            rollbackSignatures.Add(signature);
+            rollbackSignatureTypeParameters.Add(signature.TypeParameters);
+            rollbackSignatureThisParameters.Add(signature.ThisParameter);
+            rollbackSignatureReturnTypes.Add(signature.ResolvedReturnType);
+            var functionParameters = signature.Parameters;
+            for (int i = 0; i < functionParameters.Count; i++)
+                CaptureParameter(functionParameters[i]);
+            if (signature.ThisParameter is { } receiver)
+                CaptureParameter(receiver);
             var inference = expressions.InferenceFor(node);
             if (FunctionSyntax.Sensitive(node, symbols))
             {
@@ -161,21 +231,32 @@ internal sealed class FunctionExpressions(TypeContext context, CheckerLinks link
         catch
         {
             if (owner)
-                for (int i = rollback.Count - 1; i >= 0; i--)
-                    rollback[i]();
+                RollbackAll();
             throw;
         }
         finally
         {
             if (owner)
-                rollback = null;
+            {
+                ClearRollback();
+                rollbackActive = false;
+            }
         }
+    }
 
-        void Capture(Symbol symbol)
+    private void CaptureParameter(Symbol parameter)
+    {
+        CaptureSymbol(parameter);
+        if (parameter.ValueDeclaration is not INamedNode { Name: BindingPatternNode pattern })
+            return;
+        var stack = new Stack<SyntaxNode>();
+        stack.Push(pattern);
+        while (stack.TryPop(out var node))
         {
-            var value = links.Values.Get(symbol);
-            var original = value.ResolvedType;
-            rollback!.Add(() => value.ResolvedType = original);
+            if (node is BindingElementNode element && symbols.Declaration(element) is { } symbol)
+                CaptureSymbol(symbol);
+            for (int i = node.ChildCount - 1; i >= 0; i--)
+                stack.Push(node.GetChild(i));
         }
     }
 }

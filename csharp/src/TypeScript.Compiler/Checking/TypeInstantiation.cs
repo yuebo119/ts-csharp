@@ -37,11 +37,12 @@ internal sealed partial class TypeInstantiation(TypeContext context, TypeAlgebra
     private readonly TypeVariables variables = new(host.TypeArgumentsAsync);
     private readonly List<(TypeMapper Mapper, InstantiationCache Cache)> active = [];
     private readonly Stack<InstantiationCache> availableCaches = [];
+    private readonly ReusableStack<Type> noInferStack = new();
 
     private sealed class InstantiationCache
     {
         private readonly Dictionary<uint, Type> types = [];
-        private Dictionary<TypeCacheKey, Type>? aliases;
+        private TypeCacheMap<Type>? aliases;
 
         internal bool TryGet(uint type, TypeCacheKey? alias, out Type? result)
         {
@@ -54,7 +55,7 @@ internal sealed partial class TypeInstantiation(TypeContext context, TypeAlgebra
         internal void Set(uint type, TypeCacheKey? alias, Type result)
         {
             if (alias is { } key)
-                (aliases ??= [])[key] = result;
+                (aliases ??= new()).Set(in key, result);
             else
                 types[type] = result;
         }
@@ -75,6 +76,7 @@ internal sealed partial class TypeInstantiation(TypeContext context, TypeAlgebra
         permissiveMapper ??= TypeMapper.Function(type => type is TypeParameter ? context.WildcardType : type);
     private TypeMapper RestrictiveMapper => restrictiveMapper ??= TypeMapper.Function(RestrictiveParameter);
     internal long TotalCount { get; private set; }
+    internal long ResetVersion { get; private set; }
     internal IReadOnlyList<Type> Stack => instantiationStack;
     internal int Depth => instantiationStack.Count;
     internal int Count => count;
@@ -87,9 +89,14 @@ internal sealed partial class TypeInstantiation(TypeContext context, TypeAlgebra
         if (instantiationStack.Count != 0)
             throw new InvalidOperationException("Cannot reset the instantiation budget inside an active instantiation");
         count = 0;
+        ResetVersion++;
     }
 
-    internal void ResetExpressionCount() => count = 0;
+    internal void ResetExpressionCount()
+    {
+        count = 0;
+        ResetVersion++;
+    }
 
     internal void ClearActiveCaches()
     {
@@ -97,33 +104,49 @@ internal sealed partial class TypeInstantiation(TypeContext context, TypeAlgebra
             entry.Cache.Clear();
     }
 
-    internal async ValueTask<Type?> InstantiateAsync(
+    internal ValueTask<Type?> InstantiateAsync(
         Type? type,
         TypeMapper? mapper,
         TypeAlias? alias = null,
         CancellationToken cancellation = default)
+    {
+        if (Diagnostics.CompilationCapture.StackGuard() != ConfigureAwaitOptions.None)
+            return InstantiateYieldedAsync(type, mapper, alias, cancellation);
+        return InstantiateCoreAsync(type, mapper, alias, cancellation);
+    }
+
+    private async ValueTask<Type?> InstantiateYieldedAsync(Type? type, TypeMapper? mapper, TypeAlias? alias,
+        CancellationToken cancellation)
+    {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return await InstantiateCoreAsync(type, mapper, alias, cancellation).ConfigureAwait(false);
+    }
+
+    private async ValueTask<Type?> InstantiateCoreAsync(
+        Type? type,
+        TypeMapper? mapper,
+        TypeAlias? alias,
+        CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
         if (type is null)
             return null;
         context.RequireOwned(type);
         if (alias is not null)
-            foreach (var argument in alias.TypeArguments)
-                context.RequireOwned(argument);
+            for (int i = 0; i < alias.TypeArguments.Count; i++)
+                context.RequireOwned(alias.TypeArguments[i]);
         if (mapper is null)
             return type;
         bool affected = await variables.CouldContainAsync(type, cancellation).ConfigureAwait(false);
         if (!affected && type.Alias is { } existingAlias)
-            foreach (var argument in existingAlias.TypeArguments)
-                if (await variables.CouldContainAsync(argument, cancellation).ConfigureAwait(false))
+            for (int i = 0; i < existingAlias.TypeArguments.Count; i++)
+                if (await variables.CouldContainAsync(existingAlias.TypeArguments[i], cancellation).ConfigureAwait(false))
                 {
                     affected = true;
                     break;
                 }
         if (!affected)
             return type;
-        await Task.CompletedTask.ConfigureAwait(RuntimeHelpers.TryEnsureSufficientExecutionStack()
-            ? ConfigureAwaitOptions.None : ConfigureAwaitOptions.ForceYielding);
         if (instantiationStack.Count == 100 || count >= 5_000_000)
         {
             host.InstantiationLimit(instantiationStack.Count, count);
@@ -180,8 +203,9 @@ internal sealed partial class TypeInstantiation(TypeContext context, TypeAlgebra
         => await InstantiateAsync(type, mapper, cancellation: cancellation).ConfigureAwait(false)
             ?? throw new InvalidOperationException("Instantiation of a present type returned no type");
 
+    private Func<Type, TypeMapper, CancellationToken, ValueTask<Type>>? requiredForCombine;
     internal TypeMapper Combine(TypeMapper? first, TypeMapper second)
-        => TypeMapper.CombineAsync(first, second, RequiredAsync);
+        => TypeMapper.CombineAsync(first, second, requiredForCombine ??= RequiredAsync);
 
     private async ValueTask<Type> WorkerAsync(Type type, TypeMapper mapper, TypeAlias? alias, CancellationToken cancellation)
     {
@@ -267,7 +291,7 @@ internal sealed partial class TypeInstantiation(TypeContext context, TypeAlgebra
                 if (await host.IsAssignableAsync(restrictiveBase, restrictiveConstraint, cancellation).ConfigureAwait(false))
                     return newBase;
                 return (newBase.Flags & F.TypeVariable) != 0 ? context.GetSubstitutionType(newBase, constraint)
-                    : await algebra.IntersectionAsync([constraint, newBase], cancellation: cancellation).ConfigureAwait(false);
+                    : await algebra.IntersectionAsync(constraint, newBase, cancellation: cancellation).ConfigureAwait(false);
             default:
                 return type;
         }
@@ -282,8 +306,12 @@ internal sealed partial class TypeInstantiation(TypeContext context, TypeAlgebra
         for (int i = 0; i < types.Count; i++)
         {
             var mapped = await RequiredAsync(types[i], mapper, cancellation).ConfigureAwait(false);
-            if (mapped != types[i])
-                result ??= types.ToArray();
+            if (result is null && mapped != types[i])
+            {
+                result = new Type[types.Count];
+                for (int j = 0; j < i; j++)
+                    result[j] = types[j];
+            }
             if (result is not null)
                 result[i] = mapped;
         }
@@ -291,12 +319,19 @@ internal sealed partial class TypeInstantiation(TypeContext context, TypeAlgebra
     }
 
     internal async ValueTask<TypeAlias?> AliasAsync(TypeAlias? alias, TypeMapper mapper, CancellationToken cancellation = default)
-        =>
-            alias is null
-                ? null
-                : context.CreateAlias(
-                    alias.Symbol,
-                    (await TypesAsync(alias.TypeArguments, mapper, cancellation).ConfigureAwait(false)).ToArray());
+    {
+        if (alias is null)
+            return null;
+        var mapped = await TypesAsync(alias.TypeArguments, mapper, cancellation).ConfigureAwait(false);
+        if (ReferenceEquals(mapped, alias.TypeArguments))
+            return context.CreateAliasOwned(alias.Symbol, (Type[])mapped);
+        if (mapped.GetType() == typeof(Type[]))
+            return context.CreateAliasOwned(alias.Symbol, (Type[])mapped);
+        var copy = new Type[mapped.Count];
+        for (int i = 0; i < copy.Length; i++)
+            copy[i] = mapped[i];
+        return context.CreateAliasOwned(alias.Symbol, copy);
+    }
 
     internal async ValueTask<Type> RestrictiveAsync(Type type, CancellationToken cancellation = default)
     {
@@ -341,14 +376,14 @@ internal sealed partial class TypeInstantiation(TypeContext context, TypeAlgebra
     internal async ValueTask<Type> NoInferAsync(Type type, CancellationToken cancellation = default)
     {
         context.RequireOwned(type);
-        var pending = new Stack<Type>();
+        using var pendingLease = noInferStack.Rent(out var pending);
         pending.Push(type);
         while (pending.TryPop(out var current))
         {
             cancellation.ThrowIfCancellationRequested();
             if (current is UnionOrIntersectionType composite)
             {
-                foreach (var part in composite.Types)
+                foreach (var part in composite.TypesSpan)
                     pending.Push(part);
                 continue;
             }

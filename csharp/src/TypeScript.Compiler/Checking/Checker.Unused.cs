@@ -197,7 +197,19 @@ internal sealed partial class Checker
 
     private void ReportUnusedVariables(IEnumerable<SyntaxNode> declarations)
     {
-        var pending = new Stack<SyntaxNode>(declarations.Reverse());
+        using var pendingLease = reportUnusedStack.Rent(out var pending);
+        // Stack(IEnumerable) with Reverse() popped declarations in their original order.
+        if (declarations is IReadOnlyList<SyntaxNode> list)
+        {
+            for (int i = list.Count - 1; i >= 0; i--)
+                pending.Push(list[i]);
+        }
+        else
+        {
+            var materialized = new List<SyntaxNode>(declarations);
+            for (int i = materialized.Count - 1; i >= 0; i--)
+                pending.Push(materialized[i]);
+        }
         while (pending.TryPop(out var declaration))
         {
             var name = SemanticSyntax.Name(declaration);
@@ -220,7 +232,7 @@ internal sealed partial class Checker
 
     private bool UnreferencedVariable(SyntaxNode node)
     {
-        var pending = new Stack<SyntaxNode>();
+        using var pendingLease = unreferencedVariableStack.Rent(out var pending);
         pending.Push(node);
         while (pending.TryPop(out var declaration))
         {

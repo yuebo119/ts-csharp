@@ -1,3 +1,5 @@
+using System.Collections;
+using System.Runtime.InteropServices;
 using TypeScript.Compiler.Text;
 using TypeScript.Compiler.Ast;
 using TypeScript.Compiler.Binding;
@@ -74,6 +76,12 @@ public sealed class TypeAlias
         Symbol = symbol;
         TypeArguments = arguments.ToArray();
     }
+
+    internal TypeAlias(Symbol symbol, Type[] arguments, bool owned)
+    {
+        Symbol = symbol;
+        TypeArguments = arguments;
+    }
 }
 
 public sealed class IntrinsicType : Type
@@ -124,7 +132,7 @@ internal sealed class StructuredExtras
     internal IReadOnlyList<IndexInfo> IndexInfos = StructuredType.EmptyIndexInfos;
     internal Type? WithoutAbstractConstructSignatures;
     internal TypeMapper? Mapper;
-    internal Dictionary<TypeCacheKey, Type>? Instantiations;
+    internal TypeCacheMap<Type>? Instantiations;
 }
 
 public abstract class StructuredType : ConstrainedType
@@ -214,7 +222,7 @@ public class ObjectType : StructuredType
         }
     }
 
-    internal Dictionary<TypeCacheKey, Type>? Instantiations
+    internal TypeCacheMap<Type>? Instantiations
     {
         get => extras?.Instantiations;
         set
@@ -235,6 +243,9 @@ public class ObjectType : StructuredType
 public class TypeReference : ObjectType
 {
     internal SyntaxNode? Node { get; set; }
+    internal Type? IdenticalBaseType { get; set; }
+    internal Type? NormalizedRead { get; set; }
+    internal Type? NormalizedWrite { get; set; }
     // null means unresolved; an empty list means resolved with no arguments.
     public IReadOnlyList<Type>? ResolvedTypeArguments { get; internal set; }
     // Resolved member layout and instantiation state for class and interface types.
@@ -250,9 +261,9 @@ public class TypeReference : ObjectType
     internal TypeReference(TypeContext context, ObjectFlags flags, Symbol? symbol = null) : base(context, flags, symbol) { }
 }
 
-internal sealed class MemberInfo
+internal struct MemberInfo
 {
-    internal Symbol Symbol = null!;
+    internal Symbol Symbol;
     internal int BaseIndex;
     internal int SlotIndex;
 }
@@ -276,13 +287,27 @@ internal sealed class MemberLayout
     }
 }
 
-internal sealed class LazyState
+internal sealed class LazyState : IReadOnlyList<Symbol>
 {
     internal MemberLayout Layout = null!;
     internal TypeMapper? Mapper;
     internal Type[] BaseTypes = [];
     internal bool PropertiesResolved;
     internal Symbol?[]? Properties;
+    internal StructuredType Owner = null!;
+    internal StructuredMembers Members = null!;
+
+    public int Count => Layout.MemberInfos.Length;
+
+    public Symbol this[int index] => Members.GetPropertyAtSync(Owner, index, this);
+
+    public IEnumerator<Symbol> GetEnumerator()
+    {
+        for (int i = 0; i < Count; i++)
+            yield return this[i];
+    }
+
+    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 }
 
 public class InterfaceType : TypeReference
@@ -355,22 +380,33 @@ public sealed class EvolvingArrayType : ObjectType
 
 public abstract class UnionOrIntersectionType : StructuredType
 {
-    private readonly Type[] types;
+    private readonly Type[]? types;
+    private readonly List<Type>? typeList;
     public IReadOnlyList<Type> Types { get; }
-    internal ReadOnlySpan<Type> TypesSpan => types;
+    internal ReadOnlySpan<Type> TypesSpan => types is not null ? types : CollectionsMarshal.AsSpan(typeList!);
     internal Dictionary<Utf8String, Symbol>? PropertyCache { get; set; }
     internal Dictionary<Utf8String, Symbol>? PropertyCacheWithoutFunctionAugment { get; set; }
     internal IReadOnlyList<Symbol>? ResolvedProperties { get; set; }
 
     private protected UnionOrIntersectionType(TypeContext context, TypeFlags flags, ObjectFlags objectFlags, ReadOnlySpan<Type> types)
+        : this(context, flags, objectFlags, types.ToArray(), null) { }
+
+    private protected UnionOrIntersectionType(TypeContext context, TypeFlags flags, ObjectFlags objectFlags, Type[] types)
+        : this(context, flags, objectFlags, types, null) { }
+
+    private protected UnionOrIntersectionType(TypeContext context, TypeFlags flags, ObjectFlags objectFlags, List<Type> types)
+        : this(context, flags, objectFlags, null, types) { }
+
+    private UnionOrIntersectionType(TypeContext context, TypeFlags flags, ObjectFlags objectFlags, Type[]? types, List<Type>? typeList)
         : base(context, flags, objectFlags)
     {
         // A bare array is the IReadOnlyList view; TypesSpan exposes the same storage internally,
         // so the previous read-only wrapper was one extra allocation per union and intersection.
         // r90 T3-2 slice 1 moved this list into the store's data area behind a handle and measured
         // +1.5% on d149 (5/5 pairs slower), so the array is back: see docs/csharp-perf-report-r90.md §6.
-        this.types = types.ToArray();
-        Types = this.types;
+        this.types = types;
+        this.typeList = typeList;
+        Types = types is not null ? types : typeList!;
     }
 }
 
@@ -384,6 +420,10 @@ public sealed class UnionType : UnionOrIntersectionType
 
     internal UnionType(TypeContext context, ObjectFlags flags, ReadOnlySpan<Type> types)
             : base(context, TypeFlags.Union, flags, types) { }
+    internal UnionType(TypeContext context, ObjectFlags flags, List<Type> types)
+            : base(context, TypeFlags.Union, flags, types) { }
+    internal UnionType(TypeContext context, ObjectFlags flags, Type[] types, bool owned)
+            : base(context, TypeFlags.Union, flags, types) { }
 }
 
 public sealed class IntersectionType : UnionOrIntersectionType
@@ -392,6 +432,10 @@ public sealed class IntersectionType : UnionOrIntersectionType
     internal Type? UniqueLiteralFilledInstantiation { get; set; }
 
     internal IntersectionType(TypeContext context, ObjectFlags flags, ReadOnlySpan<Type> types)
+            : base(context, TypeFlags.Intersection, flags, types) { }
+    internal IntersectionType(TypeContext context, ObjectFlags flags, List<Type> types)
+            : base(context, TypeFlags.Intersection, flags, types) { }
+    internal IntersectionType(TypeContext context, ObjectFlags flags, Type[] types, bool owned)
             : base(context, TypeFlags.Intersection, flags, types) { }
 }
 
@@ -441,14 +485,16 @@ public sealed class IndexedAccessType : ConstrainedType
 
 public sealed class TemplateLiteralType : ConstrainedType
 {
+    private readonly Type[] types;
     public IReadOnlyList<Utf8String> Texts { get; }
-    public IReadOnlyList<Type> Types { get; }
+    public IReadOnlyList<Type> Types => types;
+    internal ReadOnlySpan<Type> TypesSpan => types;
 
     internal TemplateLiteralType(TypeContext context, ReadOnlySpan<Utf8String> texts, ReadOnlySpan<Type> types)
             : base(context, TypeFlags.TemplateLiteral)
     {
         Texts = texts.ToArray();
-        Types = types.ToArray();
+        this.types = types.ToArray();
     }
 }
 
@@ -483,7 +529,7 @@ public sealed class ConditionalRoot
     public bool IsDistributive { get; }
     internal IReadOnlyList<TypeParameter>? InferTypeParameters { get; set; }
     internal IReadOnlyList<TypeParameter>? OuterTypeParameters { get; set; }
-    internal Dictionary<TypeCacheKey, Type>? Instantiations { get; set; }
+    internal TypeCacheMap<Type>? Instantiations { get; set; }
     internal TypeAlias? Alias { get; set; }
 
     // The outer parameters are fixed for the root, so the Type view used to build mappers is
@@ -524,6 +570,8 @@ public sealed class ConditionalType : ConstrainedType
     internal Type? ResolvedConstraintOfDistributive { get; set; }
     internal TypeMapper? Mapper { get; set; }
     internal TypeMapper? CombinedMapper { get; set; }
+    internal Type? NormalizedRead { get; set; }
+    internal Type? NormalizedWrite { get; set; }
 
     internal ConditionalType(TypeContext context, ConditionalRoot root, Type checkType, Type extendsType)
         : base(context, TypeFlags.Conditional)

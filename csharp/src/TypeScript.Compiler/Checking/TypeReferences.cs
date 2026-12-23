@@ -36,7 +36,7 @@ internal sealed class TypeReferences(TypeContext context, CheckerLinks links, Ch
     TypeInstantiation instantiation, ObjectInstantiation objects, TypeResolutionStack resolutions, ITypeReferenceHost host)
 {
     private readonly Dictionary<Utf8String, Symbol> unresolved = new();
-    private readonly Dictionary<TypeCacheKey, Type> errors = [];
+    private readonly TypeCacheMap<Type> errors = new();
 
     internal async ValueTask<Type> FromNodeAsync(SyntaxNode node, CancellationToken cancellation = default)
     {
@@ -177,7 +177,7 @@ internal sealed class TypeReferences(TypeContext context, CheckerLinks links, Ch
         if (node is TypeReferenceNode && await DeferredAsync(node, count != parameters.Length, cancellation).ConfigureAwait(false))
             return await objects.DeferredReferenceAsync(type, node, null, cancellation: cancellation).ConfigureAwait(false);
         var arguments = await EffectiveArgumentsAsync(node, parameters, cancellation).ConfigureAwait(false);
-        return context.CreateTypeReference(
+        return context.CreateTypeReferenceOwned(
             type,
             CombineArguments(type.AllTypeParameters, type.OuterTypeParameterCount, arguments),
             ObjectFlags.FromTypeNode);
@@ -187,7 +187,7 @@ internal sealed class TypeReferences(TypeContext context, CheckerLinks links, Ch
     {
         if ((symbol.CheckFlags & CheckFlags.Unresolved) != 0)
         {
-            var alias = context.CreateAlias(symbol, await NodeArgumentsAsync(node, cancellation).ConfigureAwait(false));
+            var alias = context.CreateAliasOwned(symbol, await NodeArgumentsAsync(node, cancellation).ConfigureAwait(false));
             var key = TypeCacheKey.Instantiation([], alias, false);
             if (!errors.TryGetValue(key, out var error))
                 errors.Add(key, error = new IntrinsicType(context, TypeFlags.Any, Utf8Literals.Error) { Alias = alias });
@@ -206,6 +206,7 @@ internal sealed class TypeReferences(TypeContext context, CheckerLinks links, Ch
         var parentAlias = host.AliasSymbol(node);
         Symbol? newSymbol = parentAlias is not null && (LocalAlias(symbol) || !LocalAlias(parentAlias)) ? parentAlias : null;
         IReadOnlyList<Type>? aliasArguments = null;
+        bool aliasArgumentsOwned = false;
         if (newSymbol is not null)
             aliasArguments = scopes.Local(newSymbol, cancellation);
         else if (node is TypeReferenceNode)
@@ -218,11 +219,15 @@ internal sealed class TypeReferences(TypeContext context, CheckerLinks links, Ch
                 {
                     newSymbol = target;
                     aliasArguments = await NodeArgumentsAsync(node, cancellation).ConfigureAwait(false);
+                    aliasArgumentsOwned = true;
                 }
             }
         }
+        var aliasObject = newSymbol is null ? null
+            : aliasArgumentsOwned ? context.CreateAliasOwned(newSymbol, (Type[])aliasArguments!)
+            : context.CreateAlias(newSymbol, aliasArguments!);
         return await AliasInstantiationAsync(symbol, await NodeArgumentsAsync(node, cancellation).ConfigureAwait(false),
-            newSymbol is null ? null : context.CreateAlias(newSymbol, aliasArguments!), cancellation).ConfigureAwait(false);
+            aliasObject).ConfigureAwait(false);
     }
 
     internal async ValueTask<Type> AliasInstantiationAsync(Symbol symbol, IReadOnlyList<Type> arguments, TypeAlias? alias = null,
@@ -251,7 +256,7 @@ internal sealed class TypeReferences(TypeContext context, CheckerLinks links, Ch
             cancellation).ConfigureAwait(false);
         var result = await instantiation.InstantiateAsync(
             type,
-            TypeMapper.Create(parameters.ToArray(), filled.ToArray()),
+            TypeMapper.Create(parameters, filled),
             alias,
             cancellation).ConfigureAwait(false)
             ?? throw new InvalidOperationException("Alias instantiation returned no type");

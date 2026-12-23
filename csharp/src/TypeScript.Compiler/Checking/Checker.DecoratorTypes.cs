@@ -36,7 +36,7 @@ internal sealed partial class Checker
         if (SemanticSyntax.ClassLike(node))
         {
             var target = await Values.GetAsync(program.Symbols.Declaration(node)!, cancellation);
-            var result = await Algebra.UnionAsync([target, context.VoidType], cancellation: cancellation);
+            var result = await Algebra.UnionAsync(target, context.VoidType, cancellation: cancellation);
             return DecoratorCall(result, LegacyDecorators ? [DecoratorParameter(Utf8Literals.Target, target)]
                 :
                     [
@@ -81,7 +81,7 @@ internal sealed partial class Checker
                 var descriptor = await DecoratorGlobalAsync(Utf8Literals.TypedPropertyDescriptor, [value], cancellation);
                 parameters.Add(DecoratorParameter(Utf8Literals.Descriptor, descriptor));
                 if (node is not PropertyDeclarationNode)
-                    result = await Algebra.UnionAsync([descriptor, context.VoidType], cancellation: cancellation);
+                    result = await Algebra.UnionAsync(descriptor, context.VoidType, cancellation: cancellation);
             }
             return DecoratorCall(result, parameters.ToArray());
         }
@@ -138,8 +138,8 @@ internal sealed partial class Checker
             objectType.IndexInfos = [];
             overrides = decoratorContextOverrides[(nameType, privateName, isStatic)] = objectType;
         }
-        contextType = await Algebra.IntersectionAsync([contextType, overrides], cancellation: cancellation);
-        return DecoratorCall(await Algebra.UnionAsync([returnType, context.VoidType], cancellation: cancellation),
+        contextType = await Algebra.IntersectionAsync(contextType, overrides, cancellation: cancellation);
+        return DecoratorCall(await Algebra.UnionAsync(returnType, context.VoidType, cancellation: cancellation),
             [DecoratorParameter(Utf8Literals.Target, targetType), DecoratorParameter(Utf8Literals.Context, contextType)]);
     }
 

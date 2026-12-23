@@ -32,6 +32,8 @@ internal sealed class ObjectInstantiation(
     TypeVariables variables,
     IObjectInstantiationHost host)
 {
+    private readonly ReusableStack<SyntaxNode> traversalStack = new();
+
     internal async ValueTask<Type> InstantiateAsync(ObjectType type, TypeMapper mapper, TypeAlias? alias = null,
         CancellationToken cancellation = default)
     {
@@ -60,7 +62,7 @@ internal sealed class ObjectInstantiation(
                 context.RequireOwned(parameter);
             bool filter = target.Alias is null || target.Alias.TypeArguments.Count == 0;
             if (filter && (type.ObjectFlags & (O.Reference | O.InstantiationExpressionType)) != 0)
-                parameters = await FilterAsync(parameters, [declaration], cancellation).ConfigureAwait(false);
+                parameters = await FilterAsync(parameters, new SymbolDeclarations(declaration), cancellation).ConfigureAwait(false);
             else if (filter && (target.Symbol!.Flags & (SymbolFlags.Method | SymbolFlags.TypeLiteral)) != 0)
                 parameters = await FilterAsync(parameters, type.Symbol!.Declarations, cancellation).ConfigureAwait(false);
             cancellation.ThrowIfCancellationRequested();
@@ -85,7 +87,7 @@ internal sealed class ObjectInstantiation(
         var cache = target.Instantiations;
         if (cache.TryGetValue(key, out var existing))
             return existing;
-        var newMapper = TypeMapper.Create(parameters.ToArray(), arguments);
+        var newMapper = TypeMapper.Create(parameters, arguments);
         if ((target.ObjectFlags & O.SingleSignatureType) != 0)
             newMapper = instantiation.Combine(newMapper, mapper);
         Type result = target switch
@@ -133,16 +135,20 @@ internal sealed class ObjectInstantiation(
     }
 
     private async ValueTask<IReadOnlyList<Type>> FilterAsync(IReadOnlyList<Type> parameters,
-        IReadOnlyList<SyntaxNode> declarations, CancellationToken cancellation)
+        SymbolDeclarations declarations, CancellationToken cancellation)
     {
         var result = new List<Type>();
-        foreach (var parameter in parameters)
-            foreach (var declaration in declarations)
-                if (await PossiblyReferencedAsync((TypeParameter)parameter, declaration, cancellation).ConfigureAwait(false))
+        var declarationCount = declarations.Length;
+        for (int p = 0; p < parameters.Count; p++)
+        {
+            var parameter = parameters[p];
+            for (int d = 0; d < declarationCount; d++)
+                if (await PossiblyReferencedAsync((TypeParameter)parameter, declarations[d], cancellation).ConfigureAwait(false))
                 {
                     result.Add(parameter);
                     break;
                 }
+        }
         return result;
     }
 
@@ -219,7 +225,7 @@ internal sealed class ObjectInstantiation(
 
     private async ValueTask<bool> ContainsReferenceAsync(TypeParameter parameter, SyntaxNode node, CancellationToken cancellation)
     {
-        var pending = new Stack<SyntaxNode>();
+        using var lease = traversalStack.Rent(out var pending);
         pending.Push(node);
         while (pending.TryPop(out var current))
         {
@@ -252,15 +258,15 @@ internal sealed class ObjectInstantiation(
                             if (ancestor == scope)
                                 return true;
                         }
-                    Push(query.TypeArguments);
+                    PushNodes(pending, query.TypeArguments);
                     continue;
                 case IFunctionSignature signature when current.Kind is K.MethodDeclaration or K.MethodSignature:
                     if (signature.Type is null && SemanticSyntax.Body(current) is not null)
                         return true;
                     if (signature.Type is not null)
                         pending.Push(signature.Type);
-                    Push(signature.Parameters);
-                    Push(signature.TypeParameters);
+                    PushNodes(pending, signature.Parameters);
+                    PushNodes(pending, signature.TypeParameters);
                     continue;
             }
             for (int i = current.ChildCount - 1; i >= 0; i--)
@@ -268,12 +274,13 @@ internal sealed class ObjectInstantiation(
         }
         return false;
 
-        void Push(NodeList? nodes)
-        {
-            if (nodes is not null)
-                for (int i = nodes.Count - 1; i >= 0; i--)
-                    pending.Push(nodes[i]);
-        }
+    }
+
+    private static void PushNodes(Stack<SyntaxNode> pending, NodeList? nodes)
+    {
+        if (nodes is not null)
+            for (int i = nodes.Count - 1; i >= 0; i--)
+                pending.Push(nodes[i]);
     }
 
     private static IdentifierNode FirstIdentifier(SyntaxNode node, CancellationToken cancellation)

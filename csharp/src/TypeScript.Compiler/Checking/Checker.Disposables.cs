@@ -56,8 +56,7 @@ internal sealed partial class Checker
                 var diagnostic = value;
                 if (asyncDisposableType != context.EmptyObjectType)
                 {
-                    var asyncTarget = await Algebra.UnionAsync(
-                        [asyncDisposableType, context.NullType, context.UndefinedType], cancellation: cancellation);
+                    var asyncTarget = await Algebra.UnionAsync(asyncDisposableType, context.NullType, context.UndefinedType, cancellation: cancellation);
                     if (await Relations.RelatedAsync(source, asyncTarget, RelationKind.Assignable, cancellation))
                         diagnostic = diagnostic with
                         {

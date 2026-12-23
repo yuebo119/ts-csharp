@@ -44,7 +44,7 @@ internal sealed partial class Checker : IConditionalTypeHost, IConditionalRelati
     public async ValueTask<TypeMapper> InferConditionalRelationAsync(IReadOnlyList<TypeParameter> parameters, Type source, Type target,
             RelationOperation operation, CancellationToken cancellation)
     {
-        var inference = Inference.Create(parameters, compare: (s, t, token) => operation.CompareAsync(s, t, cancellation: token));
+        var inference = Inference.Create(parameters, compare: operation.Comparer);
         await Inference.InferAsync(
             inference,
             source,

@@ -7,6 +7,9 @@ namespace TypeScript.Compiler.Checking;
 
 internal interface ITypeInferenceHost
 {
+    bool HasSkippedInferenceNodes { get; }
+
+    long DiagnosticVersion { get; }
     ValueTask<Type> CovariantInferenceAsync(InferenceInfo inference, Signature signature, CancellationToken cancellation);
 
     ValueTask<Type> WithThisAsync(Type type, Type argument, bool apparent, CancellationToken cancellation);
@@ -75,6 +78,8 @@ internal sealed partial class TypeInference(TypeContext context, TypeAlgebra alg
     TemplateMatching templates, TypeWidening widening, TypeOrder order,
     ITypeInferenceHost host)
 {
+    private Func<Type, Type, CancellationToken, ValueTask<Ternary>>? defaultCompare;
+
     internal InferenceContext Create(IReadOnlyList<Type> parameters, Signature? signature = null, InferenceFlags flags = 0,
         Func<Type, Type, CancellationToken, ValueTask<Ternary>>? compare = null)
     {
@@ -82,15 +87,18 @@ internal sealed partial class TypeInference(TypeContext context, TypeAlgebra alg
             context.RequireOwned(parameter);
         if (signature is not null && signature.Context != context)
             throw new ArgumentException("Signature belongs to another checker", nameof(signature));
-        return Create(parameters.Select(p => new InferenceInfo(p)).ToArray(), signature, flags, compare ?? AssignableAsync);
+        var infos = new InferenceInfo[parameters.Count];
+        for (int i = 0; i < infos.Length; i++)
+            infos[i] = new InferenceInfo(parameters[i]);
+        return Create(infos, signature, flags, compare ?? (defaultCompare ??= AssignableAsync));
     }
 
     private InferenceContext Create(InferenceInfo[] inferences, Signature? signature, InferenceFlags flags,
         Func<Type, Type, CancellationToken, ValueTask<Ternary>> compare)
     {
         var result = new InferenceContext(inferences, signature, flags, compare);
-        result.Mapper = TypeMapper.FunctionAsync((type, token) => MapAsync(result, type, true, token));
-        result.NonFixingMapper = TypeMapper.FunctionAsync((type, token) => MapAsync(result, type, false, token));
+        result.Mapper = TypeMapper.Inference(this, result, true);
+        result.NonFixingMapper = TypeMapper.Inference(this, result, false);
         return result;
     }
 
@@ -105,34 +113,51 @@ internal sealed partial class TypeInference(TypeContext context, TypeAlgebra alg
 
     internal InferenceContext? CloneInferred(InferenceContext inference)
     {
-        var infos = inference.Inferences.Where(i => i.HasCandidates).Select(i => i.Clone()).ToArray();
-        return infos.Length == 0 ? null : Create(infos, inference.Signature, inference.Flags, inference.CompareTypes);
+        var infos = new List<InferenceInfo>();
+        for (int i = 0; i < inference.Inferences.Length; i++)
+            if (inference.Inferences[i].HasCandidates)
+                infos.Add(inference.Inferences[i].Clone());
+        return infos.Count == 0 ? null : Create(infos.ToArray(), inference.Signature, inference.Flags, inference.CompareTypes);
     }
 
+    internal ValueTask<Type> MapForMapperAsync(InferenceContext inference, Type type, bool fixing, CancellationToken cancellation)
+        => MapAsync(inference, type, fixing, cancellation);
+
     private ValueTask<Type> MapAsync(InferenceContext inference, Type type, bool fixing, CancellationToken cancellation)
-        => inference.RunAsync(async () =>
-        {
-            for (int i = 0; i < inference.Inferences.Length; i++)
+        => inference.RunAsync(
+            (Self: this, Inference: inference, Type: type, Fixing: fixing, Host: host, Cancellation: cancellation),
+            static async state =>
             {
-                var info = inference.Inferences[i];
-                if (info.Parameter != type)
-                    continue;
-                if (fixing && !info.IsFixed)
+                var inference = state.Inference;
+                var type = state.Type;
+                for (int i = 0; i < inference.Inferences.Length; i++)
                 {
-                    foreach (var site in inference.IntraExpressionSites.ToArray())
-                        if (await host.IntraContextualTypeAsync(site.Node, cancellation).ConfigureAwait(false) is { } target)
-                            await InferAsync(inference, site.Type, target, cancellation: cancellation).ConfigureAwait(false);
-                    inference.IntraExpressionSites = [];
-                    inference.ClearCached();
-                    info.IsFixed = true;
+                    var info = inference.Inferences[i];
+                    if (info.Parameter != type)
+                        continue;
+                    if (state.Fixing && !info.IsFixed)
+                    {
+                        var sites = inference.IntraExpressionSites;
+                        for (int siteIndex = 0; siteIndex < sites.Count; siteIndex++)
+                        {
+                            var site = sites[siteIndex];
+                            if (await state.Host.IntraContextualTypeAsync(site.Node, state.Cancellation).ConfigureAwait(false) is { } target)
+                                await state.Self.InferAsync(inference, site.Type, target, cancellation: state.Cancellation).ConfigureAwait(false);
+                        }
+                        inference.IntraExpressionSites = [];
+                        inference.ClearCached();
+                        info.IsFixed = true;
+                    }
+                    return await state.Self.GetAsync(inference, i, state.Cancellation).ConfigureAwait(false);
                 }
-                return await GetAsync(inference, i, cancellation).ConfigureAwait(false);
-            }
-            return type;
-        }, cancellation);
+                return type;
+            }, cancellation);
 
     internal ValueTask<Type> GetAsync(InferenceContext inference, int index, CancellationToken cancellation = default)
-        => inference.RunAsync(() => GetWorkerAsync(inference, index, cancellation), cancellation);
+        => inference.RunAsync(
+            (Self: this, Inference: inference, Index: index, Cancellation: cancellation),
+            static state => state.Self.GetWorkerAsync(state.Inference, state.Index, state.Cancellation),
+            cancellation);
 
     private async ValueTask<Type> GetWorkerAsync(InferenceContext inference, int index, CancellationToken cancellation)
     {
@@ -148,20 +173,21 @@ internal sealed partial class TypeInference(TypeContext context, TypeAlgebra alg
         Type? inferred = null, fallback = null;
         if (inference.Signature is { } signature)
         {
-            var covariant = info.Candidates.Count == 0
+            var covariant = info.CandidateCount == 0
                 ? null
                 : await host.CovariantInferenceAsync(info, signature, cancellation).ConfigureAwait(false);
-            var contravariant = info.ContraCandidates.Count == 0 ? null
+            var contravariant = info.ContraCandidateCount == 0 ? null
                 : (info.Priority & InferencePriority.PriorityImpliesCombination) != 0
-                    ? await algebra.IntersectionAsync(info.ContraCandidates, cancellation: cancellation).ConfigureAwait(false)
-                    : await CommonSubtypeAsync(info.ContraCandidates, cancellation).ConfigureAwait(false);
+                    ? await algebra.IntersectionAsync(info.ContraCandidatesView, cancellation: cancellation).ConfigureAwait(false)
+                    : await CommonSubtypeAsync(info.ContraCandidatesView, cancellation).ConfigureAwait(false);
             if (covariant is not null || contravariant is not null)
             {
                 bool preferCovariant = covariant is not null && contravariant is null;
                 if (!preferCovariant && covariant is not null && (covariant.Flags & (TypeFlags.Never | TypeFlags.Any)) == 0)
                 {
-                    foreach (var candidate in info.ContraCandidates)
-                        if (await relations.RelatedAsync(covariant, candidate, RelationKind.Assignable, cancellation).ConfigureAwait(false))
+                    var contraCandidates = info.ContraCandidatesView;
+                    for (int i = 0; i < contraCandidates.Count; i++)
+                        if (await relations.RelatedAsync(covariant, contraCandidates[i], RelationKind.Assignable, cancellation).ConfigureAwait(false))
                         {
                             preferCovariant = true;
                             break;
@@ -174,9 +200,10 @@ internal sealed partial class TypeInference(TypeContext context, TypeAlgebra alg
                                     otherParameter,
                                     cancellation).ConfigureAwait(false) != info.Parameter))
                                 continue;
-                            foreach (var candidate in other.Candidates)
+                            var otherCandidates = other.CandidatesView;
+                            for (int i = 0; i < otherCandidates.Count; i++)
                                 if (!await relations.RelatedAsync(
-                                    candidate,
+                                    otherCandidates[i],
                                     covariant,
                                     RelationKind.Assignable,
                                     cancellation).ConfigureAwait(false))
@@ -226,10 +253,11 @@ internal sealed partial class TypeInference(TypeContext context, TypeAlgebra alg
                 {
                     Type? filtered = null;
                     if (info.Priority == InferencePriority.ReturnType)
-                        filtered = await algebra.MapAsync(inferred, async part =>
-                            await inference.CompareTypes(part, withThis, cancellation).ConfigureAwait(false) != Ternary.False
-                                ? part
-                                : context.NeverType,
+                        filtered = await algebra.MapAsync(inferred,
+                            (Compare: inference.CompareTypes, WithThis: withThis, Context: context),
+                            static async (state, part, token) =>
+                                await state.Compare(part, state.WithThis, token).ConfigureAwait(false) != Ternary.False
+                                    ? part : state.Context.NeverType,
                             cancellation: cancellation).ConfigureAwait(false);
                     inferred = filtered is not null && (filtered.Flags & TypeFlags.Never) == 0 ? filtered : null;
                 }
@@ -246,34 +274,37 @@ internal sealed partial class TypeInference(TypeContext context, TypeAlgebra alg
         return info.InferredType;
     }
 
-    internal async ValueTask<IReadOnlyList<Type>> GetAllAsync(InferenceContext inference, CancellationToken cancellation = default)
-        => await inference.RunAsync(async () =>
-        {
-            var result = new Type[inference.Inferences.Length];
-            for (int i = 0; i < result.Length; i++)
-                result[i] = await GetWorkerAsync(inference, i, cancellation).ConfigureAwait(false);
-            return result;
-        }, cancellation).ConfigureAwait(false);
+    internal ValueTask<IReadOnlyList<Type>> GetAllAsync(InferenceContext inference, CancellationToken cancellation = default)
+        => inference.RunAsync(
+            (Self: this, Inference: inference, Cancellation: cancellation),
+            static async state =>
+            {
+                var inference = state.Inference;
+                var result = new Type[inference.Inferences.Length];
+                for (int i = 0; i < result.Length; i++)
+                    result[i] = await state.Self.GetWorkerAsync(inference, i, state.Cancellation).ConfigureAwait(false);
+                return (IReadOnlyList<Type>)result;
+            }, cancellation);
 
     internal async ValueTask<Type?> FromCandidatesAsync(InferenceInfo info, CancellationToken cancellation = default)
     {
         cancellation.ThrowIfCancellationRequested();
         context.RequireOwned(info.Parameter);
-        return info.Candidates.Count != 0 ? await algebra.UnionAsync(
-            info.Candidates,
+        return info.CandidateCount != 0 ? await algebra.UnionAsync(
+            info.CandidatesView,
             UnionReduction.Subtype,
             cancellation: cancellation).ConfigureAwait(false)
-            : info.ContraCandidates.Count != 0
-                ? await algebra.IntersectionAsync(info.ContraCandidates, cancellation: cancellation).ConfigureAwait(false)
+            : info.ContraCandidateCount != 0
+                ? await algebra.IntersectionAsync(info.ContraCandidatesView, cancellation: cancellation).ConfigureAwait(false)
                 : null;
     }
 
     private async ValueTask<Type> CommonSubtypeAsync(IReadOnlyList<Type> types, CancellationToken cancellation)
     {
         var candidate = types[0];
-        foreach (var type in types.Skip(1))
-            if (await relations.RelatedAsync(type, candidate, RelationKind.Subtype, cancellation).ConfigureAwait(false))
-                candidate = type;
+        for (int i = 1; i < types.Count; i++)
+            if (await relations.RelatedAsync(types[i], candidate, RelationKind.Subtype, cancellation).ConfigureAwait(false))
+                candidate = types[i];
         return candidate;
     }
 

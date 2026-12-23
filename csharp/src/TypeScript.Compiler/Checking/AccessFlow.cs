@@ -57,7 +57,7 @@ internal sealed class AccessFlow(TypeContext context, TypeAlgebra algebra, Symbo
                 uninitialized = true;
         }
         var initial = uninitialized && context.StrictNullChecks
-            ? await algebra.UnionAsync([type, context.UndefinedType], cancellation: cancellation).ConfigureAwait(false)
+            ? await algebra.UnionAsync(type, context.UndefinedType, cancellation: cancellation).ConfigureAwait(false)
             : type;
         var result = await flows.GetAsync(node, type, initial, cancellation: cancellation).ConfigureAwait(false);
         if (uninitialized && !ContainsUndefined(type) && ContainsUndefined(result))

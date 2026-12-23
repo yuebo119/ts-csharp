@@ -123,7 +123,7 @@ internal sealed partial class Checker : IIdentifierTypeHost, IReferenceTypeNarro
             var awaited = await Awaited.GetAsync(contextual, false, cancellation: cancellation);
             if (awaited is null)
                 return null;
-            return await Algebra.UnionAsync([awaited, await PromiseLikeAsync(awaited, cancellation)], cancellation: cancellation);
+            return await Algebra.UnionAsync(awaited, await PromiseLikeAsync(awaited, cancellation), cancellation: cancellation);
         }
         if (node.Parent is YieldExpressionNode yield)
             return await Generators.OperandContextAsync(yield, flags, cancellation);
@@ -149,7 +149,7 @@ internal sealed partial class Checker : IIdentifierTypeHost, IReferenceTypeNarro
                 var awaited = await Awaited.GetAsync(contextual, false, cancellation: cancellation);
                 if (awaited is null)
                     return null;
-                return await Algebra.UnionAsync([awaited, await PromiseLikeAsync(awaited, cancellation)], cancellation: cancellation);
+                return await Algebra.UnionAsync(awaited, await PromiseLikeAsync(awaited, cancellation), cancellation: cancellation);
             }
             return contextual;
         }

@@ -1,3 +1,4 @@
+using System.Buffers;
 using TypeScript.Compiler.Ast;
 using TypeScript.Compiler.Binding;
 using TypeScript.Compiler.Syntax;
@@ -22,8 +23,11 @@ internal sealed partial class TypeInstantiation
         TypeParameter[] parameters = [];
         if (signature.TypeParameters.Count != 0 && !eraseTypeParameters)
         {
-            parameters = signature.TypeParameters.Select(CloneParameter).ToArray();
-            mapper = Combine(TypeMapper.Create(signature.TypeParameters.ToArray(), parameters), mapper);
+            var typeParameters = signature.TypeParameters;
+            parameters = new TypeParameter[typeParameters.Count];
+            for (int i = 0; i < parameters.Length; i++)
+                parameters[i] = CloneParameter(typeParameters[i]);
+            mapper = Combine(TypeMapper.Create(typeParameters, parameters), mapper);
             foreach (var parameter in parameters)
                 parameter.Mapper = mapper;
         }
@@ -32,7 +36,7 @@ internal sealed partial class TypeInstantiation
         for (int i = 0; i < valueParameters.Length; i++)
             valueParameters[i] = await SymbolAsync(signature.Parameters[i], mapper, cancellation).ConfigureAwait(false)
                 ?? throw new InvalidOperationException("Signature parameter instantiation returned no symbol");
-        var result = context.NewSignature(signature.Flags & SignatureFlags.PropagatingFlags, signature.Declaration,
+        var result = context.NewSignatureOwned(signature.Flags & SignatureFlags.PropagatingFlags, signature.Declaration,
             parameters, thisParameter, valueParameters, null, null, signature.MinArgumentCount);
         result.Target = signature;
         result.Mapper = mapper;
@@ -120,37 +124,63 @@ internal sealed partial class TypeInstantiation
             return true;
         if (root.Kind is not (K.ArrayType or K.TypeReference))
             return false;
-        var pending = new Stack<SyntaxNode>();
-        pending.Push(root);
-        while (pending.TryPop(out var node))
+        var pending = ArrayPool<SyntaxNode>.Shared.Rent(16);
+        int count = 0;
+        try
         {
-            switch (node.Kind)
+            pending[count++] = root;
+            while (count != 0)
             {
-                case K.AnyKeyword:
-                case K.UnknownKeyword:
-                case K.StringKeyword:
-                case K.NumberKeyword:
-                case K.BigIntKeyword:
-                case K.BooleanKeyword:
-                case K.SymbolKeyword:
-                case K.ObjectKeyword:
-                case K.VoidKeyword:
-                case K.UndefinedKeyword:
-                case K.NeverKeyword:
-                case K.LiteralType:
-                    continue;
-                case K.ArrayType:
-                    pending.Push(((ArrayTypeNode)node).ElementType!);
-                    continue;
-                case K.TypeReference:
-                    if (((TypeReferenceNode)node).TypeArguments is { } arguments)
-                        foreach (var argument in arguments)
-                            pending.Push(argument);
-                    continue;
-                default:
-                    return false;
+                var node = pending[--count];
+                pending[count] = null!;
+                switch (node.Kind)
+                {
+                    case K.AnyKeyword:
+                    case K.UnknownKeyword:
+                    case K.StringKeyword:
+                    case K.NumberKeyword:
+                    case K.BigIntKeyword:
+                    case K.BooleanKeyword:
+                    case K.SymbolKeyword:
+                    case K.ObjectKeyword:
+                    case K.VoidKeyword:
+                    case K.UndefinedKeyword:
+                    case K.NeverKeyword:
+                    case K.LiteralType:
+                        continue;
+                    case K.ArrayType:
+                        if (count == pending.Length)
+                            pending = Grow(pending, count);
+                        pending[count++] = ((ArrayTypeNode)node).ElementType!;
+                        continue;
+                    case K.TypeReference:
+                        if (((TypeReferenceNode)node).TypeArguments is { } arguments)
+                            foreach (var argument in arguments)
+                            {
+                                if (count == pending.Length)
+                                    pending = Grow(pending, count);
+                                pending[count++] = argument;
+                            }
+                        continue;
+                    default:
+                        return false;
+                }
             }
+            return true;
         }
-        return true;
+        finally
+        {
+            Array.Clear(pending, 0, count);
+            ArrayPool<SyntaxNode>.Shared.Return(pending);
+        }
+    }
+
+    private static SyntaxNode[] Grow(SyntaxNode[] pending, int count)
+    {
+        var grown = ArrayPool<SyntaxNode>.Shared.Rent(pending.Length * 2);
+        Array.Copy(pending, grown, count);
+        Array.Clear(pending, 0, count);
+        ArrayPool<SyntaxNode>.Shared.Return(pending);
+        return grown;
     }
 }

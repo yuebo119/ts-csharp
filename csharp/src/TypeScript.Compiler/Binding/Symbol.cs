@@ -166,24 +166,16 @@ public class Symbol
 
 public sealed class FlowNode
 {
+    private static int nextIdentity;
+    internal int IdentityHash { get; } = Interlocked.Increment(ref nextIdentity);
+    public override bool Equals(object? obj) => ReferenceEquals(this, obj);
+    public override int GetHashCode() => IdentityHash;
     public FlowFlags Flags { get; internal set; }
     public SyntaxNode? Node { get; internal set; }
     public FlowNode? Antecedent { get; internal set; }
     private List<FlowNode>? antecedents;
-    private IReadOnlyList<FlowNode>? antecedentsView;
-    internal List<FlowNode> AntecedentList
-    {
-        get
-        {
-            if (antecedents is null)
-            {
-                antecedents = [];
-                antecedentsView = antecedents.AsReadOnly();
-            }
-            return antecedents;
-        }
-    }
-    public IReadOnlyList<FlowNode> Antecedents => antecedentsView ?? [];
+    internal List<FlowNode> AntecedentList => antecedents ??= new List<FlowNode>(2);
+    public IReadOnlyList<FlowNode> Antecedents => antecedents ?? [];
     public FlowNode? ReducedTarget { get; internal set; }
     public IReadOnlyList<FlowNode> ReducedAntecedents { get; internal set; } = [];
     public int ClauseStart { get; internal set; }
@@ -243,9 +235,12 @@ public readonly struct NodeBinding
                 // Reserve once instead of growing every function's parameter table.
                 int capacity = node switch
                 {
-                    IFunctionSignature signature => (signature.Parameters?.Count ?? 0) + (signature.TypeParameters?.Count ?? 0),
+                    IFunctionSignature signature => (signature.Parameters?.Count ?? 0) + (signature.TypeParameters?.Count ?? 0)
+                        + (SemanticSyntax.Body(node) is BlockNode { Statements: { } bodyStatements } ? bodyStatements.Count : 0),
                     SourceFileNode source => source.Statements?.Count ?? 0,
-                    _ => 0
+                    ModuleDeclarationNode { Body: ModuleBlockNode { Statements: { } moduleStatements } } => moduleStatements.Count,
+                    ClassStaticBlockDeclarationNode { Body: BlockNode { Statements: { } blockStatements } } => blockStatements.Count,
+                    _ => node.ChildCount
                 };
                 node.BindingLocals = locals = new(capacity);
             }

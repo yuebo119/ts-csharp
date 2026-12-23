@@ -48,7 +48,7 @@ jobs:
       - name: Smoke test product
         run: |
           $libs = (Get-ChildItem built/ci-aot -Filter *.d.ts).Count
-          if ($libs -ne 108) { throw "expected 108 bundled lib d.ts files, found $libs" }
+          if ($libs -ne 116) { throw "expected 116 bundled lib d.ts files, found $libs" }
           built/ci-aot/tsc.exe --version
           $work = New-Item -ItemType Directory -Force -Path (Join-Path $env:RUNNER_TEMP "smoke")
           Set-Content -Path (Join-Path $work.FullName "bad.ts") -Value 'const x: number = "s";'

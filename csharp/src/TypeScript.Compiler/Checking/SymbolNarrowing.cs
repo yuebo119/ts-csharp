@@ -52,7 +52,8 @@ internal sealed class SymbolNarrowing(TypeContext context, CheckerLinks links, S
                 if (parentType is not null)
                     parentType = await algebra.MapAsync(
                         parentType,
-                        async t => await constraints.BaseConstraintOrTypeAsync(t, cancellation).ConfigureAwait(false),
+                        constraints,
+                        static async (c, t, token) => await c.BaseConstraintOrTypeAsync(t, token).ConfigureAwait(false),
                         cancellation: cancellation).ConfigureAwait(false);
             }
             finally

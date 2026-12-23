@@ -85,7 +85,7 @@ internal sealed partial class Checker
         bool addUndefined = declaration is ParameterDeclarationNode parameter
             && await ParameterRequiresImplicitUndefinedAsync(parameter, enclosing, cancellation);
         if (addUndefined)
-            type = await Algebra.UnionAsync([type, context.UndefinedType], cancellation: cancellation);
+            type = await Algebra.UnionAsync(type, context.UndefinedType, cancellation: cancellation);
         if (type is UniqueSymbolType && type.Symbol == symbol && (enclosing is null
             || symbol!.Declarations.Any(d => SemanticSyntax.Source(d) == SemanticSyntax.Source(enclosing))))
             state.Flags |= NodeBuilderFlags.AllowUniqueESSymbolType;

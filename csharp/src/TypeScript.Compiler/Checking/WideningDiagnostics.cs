@@ -35,10 +35,10 @@ internal sealed class WideningDiagnostics(
             return false;
         if (type is UnionType union)
         {
-            foreach (var part in union.Types)
+            foreach (var part in union.TypesSpan)
                 if (await views.EmptyObjectAsync(part, cancellation).ConfigureAwait(false))
                     return true;
-            foreach (var part in union.Types)
+            foreach (var part in union.TypesSpan)
                 if (await InsideAsync(part, cancellation).ConfigureAwait(false))
                     return true;
         }

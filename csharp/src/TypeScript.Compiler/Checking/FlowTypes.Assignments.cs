@@ -84,7 +84,8 @@ internal sealed partial class FlowTypes
         if ((assigned.Flags & TypeFlags.BooleanLiteral) != 0 && assigned.IsFreshLiteral)
             result = await algebra.MapAsync(
                 result,
-                t => ValueTask.FromResult<Type?>(t is LiteralType literal ? context.GetFreshLiteralType(literal) : t),
+                context,
+                static (ctx, t, _) => ValueTask.FromResult<Type?>(t is LiteralType literal ? ctx.GetFreshLiteralType(literal) : t),
                 cancellation: cancellation).ConfigureAwait(false) ?? context.NeverType;
         if (!await relations.RelatedAsync(assigned, result, RelationKind.Assignable, cancellation).ConfigureAwait(false))
             result = declared;

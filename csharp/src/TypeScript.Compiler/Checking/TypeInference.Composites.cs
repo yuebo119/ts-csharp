@@ -7,8 +7,12 @@ internal sealed partial class TypeInference
     {
         List<Type>? matchedSources = null;
         List<Type>? matchedTargets = null;
-        foreach (var target in targets)
-            foreach (var source in sources)
+        for (int ti = 0; ti < targets.Count; ti++)
+        {
+            var target = targets[ti];
+            for (int si = 0; si < sources.Count; si++)
+            {
+                var source = sources[si];
                 if (await MatchesAsync(source, target, baseIdentity, closely, cancellation).ConfigureAwait(false))
                 {
                     if (!closely)
@@ -20,6 +24,8 @@ internal sealed partial class TypeInference
                     if (!matchedTargets.Contains(target))
                         matchedTargets.Add(target);
                 }
+            }
+        }
         if (closely && matchedTargets is not null)
         {
             var depths = new Dictionary<Type, int>();
@@ -53,6 +59,20 @@ internal sealed partial class TypeInference
                 || source.Alias is { TypeArguments.Count: > 0 } a && target.Alias is { } b && a.Symbol == b.Symbol;
         if (baseIdentity && target == context.MissingType)
             return source == target;
+        if (ReferenceEquals(source, target))
+            return true;
+        // 联合匹配按成员乘积调用恒等关系；先归一化并比较标志位，省掉对数百万对不匹配类型的
+        // 关系入口、缓存与会话开销。
+        if (TypeNormalization.TryNormalizeCached(source, false, out var normalizedSource)
+            && TypeNormalization.TryNormalizeCached(target, true, out var normalizedTarget))
+        {
+            if (ReferenceEquals(normalizedSource, normalizedTarget))
+                return true;
+            if (normalizedSource.Flags != normalizedTarget.Flags)
+                return false;
+            if ((normalizedSource.Flags & TypeFlags.Singleton) != 0)
+                return true;
+        }
         return await relations.RelatedAsync(source, target, RelationKind.Identity, cancellation).ConfigureAwait(false)
             || baseIdentity && ((target.Flags & TypeFlags.String) != 0 && (source.Flags & TypeFlags.StringLiteral) != 0
                 || (target.Flags & TypeFlags.Number) != 0 && (source.Flags & TypeFlags.NumberLiteral) != 0);
@@ -60,7 +80,7 @@ internal sealed partial class TypeInference
 
     private async ValueTask<int> DepthAsync(Type type, int remaining, CancellationToken cancellation)
     {
-        var pending = new Stack<(Type Type, int Remaining, int Depth)>();
+        using var pendingLease = depthStack.Rent(out var pending);
         pending.Push((type, remaining, 0));
         int result = 0;
         while (pending.TryPop(out var item))
@@ -76,7 +96,7 @@ internal sealed partial class TypeInference
                 foreach (var argument in args)
                     pending.Push((argument, item.Remaining - 1, item.Depth + 1));
             else if (item.Type is UnionOrIntersectionType composite)
-                foreach (var part in composite.Types)
+                foreach (var part in composite.TypesSpan)
                     pending.Push((part, item.Remaining, item.Depth));
         }
         return result;
@@ -279,7 +299,7 @@ internal sealed partial class TypeInference
         }
         if (type is not UnionOrIntersectionType)
             return false;
-        var pending = new Stack<Type>();
+        using var pendingLease = topLevelStack.Rent(out var pending);
         pending.Push(type);
         while (pending.TryPop(out var item))
         {

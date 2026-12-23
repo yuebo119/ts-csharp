@@ -8,9 +8,11 @@ namespace TypeScript.Compiler.Checking;
 
 // Sparse BCL tables are per checker, never attached to shared ASTs or symbols.
 // TryGet/Has do not allocate links or force assignment of a global node ID.
-internal sealed class LinkStore<TKey, TValue> where TKey : class where TValue : class, new()
+internal sealed class LinkStore<TKey, TValue> where TKey : class where TValue : class
 {
     private readonly RefMap<TKey, TValue> values = new();
+    private readonly Func<TValue> create;
+    internal LinkStore(Func<TValue> create) => this.create = create;
     internal int Count => values.Count;
 
     internal TValue? TryGet(TKey key) => values.TryGet(key);
@@ -25,7 +27,7 @@ internal sealed class LinkStore<TKey, TValue> where TKey : class where TValue : 
         if (value is null)
         {
             Diagnostics.CompilationCapture.CountLinkCreate();
-            value = new();
+            value = create();
         }
         return value;
     }
@@ -356,7 +358,7 @@ internal sealed class TypeAliasLinks
 {
     internal Type? DeclaredType { get; set; }
     internal IReadOnlyList<TypeParameter>? TypeParameters { get; set; }
-    internal Dictionary<TypeCacheKey, Type>? Instantiations { get; set; }
+    internal TypeCacheMap<Type>? Instantiations { get; set; }
     internal bool IsConstructorDeclaredProperty { get; set; }
 }
 
@@ -420,27 +422,24 @@ internal sealed class TypeNodeLinkStore
     }
 
     private readonly RefMap<SyntaxNode, Type> values = new();
-    private readonly ConditionalWeakTable<SyntaxNode, OuterTypeParametersBox> OuterTypeParameterOverrides = new();
+    private readonly RefMap<SyntaxNode, OuterTypeParametersBox> outerTypeParameterOverrides = new();
 
     internal int Count => values.Count;
 
     internal TypeNodeLinks Get(SyntaxNode node) => new(this, node);
 
     internal TypeNodeLinks? TryGet(SyntaxNode node)
-        => values.TryGet(node) is not null || OuterTypeParameterOverrides.TryGetValue(node, out _)
+        => values.TryGet(node) is not null || outerTypeParameterOverrides.TryGet(node) is not null
             ? new(this, node) : null;
 
     internal bool Has(SyntaxNode node)
-        => values.TryGet(node) is not null || OuterTypeParameterOverrides.TryGetValue(node, out _);
+        => values.TryGet(node) is not null || outerTypeParameterOverrides.TryGet(node) is not null;
 
     internal bool Remove(SyntaxNode node)
     {
         bool removed = values.Remove(node);
-        if (OuterTypeParameterOverrides.TryGetValue(node, out _))
-        {
-            OuterTypeParameterOverrides.Remove(node);
+        if (outerTypeParameterOverrides.Remove(node))
             removed = true;
-        }
         return removed;
     }
 
@@ -455,20 +454,19 @@ internal sealed class TypeNodeLinkStore
     }
 
     internal IReadOnlyList<Type>? GetOuterTypeParameters(SyntaxNode node)
-        => OuterTypeParameterOverrides.TryGetValue(node, out var box) ? box.Value : null;
+        => outerTypeParameterOverrides.TryGet(node)?.Value;
 
     internal void SetOuterTypeParameters(SyntaxNode node, IReadOnlyList<Type>? value)
     {
         if (value is null)
         {
-            if (OuterTypeParameterOverrides.TryGetValue(node, out _))
-                OuterTypeParameterOverrides.Remove(node);
+            outerTypeParameterOverrides.Remove(node);
             return;
         }
-        if (OuterTypeParameterOverrides.TryGetValue(node, out var box))
+        if (outerTypeParameterOverrides.TryGet(node) is { } box)
             box.Value = value;
         else
-            OuterTypeParameterOverrides.Add(node, new OuterTypeParametersBox(value));
+            outerTypeParameterOverrides.Add(node, new OuterTypeParametersBox(value));
     }
 }
 
@@ -506,6 +504,7 @@ internal sealed class SymbolNodeLinkStore
     private readonly SingleLinkStore<SyntaxNode, Symbol> values = new();
     internal int Count => values.Count;
     internal SymbolNodeLinks Get(SyntaxNode node) => new(values, node);
+    internal Symbol? ResolvedSymbol(SyntaxNode node) => values.Get(node);
     internal SymbolNodeLinks? TryGet(SyntaxNode node) => values.Has(node) ? new(values, node) : null;
 }
 
@@ -538,19 +537,19 @@ internal sealed class SignatureLinks
 internal sealed class CheckerLinks
 {
     internal SymbolValueLinks Values { get; } = new();
-    internal LinkStore<Symbol, DeferredSymbolLinks> DeferredSymbols { get; } = new();
-    internal LinkStore<Symbol, AliasSymbolLinks> Aliases { get; } = new();
-    internal LinkStore<Symbol, MappedSymbolLinks> MappedSymbols { get; } = new();
-    internal LinkStore<Symbol, SpreadSymbolLinks> Spreads { get; } = new();
-    internal LinkStore<Symbol, ReverseMappedSymbolLinks> ReverseMappedSymbols { get; } = new();
-    internal LinkStore<Symbol, ExportTypeLinks> ExportTypes { get; } = new();
-    internal LinkStore<Symbol, ModuleSymbolLinks> Modules { get; } = new();
-    internal LinkStore<Symbol, TypeAliasLinks> TypeAliases { get; } = new();
+    internal LinkStore<Symbol, DeferredSymbolLinks> DeferredSymbols { get; } = new(static () => new DeferredSymbolLinks());
+    internal LinkStore<Symbol, AliasSymbolLinks> Aliases { get; } = new(static () => new AliasSymbolLinks());
+    internal LinkStore<Symbol, MappedSymbolLinks> MappedSymbols { get; } = new(static () => new MappedSymbolLinks());
+    internal LinkStore<Symbol, SpreadSymbolLinks> Spreads { get; } = new(static () => new SpreadSymbolLinks());
+    internal LinkStore<Symbol, ReverseMappedSymbolLinks> ReverseMappedSymbols { get; } = new(static () => new ReverseMappedSymbolLinks());
+    internal LinkStore<Symbol, ExportTypeLinks> ExportTypes { get; } = new(static () => new ExportTypeLinks());
+    internal LinkStore<Symbol, ModuleSymbolLinks> Modules { get; } = new(static () => new ModuleSymbolLinks());
+    internal LinkStore<Symbol, TypeAliasLinks> TypeAliases { get; } = new(static () => new TypeAliasLinks());
     internal DeclaredTypeLinkStore DeclaredTypes { get; } = new();
-    internal LinkStore<SyntaxNode, NodeLinks> Nodes { get; } = new();
+    internal LinkStore<SyntaxNode, NodeLinks> Nodes { get; } = new(static () => new NodeLinks());
     internal TypeNodeLinkStore TypeNodes { get; } = new();
     internal SymbolNodeLinkStore SymbolNodes { get; } = new();
-    internal LinkStore<SyntaxNode, SignatureLinks> Signatures { get; } = new();
+    internal LinkStore<SyntaxNode, SignatureLinks> Signatures { get; } = new(static () => new SignatureLinks());
 
     internal bool HasResolvedProperty(object target, TypeSystemPropertyName property) => property switch
     {

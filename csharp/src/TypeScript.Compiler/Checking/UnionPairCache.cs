@@ -1,14 +1,13 @@
 namespace TypeScript.Compiler.Checking;
 
 /// <summary>
-/// r90 T2-2: 1024 槽直接映射缓存，放在 <see cref="TypeAlgebra"/> 的 unionPairs 字典之前。
-/// 只覆盖最常见的两类型联合（源与目标都是真实联合、无别名），键是「两个句柄 + 归约模式」。
-/// 命中率由静态计数器记录，判据是「命中率 &lt;5% 则不做」；TSHARP_UNION_MAP=0 可关闭，
-/// 用来做同二进制两臂 A/B（关闭时每次调用只多一次静态只读判断）。
+/// Direct-mapped cache in front of union normalization. Covers up to four input types,
+/// reduction mode, alias and origin identity; a hit skips flattening, sorting, literal
+/// reduction and the union dictionary lookup.
 /// </summary>
 internal sealed class UnionPairCache
 {
-    private const int SlotCount = 1024;
+    private const int SlotCount = 16384;
     private const int SlotMask = SlotCount - 1;
 
     private static readonly bool enabled =
@@ -21,38 +20,99 @@ internal sealed class UnionPairCache
 
     private struct Slot
     {
-        internal uint First;
-        internal uint Second;
+        internal uint K0, K1, K2, K3;
+        internal int Count;
         internal UnionReduction Reduction;
-        internal bool Used;
+        internal TypeAlias? Alias;
+        internal Type? Origin;
         internal Type? Value;
     }
 
     private readonly Slot[] slots = new Slot[SlotCount];
 
-    internal bool TryGet(uint first, uint second, UnionReduction reduction, out Type? value)
+    private static int BuildKey(IReadOnlyList<Type> types, UnionReduction reduction, TypeAlias? alias,
+        Type? origin, Span<uint> keys, out uint hash)
     {
-        ref var slot = ref slots[SlotOf(first, second, reduction)];
-        value = slot.Value;
-        if (slot.Used && slot.First == first && slot.Second == second && slot.Reduction == reduction)
+        int count = types.Count;
+        for (int i = 0; i < count; i++)
+            keys[i] = types[i].Id;
+        for (int i = 1; i < count; i++)
         {
-            Interlocked.Increment(ref hits);
+            uint value = keys[i];
+            int j = i - 1;
+            while (j >= 0 && keys[j] > value)
+            {
+                keys[j + 1] = keys[j];
+                j--;
+            }
+            keys[j + 1] = value;
+        }
+        uint h = 2166136261u;
+        for (int i = 0; i < count; i++)
+        {
+            h ^= keys[i];
+            h *= 16777619u;
+        }
+        h ^= (uint)reduction;
+        h *= 16777619u;
+        h ^= (uint)count;
+        h *= 16777619u;
+        if (alias is not null)
+        {
+            h ^= (uint)alias.Symbol.Id;
+            h *= 16777619u;
+        }
+        if (origin is not null)
+        {
+            h ^= origin.Id;
+            h *= 16777619u;
+        }
+        h ^= h >> 16;
+        hash = h;
+        return count;
+    }
+
+    internal bool TryGet(IReadOnlyList<Type> types, UnionReduction reduction, TypeAlias? alias, Type? origin, out Type? value)
+    {
+        if (!enabled || types.Count > 4)
+        {
+            value = null;
+            return false;
+        }
+        Span<uint> keys = stackalloc uint[4];
+        int count = BuildKey(types, reduction, alias, origin, keys, out uint hash);
+        ref var slot = ref slots[(int)(hash & SlotMask)];
+        if (slot.Count == count && slot.Reduction == reduction
+            && ReferenceEquals(slot.Alias, alias) && ReferenceEquals(slot.Origin, origin)
+            && slot.K0 == keys[0]
+            && (count < 2 || slot.K1 == keys[1])
+            && (count < 3 || slot.K2 == keys[2])
+            && (count < 4 || slot.K3 == keys[3]))
+        {
+            value = slot.Value;
+            hits++;
             return true;
         }
-        Interlocked.Increment(ref misses);
+        misses++;
+        value = null;
         return false;
     }
 
-    internal void Set(uint first, uint second, UnionReduction reduction, Type value)
+    internal void Set(IReadOnlyList<Type> types, UnionReduction reduction, TypeAlias? alias, Type? origin, Type value)
     {
-        ref var slot = ref slots[SlotOf(first, second, reduction)];
-        slot.First = first;
-        slot.Second = second;
+        if (!enabled || types.Count > 4)
+            return;
+        Span<uint> keys = stackalloc uint[4];
+        int count = BuildKey(types, reduction, alias, origin, keys, out uint hash);
+        ref var slot = ref slots[(int)(hash & SlotMask)];
+        slot.K0 = keys[0];
+        slot.K1 = count > 1 ? keys[1] : 0;
+        slot.K2 = count > 2 ? keys[2] : 0;
+        slot.K3 = count > 3 ? keys[3] : 0;
+        slot.Count = count;
         slot.Reduction = reduction;
+        slot.Alias = alias;
+        slot.Origin = origin;
         slot.Value = value;
-        slot.Used = true;
     }
-
-    private static int SlotOf(uint first, uint second, UnionReduction reduction)
-        => (int)((first * 0x9E3779B1u + second * 0x85EBCA77u + (uint)reduction) >> 22) & SlotMask;
 }

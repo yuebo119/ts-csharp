@@ -58,8 +58,15 @@ internal sealed class GenericExpressions(TypeContext context, StructuredMembers 
         }
         if (outer is null)
             throw new InvalidOperationException("Inferential generic expression has no inference context");
-        return await outer.RunAsync(async () =>
-        {
+        return await outer.RunAsync(
+            (Self: this, Outer: outer, Signature: signature, Contextual: contextual, Cancellation: cancellation),
+            static state => state.Self.FinishInferentialCoreAsync(state.Outer, state.Signature, state.Contextual, state.Cancellation),
+            cancellation).ConfigureAwait(false);
+    }
+
+    private async ValueTask<Type> FinishInferentialCoreAsync(InferenceContext outer, Signature signature, Signature contextual,
+        CancellationToken cancellation)
+    {
             Signature? returned = null;
             if (outer.Signature is { } outerSignature)
             {
@@ -67,24 +74,52 @@ internal sealed class GenericExpressions(TypeContext context, StructuredMembers 
                 returned = await SingleAsync(returnType, cancellation: cancellation).ConfigureAwait(false)
                     ?? await SingleAsync(returnType, true, cancellation: cancellation).ConfigureAwait(false);
             }
-            if (returned is { TypeParameters.Count: 0 } && !outer.Inferences.All(i => i.HasCandidates))
+            bool allHaveCandidates = true;
+            for (int i = 0; i < outer.Inferences.Length; i++)
+                if (!outer.Inferences[i].HasCandidates)
+                {
+                    allHaveCandidates = false;
+                    break;
+                }
+            if (returned is { TypeParameters.Count: 0 } && !allHaveCandidates)
             {
                 var unique = Unique(outer, signature.TypeParameters);
                 var instantiated = await signatureInstantiation.WithoutFillingAsync(signature, unique, cancellation).ConfigureAwait(false);
-                var collected = inference.Create(outer.Inferences.Select(i => i.Parameter).ToArray());
+                var outerParameters = new Type[outer.Inferences.Length];
+                for (int i = 0; i < outerParameters.Length; i++)
+                    outerParameters[i] = outer.Inferences[i].Parameter;
+                var collected = inference.Create(outerParameters);
                 await inference.ApplyParametersAsync(instantiated, contextual,
-                    (source, target) => inference.InferAsync(collected, source, target, contravariant: true, cancellation: cancellation),
+                    (Inference: inference, Context: collected, Cancellation: cancellation),
+                    static (state, source, target) => state.Inference.InferAsync(
+                        state.Context, source, target, contravariant: true, cancellation: state.Cancellation),
                     cancellation).ConfigureAwait(false);
-                if (collected.Inferences.Any(i => i.HasCandidates))
+                bool anyCollected = false;
+                for (int i = 0; i < collected.Inferences.Length; i++)
+                    if (collected.Inferences[i].HasCandidates)
+                    {
+                        anyCollected = true;
+                        break;
+                    }
+                if (anyCollected)
                 {
                     await inference.ApplyReturnsAsync(instantiated, contextual,
-                        (source, target) => inference.InferAsync(collected, source, target, cancellation: cancellation),
+                        (Inference: inference, Context: collected, Cancellation: cancellation),
+                        static (state, source, target) => state.Inference.InferAsync(
+                            state.Context, source, target, cancellation: state.Cancellation),
                         cancellation).ConfigureAwait(false);
-                    if (!outer.Inferences.Where((info, i) => info.HasCandidates && collected.Inferences[i].HasCandidates).Any())
+                    bool bothHaveCandidates = false;
+                    for (int i = 0; i < outer.Inferences.Length; i++)
+                        if (outer.Inferences[i].HasCandidates && collected.Inferences[i].HasCandidates)
+                        {
+                            bothHaveCandidates = true;
+                            break;
+                        }
+                    if (!bothHaveCandidates)
                     {
                         for (int i = 0; i < outer.Inferences.Length; i++)
                             if (!outer.Inferences[i].HasCandidates && collected.Inferences[i].HasCandidates)
-                                outer.Inferences[i] = collected.Inferences[i];
+                                outer.Inferences[i].CopyFrom(collected.Inferences[i]);
                         outer.InferredTypeParameters = [.. outer.InferredTypeParameters ?? [], .. unique];
                         return (Type)signatureInstantiation.FromSignature(instantiated);
                     }
@@ -92,13 +127,13 @@ internal sealed class GenericExpressions(TypeContext context, StructuredMembers 
             }
             return signatureInstantiation.FromSignature(
                 await inference.ContextualSignatureAsync(signature, contextual, outer, cancellation: cancellation).ConfigureAwait(false));
-        }, cancellation).ConfigureAwait(false);
+
     }
 
-    private IReadOnlyList<Type> Unique(InferenceContext outer, IReadOnlyList<TypeParameter> parameters)
+    private List<TypeParameter> Unique(InferenceContext outer, IReadOnlyList<TypeParameter> parameters)
     {
         var used = new HashSet<Utf8String>((outer.InferredTypeParameters ?? []).Select(t => t.Symbol!.Name), Utf8StringComparer.Ordinal);
-        var result = new List<Type>();
+        var result = new List<TypeParameter>();
         var oldTypes = new List<Type>();
         var newTypes = new List<TypeParameter>();
         foreach (var parameter in parameters)
@@ -123,7 +158,7 @@ internal sealed class GenericExpressions(TypeContext context, StructuredMembers 
         }
         if (newTypes.Count != 0)
         {
-            var mapper = TypeMapper.Create(oldTypes.ToArray(), newTypes.Cast<Type>().ToArray());
+            var mapper = TypeMapper.Create(oldTypes, newTypes);
             foreach (var parameter in newTypes)
                 parameter.Mapper = mapper;
         }

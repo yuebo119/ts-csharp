@@ -6,55 +6,95 @@ namespace TypeScript.Compiler.Checking;
 
 internal sealed partial class TypeInference
 {
+    private static bool IsConstTypeParameter(TypeParameter parameter)
+    {
+        if (parameter.Symbol is not { } symbol)
+            return false;
+        var declarations = symbol.Declarations;
+        for (int i = 0; i < declarations.Length; i++)
+            if (SemanticSyntax.HasModifier(declarations[i], SyntaxKind.ConstKeyword))
+                return true;
+        return false;
+    }
+
     internal async ValueTask<bool> ConstVariableAsync(Type type, CancellationToken cancellation = default)
     {
         context.RequireOwned(type);
         cancellation.ThrowIfCancellationRequested();
         if (type is TypeParameter direct)
-            return direct.Symbol?.Declarations.Any(d => SemanticSyntax.HasModifier(d, SyntaxKind.ConstKeyword)) == true;
+            return IsConstTypeParameter(direct);
         if (type is not (UnionOrIntersectionType or IndexedAccessType or ConditionalType or SubstitutionType or MappedType)
             && !(type is TypeReference { Target: TupleType } tupleReference && TypeConstraints.IsGenericTuple(tupleReference)))
             return false;
-        var pending = new Stack<(Type Type, int Depth)>();
-        pending.Push((type, 0));
-        while (pending.TryPop(out var item))
+        (Type Type, int Depth)[] pending = System.Buffers.ArrayPool<(Type, int)>.Shared.Rent(16);
+        try
         {
-            cancellation.ThrowIfCancellationRequested();
-            if (item.Depth >= 5)
-                continue;
-            switch (item.Type)
+            int count = 0;
+            pending[count++] = (type, 0);
+            while (count > 0)
             {
-                case TypeParameter parameter:
-                    if (parameter.Symbol?.Declarations.Any(d => SemanticSyntax.HasModifier(d, SyntaxKind.ConstKeyword)) == true)
-                        return true;
-                    break;
-                case UnionOrIntersectionType composite:
-                    for (int i = composite.Types.Count - 1; i >= 0; i--)
-                        pending.Push((composite.Types[i], item.Depth));
-                    break;
-                case IndexedAccessType access:
-                    pending.Push((access.ObjectType, item.Depth + 1));
-                    break;
-                case ConditionalType conditional:
-                    pending.Push(
-                        (await constraints.ConditionalConstraintAsync(conditional, cancellation).ConfigureAwait(false), item.Depth + 1));
-                    break;
-                case SubstitutionType substitution:
-                    pending.Push((substitution.BaseType, item.Depth));
-                    break;
-                case MappedType mapping:
-                    if (await mapped.HomomorphicVariableAsync(mapping, cancellation).ConfigureAwait(false) is { } variable)
-                        pending.Push((variable, item.Depth));
-                    break;
-                case TypeReference { Target: TupleType tuple } reference when TypeConstraints.IsGenericTuple(reference):
-                    var args = await host.TypeArgumentsAsync(reference, cancellation).ConfigureAwait(false);
-                    for (int i = tuple.ElementInfos.Count - 1; i >= 0; i--)
-                        if ((tuple.ElementInfos[i].Flags & ElementFlags.Variadic) != 0)
-                            pending.Push((args[i], item.Depth));
-                    break;
+                cancellation.ThrowIfCancellationRequested();
+                var (current, depth) = pending[--count];
+                if (depth >= 5)
+                    continue;
+                switch (current)
+                {
+                    case TypeParameter parameter:
+                        if (IsConstTypeParameter(parameter))
+                            return true;
+                        break;
+                    case UnionOrIntersectionType composite:
+                        var parts = composite.Types;
+                        Ensure(ref pending, count + parts.Count);
+                        for (int i = parts.Count - 1; i >= 0; i--)
+                            pending[count++] = (parts[i], depth);
+                        break;
+                    case IndexedAccessType access:
+                        Ensure(ref pending, count + 1);
+                        pending[count++] = (access.ObjectType, depth + 1);
+                        break;
+                    case ConditionalType conditional:
+                        var constraint = await constraints.ConditionalConstraintAsync(conditional, cancellation).ConfigureAwait(false);
+                        Ensure(ref pending, count + 1);
+                        pending[count++] = (constraint, depth + 1);
+                        break;
+                    case SubstitutionType substitution:
+                        Ensure(ref pending, count + 1);
+                        pending[count++] = (substitution.BaseType, depth);
+                        break;
+                    case MappedType mapping:
+                        if (await mapped.HomomorphicVariableAsync(mapping, cancellation).ConfigureAwait(false) is { } variable)
+                        {
+                            Ensure(ref pending, count + 1);
+                            pending[count++] = (variable, depth);
+                        }
+                        break;
+                    case TypeReference { Target: TupleType tuple } reference when TypeConstraints.IsGenericTuple(reference):
+                        var arguments = await host.TypeArgumentsAsync(reference, cancellation).ConfigureAwait(false);
+                        Ensure(ref pending, count + tuple.ElementInfos.Count);
+                        for (int i = tuple.ElementInfos.Count - 1; i >= 0; i--)
+                            if ((tuple.ElementInfos[i].Flags & ElementFlags.Variadic) != 0)
+                                pending[count++] = (arguments[i], depth);
+                        break;
+                }
             }
+            return false;
         }
-        return false;
+        finally
+        {
+            System.Buffers.ArrayPool<(Type, int)>.Shared.Return(pending, clearArray: true);
+        }
+
+        static void Ensure(ref (Type, int)[] buffer, int required)
+        {
+            if (required <= buffer.Length)
+                return;
+            var grown = System.Buffers.ArrayPool<(Type, int)>.Shared.Rent(Math.Max(required, buffer.Length * 2));
+            Array.Copy(buffer, grown, buffer.Length);
+            var old = buffer;
+            buffer = grown;
+            System.Buffers.ArrayPool<(Type, int)>.Shared.Return(old, clearArray: true);
+        }
     }
 
     internal async ValueTask<bool> DefinitelyUnrelatedAsync(Type source, Type target, CancellationToken cancellation = default)

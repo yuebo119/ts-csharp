@@ -150,10 +150,10 @@ internal sealed partial class Checker
         var missing = (flags & ~type.Flags) & (TypeFlags.Undefined | TypeFlags.Null);
         if (missing == 0) return type;
         if (missing == TypeFlags.Undefined)
-            return await Algebra.UnionAsync([type, context.UndefinedType], cancellation: cancellation).ConfigureAwait(false);
+            return await Algebra.UnionAsync(type, context.UndefinedType, cancellation: cancellation).ConfigureAwait(false);
         if (missing == TypeFlags.Null)
-            return await Algebra.UnionAsync([type, context.NullType], cancellation: cancellation).ConfigureAwait(false);
-        return await Algebra.UnionAsync([type, context.UndefinedType, context.NullType], cancellation: cancellation).ConfigureAwait(false);
+            return await Algebra.UnionAsync(type, context.NullType, cancellation: cancellation).ConfigureAwait(false);
+        return await Algebra.UnionAsync(type, context.UndefinedType, context.NullType, cancellation: cancellation).ConfigureAwait(false);
     }
 
     internal async ValueTask<Type> GetStringLiteralTypeQueryAsync(Utf8String value, CancellationToken cancellation = default)

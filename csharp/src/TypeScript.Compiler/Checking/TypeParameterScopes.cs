@@ -19,6 +19,15 @@ internal interface ITypeParameterScopeHost
 internal sealed class TypeParameterScopes(TypeContext context, CheckerLinks links, CheckerSymbols symbols, ITypeParameterScopeHost host)
 {
     private Dictionary<Symbol, Type>? constructingClasses;
+    private SyntaxNode[] scopeContainers = new SyntaxNode[16];
+    private int scopeContainerCount;
+
+    private void PushScopeContainer(SyntaxNode node)
+    {
+        if (scopeContainerCount == scopeContainers.Length)
+            Array.Resize(ref scopeContainers, scopeContainers.Length * 2);
+        scopeContainers[scopeContainerCount++] = node;
+    }
 
     internal TypeParameter Parameter(Symbol symbol)
     {
@@ -29,7 +38,7 @@ internal sealed class TypeParameterScopes(TypeContext context, CheckerLinks link
     internal async ValueTask<IReadOnlyList<Type>> OuterAsync(SyntaxNode node, bool includeThisTypes = true,
         CancellationToken cancellation = default)
     {
-        var containers = new Stack<SyntaxNode>();
+        int containerStart = scopeContainerCount;
         for (var current = node.Parent; current is not null; current = current.Parent)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -37,11 +46,15 @@ internal sealed class TypeParameterScopes(TypeContext context, CheckerLinks link
                 or K.ConstructSignature or K.MethodSignature or K.FunctionType or K.ConstructorType or K.FunctionDeclaration
                 or K.MethodDeclaration or K.FunctionExpression or K.ArrowFunction or K.TypeAliasDeclaration
                 or K.JSTypeAliasDeclaration or K.MappedType or K.ConditionalType)
-                containers.Push(current);
+                PushScopeContainer(current);
         }
+        int containerEnd = scopeContainerCount;
         var result = new List<Type>();
-        while (containers.TryPop(out var current))
+        try
         {
+        for (int containerIndex = containerEnd - 1; containerIndex >= containerStart; containerIndex--)
+        {
+            var current = scopeContainers[containerIndex];
             cancellation.ThrowIfCancellationRequested();
             if ((current.Kind is K.FunctionExpression or K.ArrowFunction
                 || current is MethodDeclarationNode { Parent: ObjectLiteralExpressionNode }) && host.IsContextSensitive(current))
@@ -76,7 +89,14 @@ internal sealed class TypeParameterScopes(TypeContext context, CheckerLinks link
                 }
             }
         }
-        return result.AsReadOnly();
+        }
+        finally
+        {
+            for (int i = containerStart; i < containerEnd; i++)
+                scopeContainers[i] = null!;
+            scopeContainerCount = containerStart;
+        }
+        return result;
     }
 
     internal Type[] Local(Symbol symbol, CancellationToken cancellation = default)
@@ -107,10 +127,24 @@ internal sealed class TypeParameterScopes(TypeContext context, CheckerLinks link
         }
     }
 
-    internal async ValueTask<InterfaceType> ClassOrInterfaceAsync(Symbol symbol, CancellationToken cancellation = default)
+    internal ValueTask<InterfaceType> ClassOrInterfaceAsync(Symbol symbol, CancellationToken cancellation = default)
     {
-        await Task.CompletedTask.ConfigureAwait(RuntimeHelpers.TryEnsureSufficientExecutionStack()
-            ? ConfigureAwaitOptions.None : ConfigureAwaitOptions.ForceYielding);
+        cancellation.ThrowIfCancellationRequested();
+        if (links.DeclaredTypes.Get(symbol).DeclaredType is { } cached)
+            return ValueTask.FromResult((InterfaceType)cached);
+        if (Diagnostics.CompilationCapture.StackGuard() != ConfigureAwaitOptions.None)
+            return ClassOrInterfaceYieldedAsync(symbol, cancellation);
+        return ClassOrInterfaceCoreAsync(symbol, cancellation);
+    }
+
+    private async ValueTask<InterfaceType> ClassOrInterfaceYieldedAsync(Symbol symbol, CancellationToken cancellation)
+    {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return await ClassOrInterfaceCoreAsync(symbol, cancellation).ConfigureAwait(false);
+    }
+
+    private async ValueTask<InterfaceType> ClassOrInterfaceCoreAsync(Symbol symbol, CancellationToken cancellation)
+    {
         cancellation.ThrowIfCancellationRequested();
         var data = links.DeclaredTypes.Get(symbol);
         if (data.DeclaredType is { } cached)

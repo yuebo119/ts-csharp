@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using TypeScript.Compiler.Ast;
 using TypeScript.Compiler.Binding;
 using TypeScript.Compiler.Diagnostics;
@@ -60,45 +61,119 @@ internal sealed partial class CallResolution(TypeContext context, CheckerLinks l
     SymbolTypes values, TypeWidening widening, TupleTypes tuples,
     CallSignatures rules, CallArguments arguments, CallInference callInference, FlowTypes flows, ICallResolutionHost host)
 {
-    internal sealed class State(
-        SyntaxNode node,
-        List<Signature> candidates,
-        IReadOnlyList<SyntaxNode> arguments,
-        IReadOnlyList<SyntaxNode> typeArguments)
+    internal sealed class State
     {
-        internal SyntaxNode Node { get; } = node;
-        internal List<Signature> Candidates { get; } = candidates;
-        internal IReadOnlyList<SyntaxNode> Arguments { get; } = arguments;
-        internal IReadOnlyList<SyntaxNode> TypeArguments { get; } = typeArguments;
-        internal List<Signature> ArgumentErrors { get; } = [];
+        internal static readonly bool ContextualCacheEnabled =
+            Environment.GetEnvironmentVariable("TSHARP_ARG_CACHE") != "0";
+        private readonly Signature[] singleBuffer = new Signature[1];
+        internal SyntaxNode Node { get; private set; } = null!;
+        internal IReadOnlyList<Signature> Candidates { get; private set; } = null!;
+        internal List<Signature>? MutableCandidates { get; set; }
+        internal IReadOnlyList<SyntaxNode> Arguments { get; private set; } = null!;
+        internal IReadOnlyList<SyntaxNode> TypeArguments { get; private set; } = null!;
+        private List<Signature>? argumentErrors;
+        internal int ErrorCount => argumentErrors?.Count ?? 0;
+        internal Signature LastError => argumentErrors![^1];
+        internal void ClearErrors() => argumentErrors?.Clear();
+        internal void AddError(Signature signature) => (argumentErrors ??= []).Add(signature);
+        internal void EnsureMutable() => MutableCandidates ??= [.. Candidates];
+        private Dictionary<(SyntaxNode Node, Type Type, CheckMode Mode), Type>? contextualChecks;
+        internal bool TryGetContextualCheck(SyntaxNode node, Type type, CheckMode mode, out Type result)
+        {
+            if (contextualChecks is { } checks && checks.TryGetValue((node, type, mode), out var cached))
+            {
+                result = cached;
+                return true;
+            }
+            result = null!;
+            return false;
+        }
+        internal void RecordContextualCheck(SyntaxNode node, Type type, CheckMode mode, Type result)
+        {
+            if (ContextualCacheEnabled && Candidates.Count > 1)
+                (contextualChecks ??= new())[(node, type, mode)] = result;
+        }
         internal Signature? ArgumentArityError { get; set; }
         internal Signature? TypeArgumentError { get; set; }
         internal bool Single { get; set; }
         internal bool Recursive { get; set; }
         internal bool TrailingComma { get; set; }
         internal CheckMode ArgumentMode { get; set; }
+
+        internal void Reset(SyntaxNode node, IReadOnlyList<Signature> candidates,
+            IReadOnlyList<SyntaxNode> arguments, IReadOnlyList<SyntaxNode> typeArguments)
+        {
+            contextualChecks?.Clear();
+            Node = node;
+            Candidates = candidates;
+            MutableCandidates = null;
+            Arguments = arguments;
+            TypeArguments = typeArguments;
+            argumentErrors?.Clear();
+            ArgumentArityError = null;
+            TypeArgumentError = null;
+            Single = false;
+            Recursive = false;
+            TrailingComma = false;
+            ArgumentMode = 0;
+        }
+
+        internal void ResetSingle(SyntaxNode node, Signature implementation,
+            IReadOnlyList<SyntaxNode> arguments, IReadOnlyList<SyntaxNode> typeArguments)
+        {
+            singleBuffer[0] = implementation;
+            Reset(node, singleBuffer, arguments, typeArguments);
+            Single = implementation.TypeParameters.Count == 0;
+        }
     }
 
     private readonly List<SyntaxNode> stack = [];
+    private readonly Stack<State> statePool = [];
 
-    private sealed class Frame(SyntaxNode node)
+    private State RentState(SyntaxNode node, IReadOnlyList<Signature> candidates,
+        IReadOnlyList<SyntaxNode> arguments, IReadOnlyList<SyntaxNode> typeArguments)
     {
-        internal SyntaxNode Node { get; } = node;
-        internal Signature? Published { get; set; }
+        var state = statePool.Count != 0 ? statePool.Pop() : new State();
+        state.Reset(node, candidates, arguments, typeArguments);
+        return state;
     }
 
-    private readonly List<Frame> frames = [];
-    internal int ActiveCount => stack.Count;
-    internal int ResolutionDepth => frames.Count;
+    private void ReturnState(State state) => statePool.Push(state);
 
-    internal async ValueTask<Signature> GetAsync(
+    private sealed class Frame
+    {
+        internal SyntaxNode Node = null!;
+        internal Signature? Published;
+    }
+
+    private Frame[] framePool = new Frame[16];
+    private int frameDepth;
+    internal int ActiveCount => stack.Count;
+    internal int ResolutionDepth => frameDepth;
+
+    internal ValueTask<Signature> GetAsync(
         SyntaxNode node,
         List<Signature>? candidates = null,
         CheckMode mode = 0,
         CancellationToken cancellation = default)
     {
-        await Task.CompletedTask.ConfigureAwait(RuntimeHelpers.TryEnsureSufficientExecutionStack()
-            ? ConfigureAwaitOptions.None : ConfigureAwaitOptions.ForceYielding);
+        if (Diagnostics.CompilationCapture.StackGuard() != ConfigureAwaitOptions.None)
+            return GetYieldedAsync(node, candidates, mode, cancellation);
+        return GetCoreAsync(node, candidates, mode, cancellation);
+    }
+
+    private async ValueTask<Signature> GetYieldedAsync(SyntaxNode node, List<Signature>? candidates, CheckMode mode, CancellationToken cancellation)
+    {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return await GetCoreAsync(node, candidates, mode, cancellation).ConfigureAwait(false);
+    }
+
+    private async ValueTask<Signature> GetCoreAsync(
+        SyntaxNode node,
+        List<Signature>? candidates,
+        CheckMode mode,
+        CancellationToken cancellation)
+    {
         cancellation.ThrowIfCancellationRequested();
         var data = links.Signatures.Get(node);
         var cached = data.ResolvedSignature;
@@ -108,8 +183,13 @@ internal sealed partial class CallResolution(TypeContext context, CheckerLinks l
         if (cached is null)
             resolutions.ResolutionStart = resolutions.Count;
         data.ResolvedSignature = rules.Resolving;
-        var frame = new Frame(node);
-        frames.Add(frame);
+        int frameIndex = frameDepth;
+        if (frameIndex == framePool.Length)
+            Array.Resize(ref framePool, framePool.Length * 2);
+        var frame = framePool[frameIndex] ??= new Frame();
+        frame.Node = node;
+        frame.Published = null;
+        frameDepth++;
         Signature result;
         try
         {
@@ -124,7 +204,9 @@ internal sealed partial class CallResolution(TypeContext context, CheckerLinks l
         finally
         {
             resolutions.ResolutionStart = previousStart;
-            frames.RemoveAt(frames.Count - 1);
+            frame.Node = null!;
+            frame.Published = null;
+            frameDepth = frameIndex;
         }
         if (result != rules.Resolving)
         {
@@ -269,23 +351,39 @@ internal sealed partial class CallResolution(TypeContext context, CheckerLinks l
             ? [] : (IReadOnlyList<SyntaxNode>?)CallArguments.TypeNodes(node) ?? [];
         foreach (var typeNode in typeNodes)
             await host.CheckedFunctionTypeAsync(typeNode, cancellation).ConfigureAwait(false);
-        var candidates = rules.Reorder(original, chain);
+        List<Signature>? candidateList = null;
+        IReadOnlyList<Signature> candidates;
         if (candidatesOut is not null)
         {
             candidatesOut.Clear();
-            candidatesOut.AddRange(candidates);
+            candidatesOut.AddRange(rules.Reorder(original, chain));
+            candidateList = candidatesOut;
             candidates = candidatesOut;
+        }
+        else if (original.Count == 1 && original[0].TypeParameters.Count == 0 && chain == 0)
+        {
+            // 单非泛型候选的 Choose 路径只读候选，免去 Reorder 的 List 分配。
+            candidates = original;
+        }
+        else
+        {
+            candidateList = rules.Reorder(original, chain);
+            candidates = candidateList;
         }
         if (candidates.Count == 0)
             return rules.Unknown;
-        var state = new State(node, candidates, await arguments.EffectiveAsync(node, cancellation).ConfigureAwait(false), typeNodes)
-        {
-            Single = candidates.Count == 1 && candidates[0].TypeParameters.Count == 0,
-            TrailingComma = (mode & CheckMode.IsForSignatureHelp) != 0 && node is CallExpressionNode { Arguments.HasTrailingComma: true },
-            Recursive = stack.Contains(node)
-        };
-        if (!state.Single && state.Arguments.Any(host.ContextSensitive))
-            state.ArgumentMode = CheckMode.SkipContextSensitive;
+        var state = RentState(node, candidates, await arguments.EffectiveAsync(node, cancellation).ConfigureAwait(false), typeNodes);
+        state.MutableCandidates = candidateList;
+        state.Single = candidates.Count == 1 && candidates[0].TypeParameters.Count == 0;
+        state.TrailingComma = (mode & CheckMode.IsForSignatureHelp) != 0 && node is CallExpressionNode { Arguments.HasTrailingComma: true };
+        state.Recursive = stack.Contains(node);
+        if (!state.Single)
+            for (int i = 0; i < state.Arguments.Count; i++)
+                if (host.ContextSensitive(state.Arguments[i]))
+                {
+                    state.ArgumentMode = CheckMode.SkipContextSensitive;
+                    break;
+                }
         Signature? result = null;
         stack.Add(node);
         try
@@ -299,35 +397,47 @@ internal sealed partial class CallResolution(TypeContext context, CheckerLinks l
             stack.RemoveAt(stack.Count - 1);
         }
         if (result is not null)
+        {
+            ReturnState(state);
             return result;
+        }
         result = await FailureAsync(state, candidatesOut is not null, mode, cancellation).ConfigureAwait(false);
         links.Signatures.Get(node).ResolvedSignature = result;
-        for (int i = frames.Count - 1; i >= 0; i--)
-            if (frames[i].Node == node)
+        for (int i = frameDepth - 1; i >= 0; i--)
+        {
+            var frame = framePool[i];
+            if (ReferenceEquals(frame.Node, node))
             {
-                frames[i].Published = result;
+                frame.Published = result;
                 break;
             }
+        }
         if (candidatesOut is null && !host.InferencePartiallyBlocked)
             await host.ReportCallErrorsAsync(state, original, cancellation).ConfigureAwait(false);
+        ReturnState(state);
         return result;
     }
 
     internal async ValueTask<bool> ImplementationApplicableAsync(State state, Signature implementation, CancellationToken cancellation)
     {
-        var local = new State(state.Node, [implementation], state.Arguments, state.TypeArguments)
+        var local = statePool.Count != 0 ? statePool.Pop() : new State();
+        local.ResetSingle(state.Node, implementation, state.Arguments, state.TypeArguments);
+        local.Recursive = state.Recursive;
+        local.TrailingComma = state.TrailingComma;
+        local.ArgumentMode = state.ArgumentMode;
+        try
         {
-            Single = implementation.TypeParameters.Count == 0,
-            Recursive = state.Recursive,
-            TrailingComma = state.TrailingComma,
-            ArgumentMode = state.ArgumentMode
-        };
-        return await ChooseAsync(local, RelationKind.Assignable, cancellation).ConfigureAwait(false) is not null;
+            return await ChooseAsync(local, RelationKind.Assignable, cancellation).ConfigureAwait(false) is not null;
+        }
+        finally
+        {
+            ReturnState(local);
+        }
     }
 
     private async ValueTask<Signature?> ChooseAsync(State state, RelationKind relation, CancellationToken cancellation)
     {
-        state.ArgumentErrors.Clear();
+        state.ClearErrors();
         state.ArgumentArityError = state.TypeArgumentError = null;
         if (state.Single)
         {
@@ -341,9 +451,9 @@ internal sealed partial class CallResolution(TypeContext context, CheckerLinks l
                 candidate,
                 relation,
                 0,
-                cancellation: cancellation).ConfigureAwait(false))
+                cancellation: cancellation, checkState: state).ConfigureAwait(false))
             {
-                state.ArgumentErrors.Add(candidate);
+                state.AddError(candidate);
                 return null;
             }
             return candidate;
@@ -405,9 +515,9 @@ internal sealed partial class CallResolution(TypeContext context, CheckerLinks l
                 checkedCandidate,
                 relation,
                 state.ArgumentMode,
-                cancellation: cancellation).ConfigureAwait(false))
+                cancellation: cancellation, checkState: state).ConfigureAwait(false))
             {
-                state.ArgumentErrors.Add(checkedCandidate);
+                state.AddError(checkedCandidate);
                 continue;
             }
             if (state.ArgumentMode != 0)
@@ -444,13 +554,14 @@ internal sealed partial class CallResolution(TypeContext context, CheckerLinks l
                     checkedCandidate,
                     relation,
                     0,
-                    cancellation: cancellation).ConfigureAwait(false))
+                    cancellation: cancellation, checkState: state).ConfigureAwait(false))
                 {
-                    state.ArgumentErrors.Add(checkedCandidate);
+                    state.AddError(checkedCandidate);
                     continue;
                 }
             }
-            state.Candidates[i] = checkedCandidate;
+            if (state.MutableCandidates is { } mutable)
+                mutable[i] = checkedCandidate;
             return checkedCandidate;
         }
         return null;
@@ -462,7 +573,7 @@ internal sealed partial class CallResolution(TypeContext context, CheckerLinks l
         InferenceContext? inferred,
         CancellationToken cancellation) =>
         instantiation.GetAsync(signature, types, ((signature.Declaration?.Flags ?? 0) & NodeFlags.JavaScriptFile) != 0,
-            inferred?.InferredTypeParameters?.Cast<TypeParameter>().ToArray(), cancellation);
+            inferred?.InferredTypeParameters, cancellation);
 
     internal async ValueTask<bool> ApplicableAsync(
         SyntaxNode node,
@@ -472,7 +583,8 @@ internal sealed partial class CallResolution(TypeContext context, CheckerLinks l
         CheckMode mode,
         bool report = false,
         DiagnosticCode headCode = DiagnosticCode.ArgumentOfType0IsNotAssignableToParameterOfType1,
-        CancellationToken cancellation = default)
+        CancellationToken cancellation = default,
+        State? checkState = null)
     {
         if (node is JsxOpeningElementNode or JsxSelfClosingElementNode or JsxOpeningFragmentNode)
             return await host.JsxApplicableAsync(node, signature, relation, mode, report, headCode, cancellation).ConfigureAwait(false);
@@ -502,7 +614,16 @@ internal sealed partial class CallResolution(TypeContext context, CheckerLinks l
             if (args[i].Kind == SyntaxKind.OmittedExpression)
                 continue;
             Type type = await parameters.AtAsync(signature, i, cancellation).ConfigureAwait(false);
-            Type arg = await contexts.CheckWithAsync(args[i], type, mode: mode, cancellation: cancellation).ConfigureAwait(false);
+            Type arg;
+            bool cacheArgument = checkState is not null && State.ContextualCacheEnabled && context.TraceRecorder is null;
+            if (cacheArgument && checkState!.TryGetContextualCheck(args[i], type, mode, out var cachedArg))
+                arg = cachedArg;
+            else
+            {
+                arg = await contexts.CheckWithAsync(args[i], type, mode: mode, cancellation: cancellation).ConfigureAwait(false);
+                if (cacheArgument)
+                    checkState!.RecordContextualCheck(args[i], type, mode, arg);
+            }
             if ((mode & CheckMode.SkipContextSensitive) != 0)
                 arg = await objects.RegularAsync(arg, cancellation).ConfigureAwait(false);
             bool argRelated = await host.ArgumentRelatedAsync(

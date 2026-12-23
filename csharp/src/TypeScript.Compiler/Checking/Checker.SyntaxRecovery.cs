@@ -113,7 +113,7 @@ internal sealed partial class Checker
                 {
                     await Nodes.FromNodeAsync(import, cancellation);
                     Symbol? importModule = null;
-                    if (links.SymbolNodes.TryGet(import)?.ResolvedSymbol is { } importedSymbol && importedSymbol != UnknownSymbol)
+                    if (links.SymbolNodes.ResolvedSymbol(import) is { } importedSymbol && importedSymbol != UnknownSymbol)
                     {
                         var meaning = import.IsTypeOf ? SymbolFlags.Value : SymbolFlags.Type;
                         if ((await SymbolAccessibilityAsync(importedSymbol, state.Symbols.Enclosing, meaning, false, true, cancellation)).Accessibility
@@ -251,7 +251,7 @@ internal sealed partial class Checker
         var type = await Nodes.FromNodeAsync(reference, cancellation);
         if (await DocumentationTypeReferenceAsync(reference, cancellation) is not null)
             return allowStructuralFallback ? await TypeSyntaxAsync(type, state, cancellation) : null;
-        var symbol = links.SymbolNodes.TryGet(reference)?.ResolvedSymbol;
+        var symbol = links.SymbolNodes.ResolvedSymbol(reference);
         if (symbol is null)
             return allowStructuralFallback ? await TypeSyntaxAsync(type, state, cancellation) : null;
         if (type is TypeReference { Target: InterfaceType target } && await Declared.GetAsync(symbol, cancellation) == target)

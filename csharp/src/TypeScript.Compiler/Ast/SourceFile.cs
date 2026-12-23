@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using TypeScript.Compiler.Binding;
 using TypeScript.Compiler.Diagnostics;
 using TypeScript.Compiler.Syntax;
 using TypeScript.Compiler.Text;
@@ -28,6 +29,8 @@ public sealed partial class SourceFileNode
     private static long nextNodeId;
     private ulong nodeId = (ulong)Interlocked.Increment(ref nextNodeId);
     public ulong NodeId => nodeId;
+    internal BoundSourceFile? CachedBinding;
+    internal SemaphoreSlim? BindingGate;
     public Utf8String FileName { get; internal set; } = Utf8String.Empty;
     public SourceText Source { get; internal set; } = new(Utf8String.Empty);
     internal int NodeCount { get; set; }

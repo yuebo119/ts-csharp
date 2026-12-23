@@ -79,7 +79,7 @@ internal sealed class IndexedTypes(TypeContext context, TypeAlgebra algebra, Typ
         {
             var values = new List<Type>();
             bool missing = false;
-            foreach (var part in union.Types)
+            foreach (var part in union.TypesSpan)
             {
                 var value = await PropertyAsync(objectType, apparent, part, indexType, node,
                     flags | (missing ? AccessFlags.SuppressNoImplicitAnyError : 0), cancellation).ConfigureAwait(false);
@@ -125,7 +125,7 @@ internal sealed class IndexedTypes(TypeContext context, TypeAlgebra algebra, Typ
         cancellation.ThrowIfCancellationRequested();
         if (type is UnionOrIntersectionType composite)
         {
-            foreach (var part in composite.Types)
+            foreach (var part in composite.TypesSpan)
                 if (!await StringIndexOnlyAsync(part, cancellation).ConfigureAwait(false))
                     return false;
             return true;
@@ -156,7 +156,7 @@ internal sealed class IndexedTypes(TypeContext context, TypeAlgebra algebra, Typ
                 var value = (flags & AccessFlags.Writing) != 0 ? await symbols.WriteAsync(property, cancellation).ConfigureAwait(false)
                     : await symbols.GetAsync(property, cancellation).ConfigureAwait(false);
                 return node is IndexedAccessTypeNode && ContainsMissing(value)
-                    ? await algebra.UnionAsync([value, context.UndefinedType], cancellation: cancellation).ConfigureAwait(false) : value;
+                    ? await algebra.UnionAsync(value, context.UndefinedType, cancellation: cancellation).ConfigureAwait(false) : value;
             }
             if (Parts(objectType).All(t => t is TypeReference { Target: TupleType }) && IndexSignatures.NumericName(name.Value))
             {
@@ -281,20 +281,24 @@ internal sealed class IndexedTypes(TypeContext context, TypeAlgebra algebra, Typ
     private ValueTask<Type> IncludeMissingAsync(Type type, AccessFlags flags, CancellationToken cancellation)
         =>
             (flags & AccessFlags.IncludeUndefined) != 0
-                ? algebra.UnionAsync([type, context.MissingType], cancellation: cancellation)
+                ? algebra.UnionAsync(type, context.MissingType, cancellation: cancellation)
                 : ValueTask.FromResult(type);
 
     private async ValueTask<Type?> TupleRestAsync(Type type, double position, bool includeMissing, CancellationToken cancellation)
-        => await algebra.MapAsync(type, async part =>
-        {
-            var tuple = (TupleType)((TypeReference)part).Target!;
-            var rest = await tuples.SliceElementAsync(
-                (TypeReference)part,
-                tuple.FixedLength,
-                cancellation: cancellation).ConfigureAwait(false);
-            return rest is null ? context.UndefinedType : includeMissing && position >= TotalFixed(tuple)
-                ? await algebra.UnionAsync([rest, context.MissingType], cancellation: cancellation).ConfigureAwait(false) : rest;
-        }, cancellation: cancellation).ConfigureAwait(false);
+        => await algebra.MapAsync(
+            type,
+            (Tuples: tuples, Context: context, Algebra: algebra, IncludeMissing: includeMissing, Position: position),
+            static async (state, part, token) =>
+            {
+                var tuple = (TupleType)((TypeReference)part).Target!;
+                var rest = await state.Tuples.SliceElementAsync(
+                    (TypeReference)part,
+                    tuple.FixedLength,
+                    cancellation: token).ConfigureAwait(false);
+                return rest is null ? state.Context.UndefinedType : state.IncludeMissing && state.Position >= TotalFixed(tuple)
+                    ? await state.Algebra.UnionAsync(rest, state.Context.MissingType, cancellation: token).ConfigureAwait(false) : rest;
+            },
+            cancellation: cancellation).ConfigureAwait(false);
 
     private async ValueTask<bool> KeyKindAsync(Type type, bool includeSymbol, CancellationToken cancellation)
     {
@@ -323,7 +327,7 @@ internal sealed class IndexedTypes(TypeContext context, TypeAlgebra algebra, Typ
         {
             var result = await SimplifyWorkerAsync(type, writing, cancellation).ConfigureAwait(false);
             if (result != type)
-                result = algebra.Filter(result, t => t != type);
+                result = algebra.FilterRemove(result, type);
             cancellation.ThrowIfCancellationRequested();
             simplified[key] = result;
             return result;
@@ -343,7 +347,7 @@ internal sealed class IndexedTypes(TypeContext context, TypeAlgebra algebra, Typ
         if (indexType is UnionType union)
         {
             var values = new List<Type>();
-            foreach (var index in union.Types)
+            foreach (var index in union.TypesSpan)
                 values.Add(
                     await host.SimplifyAsync(
                         await GetAsync(objectType, index, cancellation: cancellation).ConfigureAwait(false),
@@ -368,8 +372,10 @@ internal sealed class IndexedTypes(TypeContext context, TypeAlgebra algebra, Typ
         }
         if (objectType is MappedType mapping && await mapped.IsGenericAsync(mapping, cancellation).ConfigureAwait(false)
             && await mappedMembers.NameKindAsync(mapping, cancellation).ConfigureAwait(false) != MappedTypeNameTypeKind.Remapping)
-            return await algebra.MapAsync(await SubstituteMappedAsync(mapping, type.IndexType, cancellation).ConfigureAwait(false),
-                async part => await host.SimplifyAsync(part, writing, cancellation).ConfigureAwait(false),
+            return await algebra.MapAsync(
+                await SubstituteMappedAsync(mapping, type.IndexType, cancellation).ConfigureAwait(false),
+                (Host: host, Writing: writing),
+                static async (state, part, token) => await state.Host.SimplifyAsync(part, state.Writing, token).ConfigureAwait(false),
                 cancellation: cancellation).ConfigureAwait(false)
                 ?? context.NeverType;
         return type;
@@ -388,7 +394,7 @@ internal sealed class IndexedTypes(TypeContext context, TypeAlgebra algebra, Typ
             || objectType is IntersectionType && await keys.ShouldDeferAsync(objectType, cancellation: cancellation).ConfigureAwait(false))
             return null;
         var values = new List<Type>();
-        foreach (var part in composite.Types)
+        foreach (var part in composite.TypesSpan)
             values.Add(await host.SimplifyAsync(await GetAsync(part, indexType, cancellation: cancellation).ConfigureAwait(false),
                 writing, cancellation).ConfigureAwait(false));
         return writing
@@ -433,7 +439,7 @@ internal sealed class IndexedTypes(TypeContext context, TypeAlgebra algebra, Typ
                     }
         }
         return context.StrictNullChecks && optional
-            ? await algebra.UnionAsync([result, context.UndefinedOrMissingType], cancellation: cancellation).ConfigureAwait(false) : result;
+            ? await algebra.UnionAsync(result, context.UndefinedOrMissingType, cancellation: cancellation).ConfigureAwait(false) : result;
     }
 
     internal async ValueTask<bool> IsMappedGenericAccessAsync(IndexedAccessType type, CancellationToken cancellation = default)
@@ -456,7 +462,7 @@ internal sealed class IndexedTypes(TypeContext context, TypeAlgebra algebra, Typ
         if (type is UnionOrIntersectionType composite)
         {
             bool union = type is UnionType;
-            foreach (var part in composite.Types)
+            foreach (var part in composite.TypesSpan)
                 if (await JsLiteralAsync(part, cancellation).ConfigureAwait(false) != union)
                     return !union;
             return union;

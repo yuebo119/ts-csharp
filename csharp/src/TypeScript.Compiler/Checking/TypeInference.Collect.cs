@@ -4,6 +4,34 @@ namespace TypeScript.Compiler.Checking;
 
 internal sealed partial class TypeInference
 {
+    internal readonly struct VisitKey : IEquatable<VisitKey>
+    {
+        private readonly uint source, target, priority, flags;
+
+        public VisitKey(uint source, uint target, InferencePriority priority, bool contravariant, bool bivariant)
+        {
+            this.source = source;
+            this.target = target;
+            this.priority = (uint)priority;
+            flags = (contravariant ? 1u : 0u) | (bivariant ? 2u : 0u);
+        }
+
+        public bool Equals(VisitKey other) =>
+            source == other.source && target == other.target && priority == other.priority && flags == other.flags;
+
+        public override bool Equals(object? obj) => obj is VisitKey other && Equals(other);
+
+        public override int GetHashCode()
+        {
+            ulong hash = ((ulong)source << 32) | target;
+            hash ^= hash >> 30;
+            hash *= 0xBF58476D1CE4E5B9UL;
+            hash ^= hash >> 27;
+            uint mixed = (uint)hash ^ (priority * 0x9E3779B1u) ^ (flags * 0x85EBCA6Bu);
+            return (int)(mixed ^ (mixed >> 16));
+        }
+    }
+
     private sealed class State
     {
         internal InferenceContext Context = null!;
@@ -15,7 +43,7 @@ internal sealed partial class TypeInference
         internal bool Bivariant;
         internal Type? PropagationType;
         internal ExpandingFlags Expanding;
-        internal Dictionary<(uint Source, uint Target, InferencePriority Priority, bool Contravariant, bool Bivariant), InferencePriority> Visited { get; } = [];
+        internal VisitMap Visited { get; } = new();
         internal List<Type> Sources { get; } = [];
         internal List<Type> Targets { get; } = [];
 
@@ -30,7 +58,7 @@ internal sealed partial class TypeInference
             Bivariant = false;
             PropagationType = null;
             Expanding = 0;
-            if (Visited.Count != 0) Visited.Clear();
+            Visited.Clear();
             if (Sources.Count != 0) Sources.Clear();
             if (Targets.Count != 0) Targets.Clear();
         }
@@ -48,7 +76,7 @@ internal sealed partial class TypeInference
         try
         {
             cancellation.ThrowIfCancellationRequested();
-            await FromAsync(state, source, target, cancellation).ConfigureAwait(false);
+            await FromRootAsync(state, source, target, cancellation).ConfigureAwait(false);
             cancellation.ThrowIfCancellationRequested();
         }
         finally
@@ -57,11 +85,22 @@ internal sealed partial class TypeInference
         }
     }
 
-    private async ValueTask FromAsync(State state, Type source, Type target, CancellationToken cancellation)
+    private ValueTask FromAsync(State state, Type source, Type target, CancellationToken cancellation)
     {
-        Diagnostics.StackSampler.MaybeSample();
-        await Task.CompletedTask.ConfigureAwait(RuntimeHelpers.TryEnsureSufficientExecutionStack()
-            ? ConfigureAwaitOptions.None : ConfigureAwaitOptions.ForceYielding);
+        if (Diagnostics.CompilationCapture.StackGuard() != ConfigureAwaitOptions.None)
+            return FromYieldedAsync(state, source, target, cancellation);
+        return FromCoreAsync(state, source, target, cancellation);
+    }
+
+    private async ValueTask FromYieldedAsync(State state, Type source, Type target, CancellationToken cancellation)
+    {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        await FromCoreAsync(state, source, target, cancellation).ConfigureAwait(false);
+    }
+
+    private async ValueTask FromCoreAsync(State state, Type source, Type target, CancellationToken cancellation)
+    {
+        unchecked { inferMemo.Steps++; }
         cancellation.ThrowIfCancellationRequested();
         // 命中了缓存的「能否包含类型变量」判定时不必等待，省掉一次 async 调用；未命中回落到内核。
         bool couldContain = variables.CachedCouldContain(target)
@@ -90,7 +129,7 @@ internal sealed partial class TypeInference
         }
         if (source == target && source is UnionOrIntersectionType same)
         {
-            foreach (var part in same.Types)
+            foreach (var part in same.TypesSpan)
                 await FromAsync(state, part, part, cancellation).ConfigureAwait(false);
             return;
         }
@@ -148,21 +187,15 @@ internal sealed partial class TypeInference
                         return;
                     if (state.Priority < info.Priority)
                     {
-                        if (info.Candidates.Count != 0)
-                            info.Candidates.Clear();
-                        if (info.ContraCandidates.Count != 0)
-                            info.ContraCandidates.Clear();
+                        if (info.CandidateCount != 0 || info.ContraCandidateCount != 0)
+                            info.ClearCandidates();
                         info.TopLevel = true;
                         info.Priority = state.Priority;
                     }
                     if (state.Priority == info.Priority)
                     {
-                        var candidates = state.Contravariant && !state.Bivariant ? info.ContraCandidates : info.Candidates;
-                        if (!candidates.Contains(candidate))
-                        {
-                            candidates.Add(candidate);
+                        if (info.TryAddCandidate(state.Contravariant && !state.Bivariant, candidate))
                             state.Context.ClearCached();
-                        }
                     }
                     if ((state.Priority & InferencePriority.ReturnType) == 0 && target is TypeParameter && info.TopLevel
                         && !await TopLevelAsync(state.OriginalTarget, target, cancellation).ConfigureAwait(false))
@@ -213,8 +246,7 @@ internal sealed partial class TypeInference
         {
             await FromAsync(state, substitution.BaseType, target, cancellation).ConfigureAwait(false);
             var substitute = NoInfer(source) ? substitution.BaseType
-                : await algebra.IntersectionAsync(
-                    [substitution.Constraint, substitution.BaseType],
+                : await algebra.IntersectionAsync(substitution.Constraint, substitution.BaseType,
                     cancellation: cancellation).ConfigureAwait(false);
             await PriorityAsync(state, substitute, target, InferencePriority.SubstituteSource, cancellation).ConfigureAwait(false);
         }
@@ -224,7 +256,7 @@ internal sealed partial class TypeInference
             await MultipleAsync(state, source, composite.Types, composite.Flags, cancellation).ConfigureAwait(false);
         else if (source is UnionType union)
         {
-            foreach (var part in union.Types)
+            foreach (var part in union.TypesSpan)
                 await FromAsync(state, part, target, cancellation).ConfigureAwait(false);
         }
         else if (target is TemplateLiteralType template)
@@ -284,13 +316,13 @@ internal sealed partial class TypeInference
     private async ValueTask OnceCoreAsync(State state, Type source, Type target, OnceKind kind, ConditionalType? conditional,
         MappedType? sourceMap, MappedType? targetMap, CancellationToken cancellation)
     {
-        var key = (source.Id, target.Id, state.Priority, state.Contravariant, state.Bivariant);
+        var key = new VisitKey(source.Id, target.Id, state.Priority, state.Contravariant, state.Bivariant);
         if (state.Visited.TryGetValue(key, out var previous))
         {
             state.InferencePriority = Min(state.InferencePriority, previous);
             return;
         }
-        state.Visited[key] = InferencePriority.Circularity;
+        state.Visited.Set(key, InferencePriority.Circularity);
         var priority = state.InferencePriority;
         var expanding = state.Expanding;
         state.InferencePriority = InferencePriority.MaxValue;
@@ -331,7 +363,7 @@ internal sealed partial class TypeInference
             }
             else
                 state.InferencePriority = InferencePriority.Circularity;
-            state.Visited[key] = state.InferencePriority;
+            state.Visited.Set(key, state.InferencePriority);
         }
         finally
         {

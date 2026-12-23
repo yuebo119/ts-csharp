@@ -221,12 +221,10 @@ internal sealed class MappedMembers(TypeContext context, TypeAlgebra algebra, Ty
                         if (members.TryGetValue(propertyName, out var existing))
                         {
                             var values = links.Values.Get(existing);
-                            values.NameType = await algebra.UnionAsync(
-                                [values.NameType!, name],
+                            values.NameType = await algebra.UnionAsync(values.NameType!, name,
                                 cancellation: cancellation).ConfigureAwait(false);
                             var mappedLinks = links.MappedSymbols.Get(existing);
-                            mappedLinks.KeyType = await algebra.UnionAsync(
-                                [mappedLinks.KeyType!, key],
+                            mappedLinks.KeyType = await algebra.UnionAsync(mappedLinks.KeyType!, key,
                                 cancellation: cancellation).ConfigureAwait(false);
                             continue;
                         }
@@ -386,10 +384,9 @@ internal sealed class MappedMembers(TypeContext context, TypeAlgebra algebra, Ty
             var current = indexes[i];
             if (current.KeyType != next.KeyType)
                 continue;
-            var value = union ? await algebra.UnionAsync(
-                [current.ValueType, next.ValueType],
+            var value = union ? await algebra.UnionAsync(current.ValueType, next.ValueType,
                 cancellation: cancellation).ConfigureAwait(false)
-                : await algebra.IntersectionAsync([current.ValueType, next.ValueType], cancellation: cancellation).ConfigureAwait(false);
+                : await algebra.IntersectionAsync(current.ValueType, next.ValueType, cancellation: cancellation).ConfigureAwait(false);
             indexes[i] = context.NewIndexInfo(current.KeyType, value,
                 union ? current.IsReadonly || next.IsReadonly : current.IsReadonly && next.IsReadonly);
             return;
@@ -409,7 +406,7 @@ internal sealed class MappedMembers(TypeContext context, TypeAlgebra algebra, Ty
                 return true;
             if (current is IntersectionType intersection
                 && await mapped.GenericFlagsAsync(current, cancellation).ConfigureAwait(false) == 0)
-                foreach (var part in intersection.Types)
+                foreach (var part in intersection.TypesSpan)
                     pending.Push(part);
         }
         return false;

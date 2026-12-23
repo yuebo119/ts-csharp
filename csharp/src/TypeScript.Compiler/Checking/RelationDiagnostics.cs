@@ -137,7 +137,7 @@ internal sealed class RelationDiagnostics(TypeContext context, TypeRelations rel
             if ((part.Flags & TypeFlags.Conditional) != 0)
                 return true;
             else if (part is IntersectionType intersection)
-                foreach (var item in intersection.Types)
+                foreach (var item in intersection.TypesSpan)
                     pending.Push(item);
         return false;
     }

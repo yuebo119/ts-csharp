@@ -253,7 +253,7 @@ public sealed partial class CompilerProgram
     // TSHARP_PARSE_CONCURRENCY allows an A/B over wider caps.
     private static int DefaultParseConcurrency() =>
         int.TryParse(Environment.GetEnvironmentVariable("TSHARP_PARSE_CONCURRENCY"), out int configured) && configured > 0
-            ? configured : 4;
+            ? configured : Math.Clamp(Environment.ProcessorCount, 4, 16);
 
     private sealed partial class Builder
     {

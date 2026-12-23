@@ -75,7 +75,7 @@ internal sealed partial class Checker
         globalImportAttributes ??= await program.Globals.GetAsync(Utf8Literals.ImportAttributes, 0, true, cancellation);
         if (globalImportAttributes != context.EmptyObjectType)
             await RelationDiagnostics.CheckAsync(await ImportAttributesExpressionAsync(node, cancellation),
-                await Algebra.UnionAsync([globalImportAttributes, context.UndefinedType], cancellation: cancellation),
+                await Algebra.UnionAsync(globalImportAttributes, context.UndefinedType, cancellation: cancellation),
                 RelationKind.Assignable,
                 node, null, DiagnosticCode.Type0IsNotAssignableToType1, cancellation);
         bool typeOnly = declaration is ImportTypeNode

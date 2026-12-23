@@ -13,7 +13,7 @@ internal sealed class BestMatchingTypes(TypeDiscrimination discrimination, TypeR
             cancellation).ConfigureAwait(false) is { } match)
             return match;
         if ((source.ObjectFlags & (ObjectFlags.Reference | ObjectFlags.Anonymous)) != 0)
-            foreach (var part in target.Types)
+            foreach (var part in target.TypesSpan)
             {
                 if ((part.Flags & TypeFlags.Object) == 0)
                     continue;
@@ -26,32 +26,30 @@ internal sealed class BestMatchingTypes(TypeDiscrimination discrimination, TypeR
         if ((source.ObjectFlags & ObjectFlags.ObjectLiteral) != 0)
         {
             bool anyArray = false;
-            foreach (var part in target.Types)
+            foreach (var part in target.TypesSpan)
                 if (await arrays.ArrayLikeAsync(part, cancellation).ConfigureAwait(false))
                 {
                     anyArray = true;
                     break;
                 }
             if (anyArray)
-                foreach (var part in target.Types)
+                foreach (var part in target.TypesSpan)
                     if (!await arrays.ArrayLikeAsync(part, cancellation).ConfigureAwait(false))
                         return part;
         }
         foreach (bool construct in new[] { false, true })
             if ((await calls.SignaturesAsync(source, construct, cancellation).ConfigureAwait(false)).Count != 0)
-                foreach (var part in target.Types)
+                foreach (var part in target.TypesSpan)
                     if ((await calls.SignaturesAsync(part, construct, cancellation).ConfigureAwait(false)).Count != 0)
                         return part;
         Type? best = null;
         int count = 0;
         if ((source.Flags & (TypeFlags.Primitive | TypeFlags.InstantiablePrimitive)) == 0)
-            foreach (var part in target.Types)
+            foreach (var part in target.TypesSpan)
             {
                 if ((part.Flags & (TypeFlags.Primitive | TypeFlags.InstantiablePrimitive)) != 0)
                     continue;
-                var overlap = await algebra.IntersectionAsync(
-                    [await keys.GetAsync(source, cancellation: cancellation).ConfigureAwait(false),
-                    await keys.GetAsync(part, cancellation: cancellation).ConfigureAwait(false)],
+                var overlap = await algebra.IntersectionAsync(await keys.GetAsync(source, cancellation: cancellation).ConfigureAwait(false), await keys.GetAsync(part, cancellation: cancellation).ConfigureAwait(false),
                     cancellation: cancellation).ConfigureAwait(false);
                 if ((overlap.Flags & TypeFlags.Index) != 0)
                     return part;

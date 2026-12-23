@@ -45,7 +45,7 @@ internal sealed partial class Checker
             && (type.Flags & TypeFlags.UniqueESSymbol) != 0) flags |= NodeBuilderFlags.AllowUniqueESSymbolType;
         if (node is ParameterDeclarationNode parameter && node.BindingSymbol is not null
             && await ParameterRequiresImplicitUndefinedAsync(parameter, enclosing, cancellation))
-            type = await Algebra.UnionAsync([context.UndefinedType, type], UnionReduction.None, cancellation: cancellation);
+            type = await Algebra.UnionAsync(context.UndefinedType, type, UnionReduction.None, cancellation: cancellation);
         return await MinimizedAnnotationWorkerAsync(type, enclosing, flags, emitContext, symbols, cancellation);
     }, cancellation), cancellation), cancellation);
 

@@ -11,7 +11,7 @@ namespace TypeScript.Compiler.Checking;
 internal sealed class TypeOrder : IComparer<Type>, IComparer<Symbol>
 {
     private readonly Dictionary<SourceFileNode, int> files = new(IdentityKeyComparer<SourceFileNode>.Instance);
-    private Stack<Part>? reusableParts;
+    private WorkStack? reusableParts;
 
     internal TypeOrder(IEnumerable<SourceFileNode> sourceFiles)
     {
@@ -30,7 +30,67 @@ internal sealed class TypeOrder : IComparer<Type>, IComparer<Symbol>
         Result
     }
 
-    private readonly record struct Part(PartKind Kind, object? Left, object? Right, int Result = 0);
+    private sealed class WorkStack
+    {
+        internal PartKind[] Kinds = new PartKind[16];
+        internal object?[] Lefts = new object?[16];
+        internal object?[] Rights = new object?[16];
+        internal int[] Results = new int[16];
+        internal int Count;
+    }
+
+    private static void Push(WorkStack stack, PartKind kind) => Push(stack, kind, null, null, 0);
+
+    private static void Push(WorkStack stack, PartKind kind, object? left, object? right) =>
+        Push(stack, kind, left, right, 0);
+
+    private static void Push(WorkStack stack, PartKind kind, object? left, object? right, int result)
+    {
+        int count = stack.Count;
+        if (count == stack.Kinds.Length)
+        {
+            int length = count * 2;
+            Array.Resize(ref stack.Kinds, length);
+            Array.Resize(ref stack.Lefts, length);
+            Array.Resize(ref stack.Rights, length);
+            Array.Resize(ref stack.Results, length);
+        }
+        stack.Kinds[count] = kind;
+        stack.Lefts[count] = left;
+        stack.Rights[count] = right;
+        stack.Results[count] = result;
+        stack.Count = count + 1;
+    }
+
+    private static bool TryPop(WorkStack stack, out PartKind kind, out object? left, out object? right, out int result)
+    {
+        int count = stack.Count;
+        if (count == 0)
+        {
+            kind = default;
+            left = right = null;
+            result = 0;
+            return false;
+        }
+        count--;
+        kind = stack.Kinds[count];
+        left = stack.Lefts[count];
+        right = stack.Rights[count];
+        result = stack.Results[count];
+        stack.Kinds[count] = default;
+        stack.Lefts[count] = null;
+        stack.Rights[count] = null;
+        stack.Results[count] = 0;
+        stack.Count = count;
+        return true;
+    }
+
+    private static void Clear(WorkStack stack)
+    {
+        Array.Clear(stack.Lefts, 0, stack.Count);
+        Array.Clear(stack.Rights, 0, stack.Count);
+        stack.Count = 0;
+    }
 
     public int Compare(Type? left, Type? right)
     {
@@ -53,57 +113,57 @@ internal sealed class TypeOrder : IComparer<Type>, IComparer<Symbol>
             int result = CompareLiteralValues(a, b);
             return result != 0 ? result : a.Id.CompareTo(b.Id);
         }
-        var pending = Interlocked.Exchange(ref reusableParts, null) ?? new Stack<Part>();
+        var pending = Interlocked.Exchange(ref reusableParts, null) ?? new WorkStack();
         try
         {
             return CompareCore(left, right, pending);
         }
         finally
         {
-            pending.Clear();
+            Clear(pending);
             Interlocked.CompareExchange(ref reusableParts, pending, null);
         }
     }
 
-    private int CompareCore(Type? left, Type? right, Stack<Part> pending)
+    private int CompareCore(Type? left, Type? right, WorkStack pending)
     {
-        pending.Push(new(PartKind.Type, left, right));
-        while (pending.TryPop(out var part))
+        Push(pending, PartKind.Type, left, right);
+        while (TryPop(pending, out var partKind, out var partLeft, out var partRight, out var pendingResult))
         {
-            if (part.Kind == PartKind.Result)
+            if (partKind == PartKind.Result)
             {
-                if (part.Result != 0)
-                    return part.Result;
+                if (pendingResult != 0)
+                    return pendingResult;
                 continue;
             }
-            if (ReferenceEquals(part.Left, part.Right))
+            if (ReferenceEquals(partLeft, partRight))
                 continue;
             int result;
-            switch (part.Kind)
+            switch (partKind)
             {
                 case PartKind.Type:
-                    if (part.Left is null)
+                    if (partLeft is null)
                         return -1;
-                    if (part.Right is null)
+                    if (partRight is null)
                         return 1;
-                    var a = (Type)part.Left;
-                    var b = (Type)part.Right;
+                    var a = (Type)partLeft;
+                    var b = (Type)partRight;
                     a.Context.RequireOwned(b);
                     result = SortFlags(a).CompareTo(SortFlags(b));
                     if (result != 0)
                         return result;
-                    pending.Push(new(PartKind.TypeId, a, b));
-                    pending.Push(new(PartKind.Structure, a, b));
-                    pending.Push(new(PartKind.Names, a, b));
+                    Push(pending, PartKind.TypeId, a, b);
+                    Push(pending, PartKind.Structure, a, b);
+                    Push(pending, PartKind.Names, a, b);
                     break;
                 case PartKind.TypeId:
-                    return ((Type)part.Left!).Id.CompareTo(((Type)part.Right!).Id);
+                    return ((Type)partLeft!).Id.CompareTo(((Type)partRight!).Id);
                 case PartKind.Names:
-                    a = (Type)part.Left!;
-                    b = (Type)part.Right!;
+                    a = (Type)partLeft!;
+                    b = (Type)partRight!;
                     Symbol? sa = NameSymbol(a), sb = NameSymbol(b);
                     if (sa == sb)
-                        pending.Push(new(PartKind.Types, a.Alias?.TypeArguments, b.Alias?.TypeArguments));
+                        Push(pending, PartKind.Types, a.Alias?.TypeArguments, b.Alias?.TypeArguments);
                     else
                     {
                         if (sa is null)
@@ -119,41 +179,41 @@ internal sealed class TypeOrder : IComparer<Type>, IComparer<Symbol>
                     }
                     break;
                 case PartKind.Types:
-                    var ta = (IReadOnlyList<Type>?)part.Left ?? [];
-                    var tb = (IReadOnlyList<Type>?)part.Right ?? [];
+                    var ta = (IReadOnlyList<Type>?)partLeft ?? [];
+                    var tb = (IReadOnlyList<Type>?)partRight ?? [];
                     if (ta.Count != tb.Count)
                         return ta.Count.CompareTo(tb.Count);
                     for (int i = ta.Count - 1; i >= 0; i--)
-                        pending.Push(new(PartKind.Type, ta[i], tb[i]));
+                        Push(pending, PartKind.Type, ta[i], tb[i]);
                     break;
                 case PartKind.Mappers:
-                    if (part.Left is null)
+                    if (partLeft is null)
                         return 1;
-                    if (part.Right is null)
+                    if (partRight is null)
                         return -1;
-                    var ma = (TypeMapper)part.Left;
-                    var mb = (TypeMapper)part.Right;
+                    var ma = (TypeMapper)partLeft;
+                    var mb = (TypeMapper)partRight;
                     result = ma.Kind.CompareTo(mb.Kind);
                     if (result != 0)
                         return result;
                     switch (ma.Kind)
                     {
                         case TypeMapperKind.Simple:
-                            pending.Push(new(PartKind.Type, ma.Single.Target, mb.Single.Target));
-                            pending.Push(new(PartKind.Type, ma.Single.Source, mb.Single.Source));
+                            Push(pending, PartKind.Type, ma.Single.Target, mb.Single.Target);
+                            Push(pending, PartKind.Type, ma.Single.Source, mb.Single.Source);
                             break;
                         case TypeMapperKind.Array:
-                            pending.Push(new(PartKind.Types, ma.Targets, mb.Targets));
-                            pending.Push(new(PartKind.Types, ma.Sources, mb.Sources));
+                            Push(pending, PartKind.Types, ma.Targets, mb.Targets);
+                            Push(pending, PartKind.Types, ma.Sources, mb.Sources);
                             break;
                         case TypeMapperKind.Merged:
-                            pending.Push(new(PartKind.Mappers, ma.Parts.Second, mb.Parts.Second));
-                            pending.Push(new(PartKind.Mappers, ma.Parts.First, mb.Parts.First));
+                            Push(pending, PartKind.Mappers, ma.Parts.Second, mb.Parts.Second);
+                            Push(pending, PartKind.Mappers, ma.Parts.First, mb.Parts.First);
                             break;
                     }
                     break;
                 case PartKind.Structure:
-                    result = Structure((Type)part.Left!, (Type)part.Right!, pending);
+                    result = Structure((Type)partLeft!, (Type)partRight!, pending);
                     if (result != 0)
                         return result;
                     break;
@@ -162,7 +222,7 @@ internal sealed class TypeOrder : IComparer<Type>, IComparer<Symbol>
         return 0;
     }
 
-    private int Structure(Type a, Type b, Stack<Part> pending)
+    private int Structure(Type a, Type b, WorkStack pending)
     {
         // Boolean is also a union, but is ordered with the singleton types.
         if ((a.Flags & TypeFlags.Singleton) != 0)
@@ -201,13 +261,13 @@ internal sealed class TypeOrder : IComparer<Type>, IComparer<Symbol>
                             return result;
                     }
                     if (ra.Node is null && rb.Node is null)
-                        pending.Push(new(PartKind.Types, ra.ResolvedTypeArguments, rb.ResolvedTypeArguments));
+                        Push(pending, PartKind.Types, ra.ResolvedTypeArguments, rb.ResolvedTypeArguments);
                     else
                     {
                         result = CompareNodes(ra.Node, rb.Node);
                         if (result != 0)
                             return result;
-                        pending.Push(new(PartKind.Mappers, ra.Mapper, rb.Mapper));
+                        Push(pending, PartKind.Mappers, ra.Mapper, rb.Mapper);
                     }
                 }
                 else if (ar)
@@ -226,29 +286,29 @@ internal sealed class TypeOrder : IComparer<Type>, IComparer<Symbol>
                         ma = ma?.Parts.Second;
                         mb = mb?.Parts.Second;
                     }
-                    pending.Push(new(PartKind.Mappers, ma, mb));
+                    Push(pending, PartKind.Mappers, ma, mb);
                     if (oa is ReverseMappedType reverseA)
                     {
                         var reverseB = (ReverseMappedType)ob;
-                        pending.Push(new(PartKind.Type, reverseA.ConstraintType, reverseB.ConstraintType));
-                        pending.Push(new(PartKind.Type, reverseA.MappedType, reverseB.MappedType));
-                        pending.Push(new(PartKind.Type, reverseA.Source, reverseB.Source));
+                        Push(pending, PartKind.Type, reverseA.ConstraintType, reverseB.ConstraintType);
+                        Push(pending, PartKind.Type, reverseA.MappedType, reverseB.MappedType);
+                        Push(pending, PartKind.Type, reverseA.Source, reverseB.Source);
                     }
                 }
                 break;
             case UnionType ua:
                 var ub = (UnionType)b;
                 if (ua.Origin is null && ub.Origin is null)
-                    pending.Push(new(PartKind.Types, ua.Types, ub.Types));
+                    Push(pending, PartKind.Types, ua.Types, ub.Types);
                 else if (ua.Origin is null)
                     return 1;
                 else if (ub.Origin is null)
                     return -1;
                 else
-                    pending.Push(new(PartKind.Type, ua.Origin, ub.Origin));
+                    Push(pending, PartKind.Type, ua.Origin, ub.Origin);
                 break;
             case IntersectionType ia:
-                pending.Push(new(PartKind.Types, ia.Types, ((IntersectionType)b).Types));
+                Push(pending, PartKind.Types, ia.Types, ((IntersectionType)b).Types);
                 break;
             case LiteralType when (a.Flags & TypeFlags.EnumLike) != 0:
             case UniqueSymbolType:
@@ -258,25 +318,25 @@ internal sealed class TypeOrder : IComparer<Type>, IComparer<Symbol>
                 return CompareLiteralValues(la, (LiteralType)b);
             case IndexType xa:
                 var xb = (IndexType)b;
-                pending.Push(new(PartKind.Result, null, null, xa.IndexFlags.CompareTo(xb.IndexFlags)));
-                pending.Push(new(PartKind.Type, xa.Target, xb.Target));
+                Push(pending, PartKind.Result, null, null, xa.IndexFlags.CompareTo(xb.IndexFlags));
+                Push(pending, PartKind.Type, xa.Target, xb.Target);
                 break;
             case IndexedAccessType aa:
                 var ab = (IndexedAccessType)b;
-                pending.Push(new(PartKind.Type, aa.IndexType, ab.IndexType));
-                pending.Push(new(PartKind.Type, aa.ObjectType, ab.ObjectType));
+                Push(pending, PartKind.Type, aa.IndexType, ab.IndexType);
+                Push(pending, PartKind.Type, aa.ObjectType, ab.ObjectType);
                 break;
             case ConditionalType ca:
                 var cb = (ConditionalType)b;
                 result = CompareNodes(ca.Root.Node, cb.Root.Node);
                 if (result != 0)
                     return result;
-                pending.Push(new(PartKind.Mappers, ca.Mapper, cb.Mapper));
+                Push(pending, PartKind.Mappers, ca.Mapper, cb.Mapper);
                 break;
             case SubstitutionType sa:
                 var sb = (SubstitutionType)b;
-                pending.Push(new(PartKind.Type, sa.Constraint, sb.Constraint));
-                pending.Push(new(PartKind.Type, sa.BaseType, sb.BaseType));
+                Push(pending, PartKind.Type, sa.Constraint, sb.Constraint);
+                Push(pending, PartKind.Type, sa.BaseType, sb.BaseType);
                 break;
             case TemplateLiteralType ta:
                 var tb = (TemplateLiteralType)b;
@@ -288,10 +348,10 @@ internal sealed class TypeOrder : IComparer<Type>, IComparer<Symbol>
                 }
                 if (ta.Texts.Count != tb.Texts.Count)
                     return ta.Texts.Count.CompareTo(tb.Texts.Count);
-                pending.Push(new(PartKind.Types, ta.Types, tb.Types));
+                Push(pending, PartKind.Types, ta.Types, tb.Types);
                 break;
             case StringMappingType ma:
-                pending.Push(new(PartKind.Type, ma.Target, ((StringMappingType)b).Target));
+                Push(pending, PartKind.Type, ma.Target, ((StringMappingType)b).Target);
                 break;
         }
         return 0;

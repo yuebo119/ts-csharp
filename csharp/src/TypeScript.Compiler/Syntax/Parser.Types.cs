@@ -461,7 +461,8 @@ public sealed partial class Parser
                 return Finish(factory.NewParenthesizedTypeNode(inner), start);
             case K.OpenBracketToken:
                 Next();
-                NodeList elements = await DelimitedCore(K.CloseBracketToken, TupleElementCore).ConfigureAwait(false);
+                NodeList elements = await DelimitedCore(this, K.CloseBracketToken,
+                    static parser => parser.TupleElementCore()).ConfigureAwait(false);
                 Expected(K.CloseBracketToken);
                 return Finish(factory.NewTupleTypeNode(elements), start);
             case K.OpenBraceToken:
@@ -469,8 +470,9 @@ public sealed partial class Parser
                     return await MappedTypeCore().ConfigureAwait(false);
                 Next();
                 NodeList members = await ListCore(
+                    this,
                     K.CloseBraceToken,
-                    () => TypeMemberCore(false),
+                    static parser => parser.TypeMemberCore(false),
                     typeMembers: true).ConfigureAwait(false);
                 Expected(K.CloseBraceToken);
                 return Finish(factory.NewTypeLiteralNode(members), start);
@@ -568,8 +570,11 @@ public sealed partial class Parser
         if (!allowLineBreak && LineBreak || (rescan ? scanner.RescanLessThanToken() : Token) != K.LessThanToken)
             return null;
         Next();
-        NodeList args = await DelimitedCore(K.GreaterThanToken, TypeCore,
-            stop: () => Token != K.CommaToken && !StartsType()).ConfigureAwait(false);
+        NodeList args = await DelimitedCore(
+            this,
+            K.GreaterThanToken,
+            static parser => parser.TypeCore(),
+            stop: static parser => parser.Token != K.CommaToken && !parser.StartsType()).ConfigureAwait(false);
         bool closed = Expected(K.GreaterThanToken);
         return requireClose && !closed ? null : args;
     }
@@ -600,8 +605,12 @@ public sealed partial class Parser
     {
         await ParseStack;
         Expected(K.OpenBracketToken);
-        NodeList parameters = await DelimitedCore(K.CloseBracketToken, () => ParameterCore(),
-            startsElement: StartsParameter, reportInvalidElement: ParameterExpected).ConfigureAwait(false);
+        NodeList parameters = await DelimitedCore(
+            this,
+            K.CloseBracketToken,
+            static parser => parser.ParameterCore(),
+            startsElement: static parser => parser.StartsParameter(),
+            reportInvalidElement: static parser => parser.ParameterExpected()).ConfigureAwait(false);
         Expected(K.CloseBracketToken);
         SyntaxNode? type = await AnnotationCore().ConfigureAwait(false);
         MemberSemicolon();
@@ -637,9 +646,12 @@ public sealed partial class Parser
         await ParseStack;
         if (!Take(K.LessThanToken))
             return null;
-        NodeList parameters = await DelimitedCore(K.GreaterThanToken, TypeParameterCore,
-            stop: () => Token is K.OpenParenToken or K.OpenBraceToken or K.ExtendsKeyword,
-            startsElement: () => IsIdentifier || Token is K.InKeyword or K.ConstKeyword,
+        NodeList parameters = await DelimitedCore(
+            this,
+            K.GreaterThanToken,
+            static parser => parser.TypeParameterCore(),
+            stop: static parser => parser.Token is K.OpenParenToken or K.OpenBraceToken or K.ExtendsKeyword,
+            startsElement: static parser => parser.IsIdentifier || parser.Token is K.InKeyword or K.ConstKeyword,
             elementExpected: Messages.Type_parameter_declaration_expected).ConfigureAwait(false);
         Expected(K.GreaterThanToken);
         return parameters;
@@ -671,9 +683,12 @@ public sealed partial class Parser
             if (!Expected(K.OpenParenToken))
                 return new([], Pos, Pos, true);
             NodeList list = await DelimitedCore(
+                (Parser: this, Saved: saved & NodeFlags.AwaitContext),
                 K.CloseParenToken,
-                () => ParameterCore(saved & NodeFlags.AwaitContext), stop: () => Token == K.CloseBracketToken,
-                startsElement: StartsParameter, reportInvalidElement: ParameterExpected).ConfigureAwait(false);
+                static state => state.Parser.ParameterCore(state.Saved),
+                stop: static state => state.Parser.Token == K.CloseBracketToken,
+                startsElement: static state => state.Parser.StartsParameter(),
+                reportInvalidElement: static state => state.Parser.ParameterExpected()).ConfigureAwait(false);
             if (!Expected(K.CloseParenToken) && requireComplete)
                 return new([], list.Pos, list.End, true);
             return list;
@@ -857,8 +872,9 @@ public sealed partial class Parser
         SyntaxNode? type = await AnnotationCore().ConfigureAwait(false);
         Semicolon();
         NodeList members = await ListCore(
+            this,
             K.CloseBraceToken,
-            () => TypeMemberCore(false),
+            static parser => parser.TypeMemberCore(false),
             typeMembers: true).ConfigureAwait(false);
         Expected(K.CloseBraceToken);
         return Finish(factory.NewMappedTypeNode(readOnly, parameter, nameType, question, type, members), start);

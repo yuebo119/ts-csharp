@@ -43,13 +43,17 @@ internal sealed class FunctionThis(CheckerSymbols symbols, FunctionContexts func
             var current = contextual;
             while (current is not null)
             {
-                var type = await algebra.MapAsync(current, async part =>
-                {
-                    foreach (var candidate in part is IntersectionType intersection ? intersection.Types : [part])
-                        if (candidate is TypeReference reference && reference.Target == host.GlobalThisMarker)
-                            return (await host.TypeArgumentsAsync(reference, cancellation).ConfigureAwait(false))[0];
-                    return null;
-                }, cancellation: cancellation).ConfigureAwait(false);
+                var type = await algebra.MapAsync(
+                    current,
+                    host,
+                    static async (h, part, token) =>
+                    {
+                        foreach (var candidate in part is IntersectionType intersection ? intersection.Types : [part])
+                            if (candidate is TypeReference reference && reference.Target == h.GlobalThisMarker)
+                                return (await h.TypeArgumentsAsync(reference, token).ConfigureAwait(false))[0];
+                        return null;
+                    },
+                    cancellation: cancellation).ConfigureAwait(false);
                 if (type is not null)
                     return await instantiation.InstantiateAsync(
                         type,

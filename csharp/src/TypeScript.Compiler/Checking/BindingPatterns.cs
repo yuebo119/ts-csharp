@@ -141,7 +141,7 @@ internal sealed class BindingPatterns(TypeContext context, CheckerLinks links, T
             if (!VariableTypes.Constant(element) && !VariableTypes.Readonly(element))
                 type = await widening.LiteralAsync(type, cancellation).ConfigureAwait(false);
             return context.StrictNullChecks
-                ? await algebra.UnionAsync([type, context.UndefinedType], cancellation: cancellation).ConfigureAwait(false) : type;
+                ? await algebra.UnionAsync(type, context.UndefinedType, cancellation: cancellation).ConfigureAwait(false) : type;
         }
         if (element.Name is BindingPatternNode nested)
             return await GetAsync(nested, includePattern, reportErrors, cancellation).ConfigureAwait(false);

@@ -8,32 +8,52 @@ namespace TypeScript.Compiler.Checking;
 
 internal sealed partial class Checker
 {
+    private SyntaxNode[] conditionPending = new SyntaxNode[16];
+    private int conditionPendingCount;
+
+    private void PushCondition(SyntaxNode node)
+    {
+        if (conditionPendingCount == conditionPending.Length)
+            Array.Resize(ref conditionPending, conditionPending.Length * 2);
+        conditionPending[conditionPendingCount++] = node;
+    }
+
+    private void RestoreConditionPending(int start)
+    {
+        while (conditionPendingCount > start)
+            conditionPending[--conditionPendingCount] = null!;
+    }
+
     private async ValueTask CheckKnownConditionAsync(Type type, SyntaxNode expression, SyntaxNode? body, CancellationToken cancellation)
     {
-        var pending = new Stack<SyntaxNode>();
-        pending.Push(expression);
-        while (pending.TryPop(out var condition))
+        int pendingStart = conditionPendingCount;
+        PushCondition(expression);
+        try
         {
+        while (conditionPendingCount > pendingStart)
+        {
+            var condition = conditionPending[--conditionPendingCount];
+            conditionPending[conditionPendingCount] = null!;
             cancellation.ThrowIfCancellationRequested();
             condition = MemberAccessRules.SkipParentheses(condition);
             var location = LogicalCondition(condition)
                 ? MemberAccessRules.SkipParentheses(((BinaryExpressionNode)condition).Right!)
                 : condition;
             if (condition is BinaryExpressionNode { OperatorToken.Kind: SyntaxKind.BarBarToken or SyntaxKind.QuestionQuestionToken } chain)
-                pending.Push(chain.Left!);
+                PushCondition(chain.Left!);
             if (ModuleExportsAccess(location))
                 continue;
             if (LogicalCondition(location))
             {
-                pending.Push(location);
+                PushCondition(location);
                 continue;
             }
             var current = location == condition
                 ? type
                 : await Expressions.CheckAsync(location, cancellation: cancellation).ConfigureAwait(false);
             if ((current.Flags & TypeFlags.EnumLiteral) != 0 && location is PropertyAccessExpressionNode enumAccess
-                && (links.SymbolNodes.TryGet(enumAccess.Expression!)?.ResolvedSymbol?.Flags & SymbolFlags.Enum) != 0
-                && links.SymbolNodes.TryGet(enumAccess.Expression!)?.ResolvedSymbol is not null)
+                && (links.SymbolNodes.ResolvedSymbol(enumAccess.Expression!)?.Flags & SymbolFlags.Enum) != 0
+                && links.SymbolNodes.ResolvedSymbol(enumAccess.Expression!) is not null)
             {
                 Error(
                     location,
@@ -77,6 +97,11 @@ internal sealed partial class Checker
                     MissingAwaitHints.Add(location);
             }
         }
+        }
+        finally
+        {
+            RestoreConditionPending(pendingStart);
+        }
     }
 
     private static bool LogicalCondition(SyntaxNode node) => node is BinaryExpressionNode
@@ -89,11 +114,15 @@ internal sealed partial class Checker
         SyntaxNode? testedNode,
         CancellationToken cancellation)
     {
-        var pending = new Stack<SyntaxNode>();
+        int pendingStart = conditionPendingCount;
         for (int i = body.ChildCount - 1; i >= 0; i--)
-            pending.Push(body.GetChild(i));
-        while (pending.TryPop(out var current))
+            PushCondition(body.GetChild(i));
+        try
         {
+        while (conditionPendingCount > pendingStart)
+        {
+            var current = conditionPending[--conditionPendingCount];
+            conditionPending[conditionPendingCount] = null!;
             cancellation.ThrowIfCancellationRequested();
             if (current is IdentifierNode && await ConditionSymbolAsync(current, cancellation).ConfigureAwait(false) == testedSymbol)
             {
@@ -103,9 +132,14 @@ internal sealed partial class Checker
                     return true;
             }
             for (int i = current.ChildCount - 1; i >= 0; i--)
-                pending.Push(current.GetChild(i));
+                PushCondition(current.GetChild(i));
         }
         return false;
+        }
+        finally
+        {
+            RestoreConditionPending(pendingStart);
+        }
     }
 
     private async ValueTask<bool> SameConditionReceiverAsync(SyntaxNode? left, SyntaxNode? right, CancellationToken cancellation)
@@ -142,7 +176,7 @@ internal sealed partial class Checker
         if (node.Parent is PropertyAccessExpressionNode access && access.Name == node)
         {
             await Expressions.CheckAsync(access, cancellation: cancellation).ConfigureAwait(false);
-            return links.SymbolNodes.TryGet(access)?.ResolvedSymbol;
+            return links.SymbolNodes.ResolvedSymbol(access);
         }
         if (node is IdentifierNode identifier)
         {

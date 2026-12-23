@@ -93,9 +93,9 @@ internal sealed partial class Checker
                 : kind == 1 ? DiagnosticCode.ItsReturnType0IsNotAValidJSXElement : DiagnosticCode.ItsElementType0IsNotAValidJSXElement;
             var result = await JsxTypeAsync(Utf8Literals.Element, node, cancellation);
             var instance = await JsxTypeAsync(Utf8Literals.ElementClass, node, cancellation);
-            var function = await Algebra.UnionAsync([result, context.NullType], cancellation: cancellation);
+            var function = await Algebra.UnionAsync(result, context.NullType, cancellation: cancellation);
             constraint = kind == 0 ? instance : kind == 1 ? function
-                : instance == context.ErrorType ? null : await Algebra.UnionAsync([function, instance], cancellation: cancellation);
+                : instance == context.ErrorType ? null : await Algebra.UnionAsync(function, instance, cancellation: cancellation);
         }
         if (constraint is not null && constraint != context.ErrorType && !await AssignableAsync(checkedType, constraint, cancellation))
         {

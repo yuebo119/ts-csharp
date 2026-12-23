@@ -16,6 +16,9 @@ internal sealed partial class Checker : ITypeInferenceHost, IInferredConstraintH
     internal Dictionary<Type, SyntaxNode> InferencePatterns { get; } = [];
 
     public bool SkipDirectInference(SyntaxNode node) => SkippedInferenceNodes.Contains(node);
+    public bool HasSkippedInferenceNodes => SkippedInferenceNodes.Count != 0;
+    public long DiagnosticVersion => Diagnostics.Count + AlgebraDiagnostics.Count + program.Diagnostics.Count + program.DiagnosticFiles.Count
+        + program.ValueSuggestions.Count + program.SuggestionDiagnostics.Count + Suggestions.Count + suggestionDiagnostics.Count;
 
     public bool HasInferencePattern(Type type) => InferencePatterns.ContainsKey(type);
 

@@ -16,6 +16,53 @@ internal enum TypeMapperKind
     Inference
 }
 
+// Explicit continuation scratch for merged/composite mapper evaluation. Parallel reference
+// arrays avoid the struct-assignment helper on (TypeMapper, Type?) tuples, which the profile
+// showed as one of the hotter write-barrier movers.
+internal sealed class MappingScratch
+{
+    private TypeMapper?[] mappers = new TypeMapper?[16];
+    private Type?[] originals = new Type?[16];
+    private int count;
+
+    internal void Push(TypeMapper mapper, Type? original)
+    {
+        int index = count++;
+        if (index == mappers.Length)
+        {
+            Array.Resize(ref mappers, index * 2);
+            Array.Resize(ref originals, index * 2);
+        }
+        mappers[index] = mapper;
+        originals[index] = original;
+    }
+
+    internal bool TryPop(out TypeMapper mapper, out Type? original)
+    {
+        if (count == 0)
+        {
+            mapper = null!;
+            original = null;
+            return false;
+        }
+        int index = --count;
+        mapper = mappers[index]!;
+        original = originals[index];
+        mappers[index] = null;
+        originals[index] = null;
+        return true;
+    }
+
+    internal void Clear()
+    {
+        if (count == 0)
+            return;
+        Array.Clear(mappers, 0, count);
+        Array.Clear(originals, 0, count);
+        count = 0;
+    }
+}
+
 // Port of checker/mapper.go. Merged/composite mapper chains are input-shaped;
 // evaluate them with an explicit continuation stack instead of the native stack.
 internal abstract class TypeMapper
@@ -52,6 +99,12 @@ internal abstract class TypeMapper
             type.Context.RequireOwned(mapped);
             return mapped;
         }
+        if (this is InferenceMapper inferenceMapper)
+        {
+            var mapped = await inferenceMapper.MapValueAsync(type, cancellation).ConfigureAwait(false);
+            type.Context.RequireOwned(mapped);
+            return mapped;
+        }
         if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
             await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
         if (this is not (Merged or Composite))
@@ -63,34 +116,37 @@ internal abstract class TypeMapper
             return mapped;
         }
         Type result = type;
-        var pending = Interlocked.Exchange(ref type.Context.MappingScratch, null) ?? new Stack<(TypeMapper Mapper, Type? Original)>();
+        var pending = Interlocked.Exchange(ref type.Context.MappingScratch, null) ?? new MappingScratch();
         try
         {
-            pending.Push((this, null));
-            while (pending.TryPop(out var frame))
+            pending.Push(this, null);
+            while (pending.TryPop(out var mapper, out var original))
             {
                 cancellation.ThrowIfCancellationRequested();
-                switch (frame.Mapper)
+                switch (mapper)
                 {
                     case Merged merged:
-                        pending.Push((merged.Second, null));
-                        pending.Push((merged.First, null));
+                        pending.Push(merged.Second, null);
+                        pending.Push(merged.First, null);
                         break;
-                    case Composite composite when frame.Original is null:
-                        pending.Push((composite, result));
-                        pending.Push((composite.First, null));
+                    case Composite composite when original is null:
+                        pending.Push(composite, result);
+                        pending.Push(composite.First, null);
                         break;
                     case Composite composite:
-                        if (result != frame.Original)
+                        if (result != original)
                             result = await composite.Instantiate(result, composite.Second, cancellation).ConfigureAwait(false);
                         else
-                            pending.Push((composite.Second, null));
+                            pending.Push(composite.Second, null);
                         break;
                     case AsyncFunctionMapper function:
                         result = await function.Callback(result, cancellation).ConfigureAwait(false);
                         break;
+                    case InferenceMapper inferenceStep:
+                        result = await inferenceStep.MapValueAsync(result, cancellation).ConfigureAwait(false);
+                        break;
                     default:
-                        result = frame.Mapper.MapLeaf(result);
+                        result = mapper.MapLeaf(result);
                         break;
                 }
                 type.Context.RequireOwned(result);
@@ -116,17 +172,31 @@ internal abstract class TypeMapper
         return sources.Length == 1 ? new Simple(sources[0], targets[0]) : new Direct(sources.ToArray(), targets.ToArray());
     }
 
-    // Callers hold IReadOnlyList inputs (type-parameter lists, resolved type arguments); converting
-    // them to spans at the call site copied both lists for the conversion alone, and the single-
-    // parameter Simple case then allocated nothing internally. Arrays and lists lend a span without
-    // copying; anything else falls back to the copy the span overload needs.
+    // Type arrays handed to a mapper are treated as immutable once created; all callers build
+    // fresh arrays or pass type-parameter lists that never change. Avoid copying them twice.
+    internal static TypeMapper CreateOwned(Type[] sources, Type[] targets)
+    {
+        Validate(sources, targets);
+        return sources.Length == 1 ? new Simple(sources[0], targets[0]) : new Direct(sources, targets);
+    }
+
+    // IReadOnlyList inputs are immutable type-parameter lists or freshly built argument arrays.
+    // Direct keeps them directly instead of copying both lists again for every instantiation.
     internal static TypeMapper Create(IReadOnlyList<Type> sources, IReadOnlyList<Type> targets)
     {
-        if (sources is Type[] sourceArray && targets is Type[] targetArray)
-            return Create(sourceArray.AsSpan(), targetArray.AsSpan());
-        if (sources is List<Type> sourceList && targets is List<Type> targetList)
-            return Create(CollectionsMarshal.AsSpan(sourceList), CollectionsMarshal.AsSpan(targetList));
-        return Create(sources.ToArray(), targets.ToArray());
+        int count = sources.Count;
+        if (count != targets.Count)
+            throw new ArgumentOutOfRangeException(nameof(targets));
+        if (count != 0)
+        {
+            var context = sources[0].Context;
+            for (int i = 0; i < count; i++)
+            {
+                context.RequireOwned(sources[i]);
+                context.RequireOwned(targets[i]);
+            }
+        }
+        return count == 1 ? new Simple(sources[0], targets[0]) : new Direct(sources, targets);
     }
 
     internal static TypeMapper ToSingle(ReadOnlySpan<Type> sources, Type target)
@@ -146,6 +216,9 @@ internal abstract class TypeMapper
     internal static TypeMapper Function(Func<Type, Type> map) => new FunctionMapper(map);
 
     internal static TypeMapper FunctionAsync(Func<Type, CancellationToken, ValueTask<Type>> map) => new AsyncFunctionMapper(map);
+
+    internal static TypeMapper Inference(TypeInference inference, InferenceContext context, bool fixing)
+        => new InferenceMapper(inference, context, fixing);
 
     internal static TypeMapper Merge(TypeMapper? first, TypeMapper second) => first is null ? second : new Merged(first, second);
 
@@ -184,17 +257,30 @@ internal abstract class TypeMapper
         private protected override Type MapLeaf(Type type) => type == source ? target : type;
     }
 
-    private sealed class Direct(Type[] sources, Type[] targets) : TypeMapper
+    private sealed class Direct : TypeMapper
     {
-        internal IReadOnlyList<Type> SourceTypes { get; } = sources;
-        internal IReadOnlyList<Type> TargetTypes { get; } = targets;
+        private readonly IReadOnlyList<Type> sources;
+        private readonly IReadOnlyList<Type> targets;
+
+        internal Direct(IReadOnlyList<Type> sources, IReadOnlyList<Type> targets)
+        {
+            this.sources = sources;
+            this.targets = targets;
+            SourceTypes = sources;
+            TargetTypes = targets;
+        }
+
+        internal IReadOnlyList<Type> SourceTypes { get; }
+        internal IReadOnlyList<Type> TargetTypes { get; }
         internal override TypeMapperKind Kind => TypeMapperKind.Array;
-        internal override bool MapsThisOnly => sources is [TypeParameter { IsThisType: true }];
+        internal override bool MapsThisOnly => sources.Count == 1 && sources[0] is TypeParameter { IsThisType: true };
 
         private protected override Type MapLeaf(Type type)
         {
-            int index = Array.IndexOf(sources, type);
-            return index < 0 ? type : targets[index];
+            for (int i = 0; i < sources.Count; i++)
+                if (ReferenceEquals(sources[i], type))
+                    return targets[i];
+            return type;
         }
     }
 
@@ -231,6 +317,15 @@ internal abstract class TypeMapper
 
         private protected override Type MapLeaf(Type type) =>
             throw new InvalidOperationException("Asynchronous mapper requires a continuation");
+    }
+
+    private sealed class InferenceMapper(TypeInference inference, InferenceContext context, bool fixing) : TypeMapper
+    {
+        internal override TypeMapperKind Kind => TypeMapperKind.Inference;
+        internal ValueTask<Type> MapValueAsync(Type type, CancellationToken cancellation)
+            => inference.MapForMapperAsync(context, type, fixing, cancellation);
+        private protected override Type MapLeaf(Type type) =>
+            throw new InvalidOperationException("Inference mapper requires a continuation");
     }
 
     private sealed class Merged(TypeMapper first, TypeMapper second) : TypeMapper

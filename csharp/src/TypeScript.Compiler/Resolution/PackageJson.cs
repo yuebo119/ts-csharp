@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using TypeScript.Compiler.Configuration;
 using TypeScript.Compiler.Hosts;
@@ -113,9 +114,9 @@ public sealed record PackageJsonEntry(Utf8String Directory, bool DirectoryExists
 /// <summary>Cache entries belong to one filesystem generation. Invalidating serializes with readers.</summary>
 public sealed class PackageJsonCache(IFileSystem fileSystem, Utf8String currentDirectory)
 {
-    private readonly object gate = new();
-    private readonly Dictionary<Utf8String, PackageJsonEntry> entries = new(
+    private readonly ConcurrentDictionary<Utf8String, PackageJsonEntry> entries = new(
         fileSystem.CaseSensitive ? Utf8StringComparer.Ordinal : Utf8StringComparer.OrdinalIgnoreCase);
+    private int generation;
 
     public PackageJsonEntry Get(Utf8String directory) => Get(directory, out _);
 
@@ -124,32 +125,36 @@ public sealed class PackageJsonCache(IFileSystem fileSystem, Utf8String currentD
         directory = CompilerPath.Resolve(currentDirectory, directory);
         if (directory.Length > CompilerPath.RootLength(directory))
             directory = directory.TrimEnd((byte)'/');
-        lock (gate)
+        if (entries.TryGetValue(directory, out var existing))
         {
-            cached = entries.TryGetValue(directory, out var existing);
-            if (cached)
-                return existing! with { Directory = directory, Contents = existing.Contents?.WithDirectory(directory) };
-            bool exists = fileSystem.DirectoryExists(directory);
-            byte[]? bytes = exists ? fileSystem.ReadFile(CompilerPath.Combine(directory, Utf8Literals.PackageJson)) : null;
-            var entry = new PackageJsonEntry(
-                directory,
-                exists,
-                bytes is null ? null : PackageJson.Parse(directory, SourceEncoding.DecodeBytes(bytes)));
-            entries.Add(directory, entry);
+            cached = true;
+            return existing;
+        }
+        int startGeneration = Volatile.Read(ref generation);
+        bool exists = fileSystem.DirectoryExists(directory);
+        byte[]? bytes = exists ? fileSystem.ReadFile(CompilerPath.Combine(directory, Utf8Literals.PackageJson)) : null;
+        var entry = new PackageJsonEntry(
+            directory,
+            exists,
+            bytes is null ? null : PackageJson.Parse(directory, SourceEncoding.DecodeBytes(bytes)));
+        var final = entries.GetOrAdd(directory, entry);
+        cached = !ReferenceEquals(final, entry);
+        if (Volatile.Read(ref generation) != startGeneration)
+        {
+            // 加载期间发生失效：不把旧文件系统视图留在新 generation 的缓存里。
+            entries.TryRemove(new KeyValuePair<Utf8String, PackageJsonEntry>(directory, entry));
             return entry;
         }
+        return final;
     }
 
     public void Invalidate()
     {
-        lock (gate)
-            entries.Clear();
+        Interlocked.Increment(ref generation);
+        entries.Clear();
     }
 
-    internal PackageJsonEntry[] Snapshot()
-    {
-        lock (gate) return entries.Values.ToArray();
-    }
+    internal PackageJsonEntry[] Snapshot() => entries.Values.ToArray();
 
     public PackageJson? Scope(Utf8String directory)
     {

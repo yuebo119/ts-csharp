@@ -121,13 +121,21 @@ internal sealed class TypeConstraints(TypeContext context, TypeAlgebra algebra, 
             ? await host.IndexedAccessAsync(objectType, type.IndexType, type.AccessFlags, cancellation).ConfigureAwait(false) : null;
     }
 
-    internal async ValueTask<Type> ConditionalTrueAsync(
+    internal ValueTask<Type> ConditionalTrueAsync(
         ConditionalType type,
         bool inferred = false,
         CancellationToken cancellation = default)
     {
         cancellation.ThrowIfCancellationRequested();
         context.RequireOwned(type);
+        var cached = inferred ? type.ResolvedInferredTrueType : type.ResolvedTrueType;
+        if (cached is not null)
+            return ValueTask.FromResult(cached);
+        return ConditionalTrueSlowAsync(type, inferred, cancellation);
+    }
+
+    private async ValueTask<Type> ConditionalTrueSlowAsync(ConditionalType type, bool inferred, CancellationToken cancellation)
+    {
         if (!inferred)
             return type.ResolvedTrueType ??= await ConditionalBranchAsync(
                 type.Root.Node.TrueType!,
@@ -138,15 +146,20 @@ internal sealed class TypeConstraints(TypeContext context, TypeAlgebra algebra, 
             : await ConditionalBranchAsync(type.Root.Node.TrueType!, type.CombinedMapper, cancellation).ConfigureAwait(false);
     }
 
-    internal async ValueTask<Type> ConditionalFalseAsync(ConditionalType type, CancellationToken cancellation = default)
+    internal ValueTask<Type> ConditionalFalseAsync(ConditionalType type, CancellationToken cancellation = default)
     {
         cancellation.ThrowIfCancellationRequested();
         context.RequireOwned(type);
-        return type.ResolvedFalseType ??= await ConditionalBranchAsync(
+        if (type.ResolvedFalseType is { } cached)
+            return ValueTask.FromResult(cached);
+        return ConditionalFalseSlowAsync(type, cancellation);
+    }
+
+    private async ValueTask<Type> ConditionalFalseSlowAsync(ConditionalType type, CancellationToken cancellation)
+        => type.ResolvedFalseType ??= await ConditionalBranchAsync(
                 type.Root.Node.FalseType!,
                 type.Mapper,
                 cancellation).ConfigureAwait(false);
-    }
 
     private async ValueTask<Type> ConditionalBranchAsync(SyntaxNode node, TypeMapper? mapper, CancellationToken cancellation)
         => await host.InstantiateAsync(
@@ -172,7 +185,7 @@ internal sealed class TypeConstraints(TypeContext context, TypeAlgebra algebra, 
             var trueType = await ConditionalTrueAsync(type, true, cancellation).ConfigureAwait(false);
             var falseType = await ConditionalFalseAsync(type, cancellation).ConfigureAwait(false);
             type.ResolvedDefaultConstraint = (trueType.Flags & F.Any) != 0 ? falseType : (falseType.Flags & F.Any) != 0 ? trueType
-                : await algebra.UnionAsync([trueType, falseType], cancellation: cancellation).ConfigureAwait(false);
+                : await algebra.UnionAsync(trueType, falseType, cancellation: cancellation).ConfigureAwait(false);
         }
         return type.ResolvedDefaultConstraint;
     }
@@ -301,7 +314,7 @@ internal sealed class TypeConstraints(TypeContext context, TypeAlgebra algebra, 
             case UnionOrIntersectionType composite:
                 var constraints = new List<Type>(composite.Types.Count);
                 bool different = false;
-                foreach (var part in composite.Types)
+                foreach (var part in composite.TypesSpan)
                 {
                     var constraint = await NextBaseAsync(part, stack, cancellation).ConfigureAwait(false);
                     different |= constraint != part;
@@ -327,7 +340,7 @@ internal sealed class TypeConstraints(TypeContext context, TypeAlgebra algebra, 
                 return context.StringNumberSymbolType;
             case TemplateLiteralType template:
                 var parts = new List<Type>(template.Types.Count);
-                foreach (var part in template.Types)
+                foreach (var part in template.TypesSpan)
                     if (await NextBaseAsync(part, stack, cancellation).ConfigureAwait(false) is { } constraint)
                         parts.Add(constraint);
                 return parts.Count == template.Types.Count
@@ -373,8 +386,7 @@ internal sealed class TypeConstraints(TypeContext context, TypeAlgebra algebra, 
                 return await NextBaseAsync(conditionalConstraint, stack, cancellation).ConfigureAwait(false);
             case SubstitutionType substitution:
                 var substituted = (substitution.Constraint.Flags & F.Unknown) != 0 ? substitution.BaseType
-                    : await algebra.IntersectionAsync(
-                        [substitution.Constraint, substitution.BaseType],
+                    : await algebra.IntersectionAsync(substitution.Constraint, substitution.BaseType,
                         cancellation: cancellation).ConfigureAwait(false);
                 return await NextBaseAsync(substituted, stack, cancellation).ConfigureAwait(false);
             case TypeReference reference when IsGenericTuple(type):
@@ -515,7 +527,7 @@ internal sealed class TypeConstraints(TypeContext context, TypeAlgebra algebra, 
             result[i] = defaultType is null ? fallback
                 : await host.InstantiateAsync(
                     defaultType,
-                    TypeMapper.Create(parameters.ToArray(), result),
+                    TypeMapper.Create(parameters, result),
                     cancellation).ConfigureAwait(false)
                     ?? throw new InvalidOperationException("Type argument default instantiation returned no type");
         }

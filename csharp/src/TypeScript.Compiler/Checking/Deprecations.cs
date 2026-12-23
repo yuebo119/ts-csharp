@@ -53,12 +53,29 @@ internal sealed class Deprecations(CheckerSymbols symbols)
 
     internal bool Symbol(Symbol symbol)
     {
-        if (symbols.Parent(symbol) is { } parent && symbol.Declarations.Length > 1)
-            return (parent.Flags & SymbolFlags.Interface) != 0
-                ? symbol.Declarations.Any(Declaration)
-                : symbol.Declarations.All(Declaration);
-        return symbol.ValueDeclaration is { } declaration && Declaration(declaration)
-            || symbol.Declarations.Length != 0 && symbol.Declarations.All(Declaration);
+        var declarations = symbol.Declarations;
+        if (symbols.Parent(symbol) is { } parent && declarations.Length > 1)
+        {
+            if ((parent.Flags & SymbolFlags.Interface) != 0)
+            {
+                for (int i = 0; i < declarations.Length; i++)
+                    if (Declaration(declarations[i]))
+                        return true;
+                return false;
+            }
+            for (int i = 0; i < declarations.Length; i++)
+                if (!Declaration(declarations[i]))
+                    return false;
+            return true;
+        }
+        if (symbol.ValueDeclaration is { } declaration && Declaration(declaration))
+            return true;
+        if (declarations.Length == 0)
+            return false;
+        for (int i = 0; i < declarations.Length; i++)
+            if (!Declaration(declarations[i]))
+                return false;
+        return true;
     }
 
     internal async ValueTask<bool> UncalledAsync(

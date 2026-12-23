@@ -11,6 +11,9 @@ internal sealed partial class Checker
 {
     private readonly HashSet<SourceFileNode> checkedFiles = [];
     private readonly Dictionary<SourceFileNode, List<SyntaxNode>> deferredSourceNodes = [];
+    private readonly ReusableStack<SyntaxNode> declarationNameStack = new();
+    private readonly ReusableStack<SyntaxNode> reportUnusedStack = new();
+    private readonly ReusableStack<SyntaxNode> unreferencedVariableStack = new();
     private bool sourceCheckCancelled;
     internal bool WasCanceled => sourceCheckCancelled;
     internal SyntaxNode? CurrentSourceNode { get; private set; }
@@ -553,7 +556,7 @@ internal sealed partial class Checker
             }
             else if (node.Name is { } rootName)
             {
-                var names = new Stack<SyntaxNode>();
+                using var namesLease = declarationNameStack.Rent(out var names);
                 names.Push(rootName);
                 while (names.TryPop(out var name))
                 {

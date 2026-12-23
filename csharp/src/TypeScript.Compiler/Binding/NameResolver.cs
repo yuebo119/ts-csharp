@@ -157,8 +157,16 @@ public sealed class NameResolver(CompilerOptions options, Func<SyntaxNode, Bound
                 case K.PropertyDeclaration:
                     if (!IsStatic(location) && location.Parent is { } parent)
                     {
-                        var constructor = Enumerable.Range(0, parent.ChildCount).Select(parent.GetChild)
-                            .FirstOrDefault(n => n is ConstructorDeclarationNode { Body: { } body } && body.Pos != body.End);
+                        SyntaxNode? constructor = null;
+                        for (int childIndex = 0; childIndex < parent.ChildCount; childIndex++)
+                        {
+                            var child = parent.GetChild(childIndex);
+                            if (child is ConstructorDeclarationNode { Body: { } body } && body.Pos != body.End)
+                            {
+                                constructor = child;
+                                break;
+                            }
+                        }
                         if (constructor is not null && Find(Data(constructor)?.Locals, name, meaning & S.Value) is not null)
                             invalidInitializer = location;
                     }
@@ -169,7 +177,16 @@ public sealed class NameResolver(CompilerOptions options, Func<SyntaxNode, Bound
                     result = Find(BoundTypeSymbol(location).Members, name, meaning & S.Type);
                     if (result is not null)
                     {
-                        if (!result.Declarations.Any(d => d is TypeParameterDeclarationNode && d.Parent == location))
+                        bool hasTypeParameter = false;
+                        var declarations = result.Declarations;
+                        for (int declarationIndex = 0; declarationIndex < declarations.Length; declarationIndex++)
+                            if (declarations[declarationIndex] is TypeParameterDeclarationNode { Parent: var typeParent }
+                                && typeParent == location)
+                            {
+                                hasTypeParameter = true;
+                                break;
+                            }
+                        if (!hasTypeParameter)
                         {
                             result = null;
                             break;

@@ -27,7 +27,7 @@ internal sealed partial class Checker
     private async ValueTask DeprecatedTypeAsync(SyntaxNode node, CancellationToken cancellation)
     {
         if (await Nodes.FromNodeAsync(node, cancellation) == context.ErrorType) return;
-        var symbol = links.SymbolNodes.TryGet(node)?.ResolvedSymbol;
+        var symbol = links.SymbolNodes.ResolvedSymbol(node);
         if (symbol?.Declarations.Any(declaration => (declaration is TypeParameterDeclarationNode or ClassDeclarationNode or InterfaceDeclarationNode
             or TypeAliasDeclarationNode or EnumDeclarationNode
             || declaration is ImportClauseNode { Name: not null } && SemanticSyntax.TypeOnly(declaration)

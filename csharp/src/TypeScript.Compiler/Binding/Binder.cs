@@ -12,13 +12,6 @@ namespace TypeScript.Compiler.Binding;
 
 public sealed partial class Binder
 {
-    private sealed class BindingCache
-    {
-        internal readonly SemaphoreSlim Gate = new(1, 1);
-        internal BoundSourceFile? Value;
-    }
-
-    private static readonly ConditionalWeakTable<SourceFileNode, BindingCache> Cache = new();
     private readonly SourceFileNode file;
     private readonly BoundSourceFile result;
     private readonly CancellationToken cancellation;
@@ -29,14 +22,28 @@ public sealed partial class Binder
     private SymbolTable? sourceLocals, sourceExports;
     private readonly HashSet<Symbol> notConstEnumOnly = [];
 
-    private sealed class PatternIdentity
+    private SyntaxNode container, blockContainer, thisContainer;
+    private SyntaxNode[] flowWork = new SyntaxNode[16];
+    private int flowWorkCount;
+
+    private void PushFlowWork(SyntaxNode node)
     {
-        private static long next;
-        internal readonly long Value = Interlocked.Increment(ref next);
+        if (flowWorkCount == flowWork.Length)
+            Array.Resize(ref flowWork, flowWork.Length * 2);
+        flowWork[flowWorkCount++] = node;
     }
 
-    private static readonly ConditionalWeakTable<SyntaxNode, PatternIdentity> PatternIdentities = new();
-    private SyntaxNode container, blockContainer, thisContainer;
+    private bool TryPopFlowWork(out SyntaxNode node)
+    {
+        if (flowWorkCount == 0)
+        {
+            node = null!;
+            return false;
+        }
+        node = flowWork[--flowWorkCount];
+        flowWork[flowWorkCount] = null!;
+        return true;
+    }
     private readonly List<(SyntaxNode Node, SyntaxNode Container, SyntaxNode Block)> deferredAssignments = [];
     private FlowNode currentFlow;
     private readonly FlowNode unreachable = new(FlowFlags.Unreachable);
@@ -55,20 +62,33 @@ public sealed partial class Binder
         result = new(file);
         container = blockContainer = thisContainer = file;
         currentFlow = new(FlowFlags.Start);
+        int statements = file.Statements?.Count ?? 0;
+        containers.Capacity = Math.Min(Math.Max(statements, 8), 1024);
+        deferredAssignments.Capacity = Math.Min(statements, 64);
     }
 
     public static BoundSourceFile Bind(SourceFileNode file, CancellationToken cancellation = default) =>
         Parser.RunParse(BindAsync(file, cancellation));
 
-    internal static bool IsBound(SourceFileNode file) => Cache.TryGetValue(file, out var entry) && Volatile.Read(ref entry.Value) is not null;
+    internal static bool IsBound(SourceFileNode file) => Volatile.Read(ref file.CachedBinding) is not null;
 
     public static async ValueTask<BoundSourceFile> BindAsync(SourceFileNode file, CancellationToken cancellation = default)
     {
-        var entry = Cache.GetValue(file, static _ => new());
-        await entry.Gate.WaitAsync(cancellation).ConfigureAwait(false);
+        if (Volatile.Read(ref file.CachedBinding) is { } ready)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            return ready;
+        }
+        var gate = file.BindingGate;
+        if (gate is null)
+        {
+            var created = new SemaphoreSlim(1, 1);
+            gate = Interlocked.CompareExchange(ref file.BindingGate, created, null) ?? created;
+        }
+        await gate.WaitAsync(cancellation).ConfigureAwait(false);
         try
         {
-            if (entry.Value is { } cached)
+            if (file.CachedBinding is { } cached)
                 return cached;
             using var captured = Diagnostics.CompilationCapture.Current?.Begin("bind"u8, "bindSourceFile"u8, file.FileName);
             var binder = new Binder(file, cancellation);
@@ -78,11 +98,12 @@ public sealed partial class Binder
             binder.result.Containers = binder.containers.ToArray();
             binder.result.GlobalExports = binder.globalExports.AsReadOnly();
             cancellation.ThrowIfCancellationRequested();
-            return entry.Value = binder.result;
+            Volatile.Write(ref file.CachedBinding, binder.result);
+            return binder.result;
         }
         finally
         {
-            entry.Gate.Release();
+            gate.Release();
         }
     }
 
@@ -879,7 +900,7 @@ public sealed partial class Binder
                     return Symbol.InternalGlobal;
                 if (node is ModuleDeclarationNode { Attributes: { } attributes } && NameText(name).Span.Count((byte)'*') == 1)
                 {
-                    return Internal(Utf8String.ConcatMany(Utf8Literals.DoubleQuote, NameText(name), Utf8Literals.Pattern, Utf8String.Format(PatternIdentities.GetValue(attributes, static _ => new()).Value)));
+                    return Internal(Utf8String.ConcatMany(Utf8Literals.DoubleQuote, NameText(name), Utf8Literals.Pattern, Utf8String.Format(attributes.EnsurePatternIdentity())));
                 }
                 return Utf8String.Concat("\""u8, NameText(name), "\""u8);
             }

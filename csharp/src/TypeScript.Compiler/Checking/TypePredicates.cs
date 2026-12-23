@@ -2,6 +2,7 @@ namespace TypeScript.Compiler.Checking;
 
 internal sealed class TypePredicates(TypeContext context, TypeConstraints constraints, TypeRelations relations)
 {
+    private readonly ReusableStack<Type> nestedStack = new();
     private readonly (TypeFlags Flags, Type Type)[] primitives =
     [
         (TypeFlags.NumberLike, context.NumberType), (TypeFlags.BigIntLike, context.BigIntType),
@@ -35,9 +36,9 @@ internal sealed class TypePredicates(TypeContext context, TypeConstraints constr
         return nested && Nested(composite, flags, cancellation);
     }
 
-    private static bool Nested(UnionOrIntersectionType composite, TypeFlags flags, CancellationToken cancellation)
+    private bool Nested(UnionOrIntersectionType composite, TypeFlags flags, CancellationToken cancellation)
     {
-        var pending = new Stack<Type>();
+        using var pendingLease = nestedStack.Rent(out var pending);
         pending.Push(composite);
         while (pending.TryPop(out var current))
         {
@@ -45,7 +46,7 @@ internal sealed class TypePredicates(TypeContext context, TypeConstraints constr
             if ((current.Flags & flags) != 0)
                 return true;
             if (current is UnionOrIntersectionType nested)
-                foreach (var part in nested.Types)
+                foreach (var part in nested.TypesSpan)
                     pending.Push(part);
         }
         return false;

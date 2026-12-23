@@ -22,7 +22,22 @@ internal sealed class TypeRelations(TypeContext context, TypeNormalization norma
     private readonly Relation[] relations = Array.ConvertAll(Enum.GetValues<RelationKind>(), static kind => new Relation(kind));
     private readonly Stack<RelationSession>?[] availableSessions = new Stack<RelationSession>?[Enum.GetValues<RelationKind>().Length];
     private readonly Func<Type, Type, CancellationToken, ValueTask> reportOverflow = host.ComplexityOverflowAsync;
+    private Func<Type, Type, CancellationToken, ValueTask<Ternary>>? identityTernary;
+    private Func<Type, Type, CancellationToken, ValueTask<Ternary>>? assignableTernary;
+    private Func<Type, Type, CancellationToken, ValueTask<bool>>? identityPredicate;
     internal RelationState State { get; } = new();
+
+    internal Func<Type, Type, CancellationToken, ValueTask<Ternary>> IdentityTernary =>
+        identityTernary ??= (source, target, cancellation) => CompareTernaryAsync(source, target, RelationKind.Identity, cancellation);
+
+    internal Func<Type, Type, CancellationToken, ValueTask<Ternary>> AssignableTernary =>
+        assignableTernary ??= (source, target, cancellation) => CompareTernaryAsync(source, target, RelationKind.Assignable, cancellation);
+
+    internal Func<Type, Type, CancellationToken, ValueTask<bool>> IdentityPredicate =>
+        identityPredicate ??= (source, target, cancellation) => RelatedAsync(source, target, RelationKind.Identity, cancellation);
+
+    private async ValueTask<Ternary> CompareTernaryAsync(Type source, Type target, RelationKind kind, CancellationToken cancellation) =>
+        await RelatedAsync(source, target, kind, cancellation).ConfigureAwait(false) ? Ternary.True : Ternary.False;
 
     private RelationSession RentSession(RelationKind kind)
     {
@@ -58,6 +73,19 @@ internal sealed class TypeRelations(TypeContext context, TypeNormalization norma
     }
 
     internal Relation Cache(RelationKind kind) => relations[(int)kind];
+
+    internal bool TryGetCached(RelationKind kind, Type source, Type target, out bool result)
+    {
+        result = false;
+        if (!keys.TryCreateSimple(source, target, 0, kind == RelationKind.Identity, out var key))
+            return false;
+        var cached = relations[(int)kind].Get(in key);
+        if (cached == 0 || (cached & RelationComparisonResult.Overflow) != 0)
+            return false;
+        State.Reliability |= cached & RelationComparisonResult.ReportsMask;
+        result = (cached & RelationComparisonResult.Succeeded) != 0;
+        return true;
+    }
 
     internal async ValueTask<(RelationExplanation? Explanation, bool Overflow, Ternary Result)> ExplainAsync(Type source, Type target, RelationKind kind, CancellationToken cancellation)
     {
@@ -190,15 +218,32 @@ internal sealed class TypeRelations(TypeContext context, TypeNormalization norma
         if (RelationProbe.Enabled)
             RelationProbe.EnteredSession();
         var relation = relations[(int)kind];
-        if (source is ObjectType && target is ObjectType)
+        // 缓存结果按归一化后的类型对存储。能同步确定归一化结果的类型（普通对象、原始类型、
+        // 已缓存引用与无交叉并集）先查顶层缓存，命中即绕过会话、RelationOperation 与异步链。
+        bool bothObjects = source is ObjectType && target is ObjectType;
+        bool canTryNormalized = TypeNormalization.TryNormalizeCached(source, false, out var normalizedSource)
+            & TypeNormalization.TryNormalizeCached(target, true, out var normalizedTarget);
+        if (canTryNormalized || bothObjects)
         {
             RelationKey key;
-            if (!keys.TryCreateSimple(source, target, 0, kind == RelationKind.Identity, out key))
+            if (!keys.TryCreateSimple(normalizedSource, normalizedTarget, 0, kind == RelationKind.Identity, out key))
                 key = await keys.CreateKeyAsync(
-                    source,
-                    target,
+                    normalizedSource,
+                    normalizedTarget,
                     identity: kind == RelationKind.Identity,
                     cancellation: cancellation).ConfigureAwait(false);
+            if (canTryNormalized)
+            {
+                if (ReferenceEquals(normalizedSource, normalizedTarget))
+                    return true;
+                if (kind == RelationKind.Identity)
+                {
+                    if (normalizedSource.Flags != normalizedTarget.Flags)
+                        return false;
+                    if ((normalizedSource.Flags & TypeFlags.Singleton) != 0)
+                        return true;
+                }
+            }
             var cached = relation.Get(in key);
             if (cached != 0)
             {
@@ -335,7 +380,10 @@ internal sealed class RelationOperation
         this.host = host;
         this.kind = kind;
         reportOverflow = OverflowExplanationAsync;
+        Comparer = (source, target, cancellation) => CompareAsync(source, target, cancellation: cancellation);
     }
+
+    internal Func<Type, Type, CancellationToken, ValueTask<Ternary>> Comparer { get; }
 
     // Go 的 recursiveTypeRelatedTo 在命中带 Overflow 的缓存条目时通过 r.reportError 把
     // 2859 写入错误链，而不是立即发出独立诊断；错误链最终由顶层检查在其 errorNode 上汇总。
@@ -373,6 +421,9 @@ internal sealed class RelationOperation
         if (ReportErrors)
             Explanation = new(code, Next: Explanation, Arguments: arguments);
     }
+
+    internal void BeginSuppressErrors() => suppressed++;
+    internal void EndSuppressErrors() => suppressed--;
 
     internal async ValueTask<Ternary> WithoutErrorsAsync(Func<ValueTask<Ternary>> compare)
     {
@@ -475,6 +526,22 @@ internal sealed class RelationOperation
         if (Diagnostics.CompilationCapture.StackGuard() != ConfigureAwaitOptions.None)
             return CompareCoreYieldedAsync(source, target, recursion, intersection, cancellation);
         cancellation.ThrowIfCancellationRequested();
+        if (!ReportErrors
+            && TypeNormalization.TryNormalizeCached(source, false, out var normalizedSource)
+            && TypeNormalization.TryNormalizeCached(target, true, out var normalizedTarget))
+        {
+            if (ReferenceEquals(normalizedSource, normalizedTarget))
+                return ValueTask.FromResult(Ternary.True);
+            if (kind == RelationKind.Identity)
+            {
+                if (normalizedSource.Flags != normalizedTarget.Flags)
+                    return ValueTask.FromResult(Ternary.False);
+                if ((normalizedSource.Flags & TypeFlags.Singleton) != 0)
+                    return ValueTask.FromResult(Ternary.True);
+            }
+            if (relations.TryGetCached(kind, normalizedSource, normalizedTarget, out bool cachedResult))
+                return ValueTask.FromResult(cachedResult ? Ternary.True : Ternary.False);
+        }
         Diagnostics.CompilationCapture.ProbeMark allocMark = Diagnostics.CompilationCapture.Mark();
         try
         {
@@ -525,8 +592,10 @@ internal sealed class RelationOperation
                 && (target.Flags & TypeFlags.Never) == 0
                 && await relations.SimpleAsync(target, source, kind, cancellation).ConfigureAwait(false)
                 || await relations.SimpleAsync(source, target, kind, cancellation).ConfigureAwait(false) ? Ternary.True : Ternary.False;
-        source = await normalization.GetAsync(source, false, cancellation).ConfigureAwait(false);
-        target = await normalization.GetAsync(target, true, cancellation).ConfigureAwait(false);
+        if (TypeNormalization.NeedsNormalization(source))
+            source = await normalization.GetAsync(source, false, cancellation).ConfigureAwait(false);
+        if (TypeNormalization.NeedsNormalization(target))
+            target = await normalization.GetAsync(target, true, cancellation).ConfigureAwait(false);
         if (source == target)
             return Ternary.True;
         if (kind == RelationKind.Identity)

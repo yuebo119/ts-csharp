@@ -7,6 +7,8 @@ namespace TypeScript.Compiler.Syntax;
 
 public sealed partial class Parser
 {
+    private int arrowCertaintyResult;
+
     private static bool IsAssignmentLeft(SyntaxNode node) =>
         node.Kind is K.Identifier or K.PrivateIdentifier or K.PropertyAccessExpression or K.ElementAccessExpression
             or K.ParenthesizedExpression or K.ArrayLiteralExpression or K.ObjectLiteralExpression or K.NonNullExpression
@@ -300,7 +302,16 @@ public sealed partial class Parser
 
     private async ValueTask<bool> PeekArrowCore((int Position, NodeFlags Context, bool ReturnType) key, bool allowReturnType)
     {
-        bool result = await PeekCore(async () =>
+        bool result = await PeekCore(
+            (Parser: this, Key: key, AllowReturnType: allowReturnType),
+            static state => state.Parser.PeekArrowWorkerAsync(state.Key, state.AllowReturnType)).ConfigureAwait(false);
+        if (!result && Token is K.OpenParenToken or K.LessThanToken or K.AsyncKeyword)
+            (notArrows ??= []).Add(key);
+        return result;
+    }
+
+    private async ValueTask<bool> PeekArrowWorkerAsync((int Position, NodeFlags Context, bool ReturnType) key, bool allowReturnType)
+    {
         {
             bool async = Token == K.AsyncKeyword && !NextIs(K.EqualsGreaterThanToken);
             if (async)
@@ -369,10 +380,7 @@ public sealed partial class Parser
                 return Token == K.ColonToken;
             }
             return true;
-        }).ConfigureAwait(false);
-        if (!result && Token is K.OpenParenToken or K.LessThanToken or K.AsyncKeyword)
-            (notArrows ??= []).Add(key);
-        return result;
+        }
     }
 
     private int ArrowCertainty()
@@ -381,15 +389,16 @@ public sealed partial class Parser
             return 0;
         if (Token == K.AsyncKeyword && !Peek(static parser => parser.Next() is K.OpenParenToken or K.LessThanToken))
             return 0;
-        int result = 0;
-        Peek(() =>
+        Peek(this, static parser =>
         {
-            result = Worker();
+            parser.arrowCertaintyResult = parser.ArrowCertaintyWorker();
             return false;
         });
-        return result;
+        return arrowCertaintyResult;
+    }
 
-        int Worker()
+    private int ArrowCertaintyWorker()
+    {
         {
             if (Token == K.AsyncKeyword)
             {
@@ -431,6 +440,20 @@ public sealed partial class Parser
             return third == K.ExtendsKeyword ? Next() is K.EqualsToken or K.GreaterThanToken or K.SlashToken ? -1 : 1
                 : third is K.CommaToken or K.EqualsToken ? 1 : -1;
         }
+    }
+
+    private async ValueTask<bool> TypeArgumentsSpeculationAsync()
+    {
+        scanner.RescanLessThanToken();
+        if (await TypeArgumentsCore(requireClose: true).ConfigureAwait(false) is null)
+            return false;
+        if (Token == K.EqualsToken && scanner.TokenStart == Pos && Pos > 0 && source.Text[Pos - 1] == '>')
+            return false;
+        return Token is not (K.LessThanToken or K.GreaterThanToken or K.PlusToken or K.MinusToken)
+            && (Token is K.OpenParenToken or K.NoSubstitutionTemplateLiteral or K.TemplateHead
+                || LineBreak
+                || Precedence(Token) > 0
+                || !StartsExpression());
     }
 
     private async ValueTask<SyntaxNode> SimpleArrowCore(int start, IdentifierNode parameter, bool allowReturnType)
@@ -690,9 +713,13 @@ public sealed partial class Parser
             case K.OpenBracketToken:
                 Next();
                 bool arrayLines = LineBreak;
-                var elements = await DelimitedCore(K.CloseBracketToken, ArgumentCore,
-                    startsElement: () => Token is K.CommaToken or K.DotToken or K.DotDotDotToken || StartsExpression(),
-                    elementExpected: Messages.Expression_or_comma_expected, recoveryBoundary: StartsStatement).ConfigureAwait(false);
+                var elements = await DelimitedCore(
+                    this,
+                    K.CloseBracketToken,
+                    static parser => parser.ArgumentCore(),
+                    startsElement: static parser => parser.Token is K.CommaToken or K.DotToken or K.DotDotDotToken || parser.StartsExpression(),
+                    elementExpected: Messages.Expression_or_comma_expected,
+                    recoveryBoundary: static parser => parser.StartsStatement()).ConfigureAwait(false);
                 Expected(K.CloseBracketToken);
                 return Finish(factory.NewArrayLiteralExpression(elements, arrayLines), start);
             case K.OpenBraceToken:
@@ -713,12 +740,15 @@ public sealed partial class Parser
         NodeList properties;
         try
         {
-            properties = await DelimitedCore(K.CloseBraceToken, ObjectPropertyCore,
-                startsElement: () => Token >= K.Identifier || Token is K.OpenBracketToken or K.AsteriskToken
+            properties = await DelimitedCore(
+                this,
+                K.CloseBraceToken,
+                static parser => parser.ObjectPropertyCore(),
+                startsElement: static parser => parser.Token >= K.Identifier || parser.Token is K.OpenBracketToken or K.AsteriskToken
                     or K.DotDotDotToken or K.DotToken or K.StringLiteral or K.NumericLiteral or K.BigIntLiteral,
                 elementExpected: Messages.Property_assignment_expected,
-                recoveryBoundary: () => Token == K.SemicolonToken ? LineBreak
-                    : (!reparsingTopLevelAwait || speculationDepth != 0) && StartsStatement()).ConfigureAwait(false);
+                recoveryBoundary: static parser => parser.Token == K.SemicolonToken ? parser.LineBreak
+                    : (!parser.reparsingTopLevelAwait || parser.speculationDepth != 0) && parser.StartsStatement()).ConfigureAwait(false);
         }
         finally
         {
@@ -783,19 +813,8 @@ public sealed partial class Parser
 
             NodeList? typeArguments = null;
             if ((context & NodeFlags.JavaScriptFile) == 0
-                && Token is K.LessThanToken or K.LessThanLessThanToken && (await PeekCore(async () =>
-            {
-                scanner.RescanLessThanToken();
-                if (await TypeArgumentsCore(requireClose: true).ConfigureAwait(false) is null)
-                    return false;
-                if (Token == K.EqualsToken && scanner.TokenStart == Pos && Pos > 0 && source.Text[Pos - 1] == '>')
-                    return false;
-                return Token is not (K.LessThanToken or K.GreaterThanToken or K.PlusToken or K.MinusToken)
-                    && (Token is K.OpenParenToken or K.NoSubstitutionTemplateLiteral or K.TemplateHead
-                        || LineBreak
-                        || Precedence(Token) > 0
-                        || !StartsExpression());
-            }).ConfigureAwait(false)))
+                && Token is K.LessThanToken or K.LessThanLessThanToken
+                && await PeekCore(this, static parser => parser.TypeArgumentsSpeculationAsync()).ConfigureAwait(false))
             {
                 scanner.RescanLessThanToken();
                 typeArguments = (await TypeArgumentsCore().ConfigureAwait(false));
@@ -868,16 +887,22 @@ public sealed partial class Parser
     {
         await ParseStack;
         Expected(K.OpenParenToken);
-        NodeList args = await DelimitedCore(K.CloseParenToken, async () =>
-        {
-            if (Token == K.CommaToken)
-                Error(Messages.Argument_expression_expected);
-            return await ArgumentCore().ConfigureAwait(false);
-        }, stop: () => Token == K.SemicolonToken,
-            startsElement: () => Token is K.CommaToken or K.DotDotDotToken || StartsExpression(),
+        NodeList args = await DelimitedCore(
+            this,
+            K.CloseParenToken,
+            static parser => parser.ArgumentElementAsync(),
+            stop: static parser => parser.Token == K.SemicolonToken,
+            startsElement: static parser => parser.Token is K.CommaToken or K.DotDotDotToken || parser.StartsExpression(),
             elementExpected: Messages.Argument_expression_expected).ConfigureAwait(false);
         Expected(K.CloseParenToken);
         return args;
+    }
+
+    private async ValueTask<SyntaxNode> ArgumentElementAsync()
+    {
+        if (Token == K.CommaToken)
+            Error(Messages.Argument_expression_expected);
+        return await ArgumentCore().ConfigureAwait(false);
     }
 
     private async ValueTask<SyntaxNode> ArgumentCore()

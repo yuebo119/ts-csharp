@@ -185,9 +185,21 @@ internal sealed class TypeDiscrimination(TypeContext context, TypeAlgebra algebr
                 if (include[i] == Ternary.Maybe)
                     include[i] = matched ? Ternary.False : Ternary.True;
         }
-        if (include.Contains(Ternary.False))
+        int kept = 0;
+        bool excluded = false;
+        for (int i = 0; i < include.Length; i++)
         {
-            var filtered = await algebra.UnionAsync(target.Types.Where((_, i) => include[i] == Ternary.True).ToArray(), UnionReduction.None,
+            if (include[i] == Ternary.False) excluded = true;
+            else if (include[i] == Ternary.True) kept++;
+        }
+        if (excluded)
+        {
+            var filteredTypes = new Type[kept];
+            int index = 0;
+            for (int i = 0; i < include.Length; i++)
+                if (include[i] == Ternary.True)
+                    filteredTypes[index++] = target.Types[i];
+            var filtered = await algebra.UnionAsync(filteredTypes, UnionReduction.None,
                 cancellation: cancellation).ConfigureAwait(false);
             if ((filtered.Flags & TypeFlags.Never) == 0)
                 return filtered;
