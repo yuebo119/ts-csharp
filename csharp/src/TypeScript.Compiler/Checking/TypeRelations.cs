@@ -22,7 +22,22 @@ internal sealed class TypeRelations(TypeContext context, TypeNormalization norma
     private readonly Relation[] relations = Array.ConvertAll(Enum.GetValues<RelationKind>(), static kind => new Relation(kind));
     private readonly Stack<RelationSession>?[] availableSessions = new Stack<RelationSession>?[Enum.GetValues<RelationKind>().Length];
     private readonly Func<Type, Type, CancellationToken, ValueTask> reportOverflow = host.ComplexityOverflowAsync;
+    private Func<Type, Type, CancellationToken, ValueTask<Ternary>>? identityTernary;
+    private Func<Type, Type, CancellationToken, ValueTask<Ternary>>? assignableTernary;
+    private Func<Type, Type, CancellationToken, ValueTask<bool>>? identityPredicate;
     internal RelationState State { get; } = new();
+
+    internal Func<Type, Type, CancellationToken, ValueTask<Ternary>> IdentityTernary =>
+        identityTernary ??= (source, target, cancellation) => CompareTernaryAsync(source, target, RelationKind.Identity, cancellation);
+
+    internal Func<Type, Type, CancellationToken, ValueTask<Ternary>> AssignableTernary =>
+        assignableTernary ??= (source, target, cancellation) => CompareTernaryAsync(source, target, RelationKind.Assignable, cancellation);
+
+    internal Func<Type, Type, CancellationToken, ValueTask<bool>> IdentityPredicate =>
+        identityPredicate ??= (source, target, cancellation) => RelatedAsync(source, target, RelationKind.Identity, cancellation);
+
+    private async ValueTask<Ternary> CompareTernaryAsync(Type source, Type target, RelationKind kind, CancellationToken cancellation) =>
+        await RelatedAsync(source, target, kind, cancellation).ConfigureAwait(false) ? Ternary.True : Ternary.False;
 
     private RelationSession RentSession(RelationKind kind)
     {
@@ -365,7 +380,10 @@ internal sealed class RelationOperation
         this.host = host;
         this.kind = kind;
         reportOverflow = OverflowExplanationAsync;
+        Comparer = (source, target, cancellation) => CompareAsync(source, target, cancellation: cancellation);
     }
+
+    internal Func<Type, Type, CancellationToken, ValueTask<Ternary>> Comparer { get; }
 
     // Go 的 recursiveTypeRelatedTo 在命中带 Overflow 的缓存条目时通过 r.reportError 把
     // 2859 写入错误链，而不是立即发出独立诊断；错误链最终由顶层检查在其 errorNode 上汇总。
@@ -403,6 +421,9 @@ internal sealed class RelationOperation
         if (ReportErrors)
             Explanation = new(code, Next: Explanation, Arguments: arguments);
     }
+
+    internal void BeginSuppressErrors() => suppressed++;
+    internal void EndSuppressErrors() => suppressed--;
 
     internal async ValueTask<Ternary> WithoutErrorsAsync(Func<ValueTask<Ternary>> compare)
     {

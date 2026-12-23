@@ -80,7 +80,7 @@ internal sealed partial class TypeInference
 
     private async ValueTask<int> DepthAsync(Type type, int remaining, CancellationToken cancellation)
     {
-        var pending = new Stack<(Type Type, int Remaining, int Depth)>();
+        using var pendingLease = depthStack.Rent(out var pending);
         pending.Push((type, remaining, 0));
         int result = 0;
         while (pending.TryPop(out var item))
@@ -96,7 +96,7 @@ internal sealed partial class TypeInference
                 foreach (var argument in args)
                     pending.Push((argument, item.Remaining - 1, item.Depth + 1));
             else if (item.Type is UnionOrIntersectionType composite)
-                foreach (var part in composite.Types)
+                foreach (var part in composite.TypesSpan)
                     pending.Push((part, item.Remaining, item.Depth));
         }
         return result;
@@ -299,7 +299,7 @@ internal sealed partial class TypeInference
         }
         if (type is not UnionOrIntersectionType)
             return false;
-        var pending = new Stack<Type>();
+        using var pendingLease = topLevelStack.Rent(out var pending);
         pending.Push(type);
         while (pending.TryPop(out var item))
         {

@@ -125,7 +125,7 @@ internal sealed class BaseTypes(TypeContext context, TypeAlgebra algebra, TypeCo
             return type is not MappedType mappedType || !await mapped.IsGenericAsync(mappedType, cancellation).ConfigureAwait(false);
         if (type is IntersectionType intersection)
         {
-            foreach (var part in intersection.Types)
+            foreach (var part in intersection.TypesSpan)
                 if (!await ValidAsync(part, cancellation).ConfigureAwait(false))
                     return false;
             return true;

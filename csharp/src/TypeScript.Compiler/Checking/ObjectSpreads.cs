@@ -29,14 +29,16 @@ internal sealed class ObjectSpreads(TypeContext context, CheckerLinks links, Typ
             return algebra.CheckCrossProduct([left, right])
                 ? (await algebra.MapAsync(
                     left,
-                    async part => await GetAsync(part, right, symbol, flags, readOnly, cancellation).ConfigureAwait(false),
+                    (Self: this, Right: right, Symbol: symbol, Flags: flags, ReadOnly: readOnly),
+                    static async (state, part, token) => await state.Self.GetAsync(part, state.Right, state.Symbol, state.Flags, state.ReadOnly, token).ConfigureAwait(false),
                     cancellation: cancellation).ConfigureAwait(false))! : context.ErrorType;
         right = await MergeEmptyAsync(right, readOnly, cancellation).ConfigureAwait(false);
         if (right is UnionType)
             return algebra.CheckCrossProduct([left, right])
                 ? (await algebra.MapAsync(
                     right,
-                    async part => await GetAsync(left, part, symbol, flags, readOnly, cancellation).ConfigureAwait(false),
+                    (Self: this, Left: left, Symbol: symbol, Flags: flags, ReadOnly: readOnly),
+                    static async (state, part, token) => await state.Self.GetAsync(state.Left, part, state.Symbol, state.Flags, state.ReadOnly, token).ConfigureAwait(false),
                     cancellation: cancellation).ConfigureAwait(false))! : context.ErrorType;
         if ((right.Flags & (TypeFlags.BooleanLike | TypeFlags.NumberLike | TypeFlags.BigIntLike | TypeFlags.StringLike
                 | TypeFlags.EnumLike | TypeFlags.NonPrimitive | TypeFlags.Index)) != 0)
@@ -56,18 +58,20 @@ internal sealed class ObjectSpreads(TypeContext context, CheckerLinks links, Typ
                     return await algebra.IntersectionAsync(types, cancellation: cancellation).ConfigureAwait(false);
                 }
             }
-            return await algebra.IntersectionAsync([left, right], cancellation: cancellation).ConfigureAwait(false);
+            return await algebra.IntersectionAsync(left, right, cancellation: cancellation).ConfigureAwait(false);
         }
-        var members = new SymbolTable();
         var skipped = new HashSet<Utf8String>();
         var indexInfos = left == context.EmptyObjectType ? await host.IndexesAsync(right, cancellation).ConfigureAwait(false)
             : await UnionIndexesAsync(left, right, cancellation).ConfigureAwait(false);
-        foreach (var property in await properties.GetAsync(right, cancellation).ConfigureAwait(false))
+        var rightProperties = await properties.GetAsync(right, cancellation).ConfigureAwait(false);
+        var leftProperties = await properties.GetAsync(left, cancellation).ConfigureAwait(false);
+        var members = new SymbolTable(rightProperties.Count + leftProperties.Count);
+        foreach (var property in rightProperties)
             if (NonPublic(property))
                 skipped.Add(property.Name);
             else if (BindingTypes.Spreadable(property))
                 members[property.Name] = await bindings.SpreadSymbolAsync(property, readOnly, cancellation).ConfigureAwait(false);
-        foreach (var property in await properties.GetAsync(left, cancellation).ConfigureAwait(false))
+        foreach (var property in leftProperties)
         {
             if (skipped.Contains(property.Name) || !BindingTypes.Spreadable(property))
                 continue;
@@ -83,8 +87,7 @@ internal sealed class ObjectSpreads(TypeContext context, CheckerLinks links, Typ
                     var leftRequired = await RemoveMissingAsync(leftType, cancellation).ConfigureAwait(false);
                     var rightRequired = await RemoveMissingAsync(rightType, cancellation).ConfigureAwait(false);
                     links.Values.Get(result).ResolvedType = leftRequired == rightRequired ? leftType
-                        : await algebra.UnionAsync(
-                            [leftType, rightRequired],
+                        : await algebra.UnionAsync(leftType, rightRequired,
                             UnionReduction.Subtype,
                             cancellation: cancellation).ConfigureAwait(false);
                     links.Spreads.Get(result).Left = property;
@@ -130,8 +133,9 @@ internal sealed class ObjectSpreads(TypeContext context, CheckerLinks links, Typ
         var first = nonEmpty[0];
         if (nonEmpty.Any(t => t != first))
             return type;
-        var members = new SymbolTable();
-        foreach (var property in await properties.GetAsync(first, cancellation).ConfigureAwait(false))
+        var firstProperties = await properties.GetAsync(first, cancellation).ConfigureAwait(false);
+        var members = new SymbolTable(firstProperties.Count);
+        foreach (var property in firstProperties)
         {
             if (NonPublic(property) || !BindingTypes.Spreadable(property))
                 continue;
@@ -141,7 +145,7 @@ internal sealed class ObjectSpreads(TypeContext context, CheckerLinks links, Typ
                 ? context.UndefinedType : await values.GetAsync(property, cancellation).ConfigureAwait(false);
             if (!((property.Flags & SymbolFlags.SetAccessor) != 0 && (property.Flags & SymbolFlags.GetAccessor) == 0)
                 && context.StrictNullChecks)
-                value = await algebra.UnionAsync([value, context.UndefinedOrMissingType], cancellation: cancellation).ConfigureAwait(false);
+                value = await algebra.UnionAsync(value, context.UndefinedOrMissingType, cancellation: cancellation).ConfigureAwait(false);
             links.Values.Get(symbol).ResolvedType = value;
             symbol.DeclarationList = symbol.DeclarationList.AddRange(property.Declarations);
             links.Values.Get(symbol).NameType = links.Values.Get(property).NameType;
@@ -192,7 +196,7 @@ internal sealed class ObjectSpreads(TypeContext context, CheckerLinks links, Typ
                 result.Add(
                     context.NewIndexInfo(
                     info.KeyType,
-                    await algebra.UnionAsync([info.ValueType, other.ValueType], cancellation: cancellation).ConfigureAwait(false),
+                    await algebra.UnionAsync(info.ValueType, other.ValueType, cancellation: cancellation).ConfigureAwait(false),
                     info.IsReadonly || other.IsReadonly));
         }
         return result;
@@ -215,5 +219,5 @@ internal sealed class ObjectSpreads(TypeContext context, CheckerLinks links, Typ
 
     private ValueTask<Type> RemoveMissingAsync(Type type, CancellationToken cancellation) => context.ExactOptionalPropertyTypes
             ? ValueTask.FromResult(
-                algebra.Filter(type, part => part != context.MissingType)) : facts.FilterAsync(type, TypeFacts.NEUndefined, cancellation);
+                algebra.FilterRemove(type, context.MissingType)) : facts.FilterAsync(type, TypeFacts.NEUndefined, cancellation);
 }

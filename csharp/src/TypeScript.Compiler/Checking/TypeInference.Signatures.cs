@@ -19,13 +19,16 @@ internal sealed partial class TypeInference
         await ApplyParametersAsync(
             source,
             signature,
-            (s, t) => InferAsync(inference, s, t, cancellation: cancellation),
+            (Self: this, Inference: inference, Cancellation: cancellation),
+            static (context, s, t) => context.Self.InferAsync(context.Inference, s, t, cancellation: context.Cancellation),
             cancellation).ConfigureAwait(false);
         if (outer is null)
             await ApplyReturnsAsync(
                 contextual,
                 signature,
-                (s, t) => InferAsync(inference, s, t, InferencePriority.ReturnType, cancellation: cancellation),
+                (Self: this, Inference: inference, Cancellation: cancellation),
+                static (context, s, t) => context.Self.InferAsync(
+                    context.Inference, s, t, InferencePriority.ReturnType, cancellation: context.Cancellation),
                 cancellation).ConfigureAwait(false);
         return await signatureInstantiation.GetAsync(signature, await GetAllAsync(inference, cancellation).ConfigureAwait(false),
             ((contextual.Declaration?.Flags ?? 0) & NodeFlags.JavaScriptFile) != 0, cancellation: cancellation).ConfigureAwait(false);

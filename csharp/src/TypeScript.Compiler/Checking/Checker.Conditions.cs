@@ -52,8 +52,8 @@ internal sealed partial class Checker
                 ? type
                 : await Expressions.CheckAsync(location, cancellation: cancellation).ConfigureAwait(false);
             if ((current.Flags & TypeFlags.EnumLiteral) != 0 && location is PropertyAccessExpressionNode enumAccess
-                && (links.SymbolNodes.TryGet(enumAccess.Expression!)?.ResolvedSymbol?.Flags & SymbolFlags.Enum) != 0
-                && links.SymbolNodes.TryGet(enumAccess.Expression!)?.ResolvedSymbol is not null)
+                && (links.SymbolNodes.ResolvedSymbol(enumAccess.Expression!)?.Flags & SymbolFlags.Enum) != 0
+                && links.SymbolNodes.ResolvedSymbol(enumAccess.Expression!) is not null)
             {
                 Error(
                     location,
@@ -176,7 +176,7 @@ internal sealed partial class Checker
         if (node.Parent is PropertyAccessExpressionNode access && access.Name == node)
         {
             await Expressions.CheckAsync(access, cancellation: cancellation).ConfigureAwait(false);
-            return links.SymbolNodes.TryGet(access)?.ResolvedSymbol;
+            return links.SymbolNodes.ResolvedSymbol(access);
         }
         if (node is IdentifierNode identifier)
         {

@@ -1204,7 +1204,7 @@ internal sealed partial class Checker
             && (await Properties.GetAsync(value, cancellation)).Count == 0)
         {
             var signatures = await SignaturesAsync(
-                Algebra.Filter(value, t => (t.Flags & TypeFlags.Undefined) == 0),
+                Algebra.FilterFlag(value, TypeFlags.Undefined),
                 false,
                 cancellation);
             foreach (var signature in signatures)

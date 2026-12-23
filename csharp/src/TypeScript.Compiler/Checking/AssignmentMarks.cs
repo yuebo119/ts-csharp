@@ -10,6 +10,8 @@ internal sealed class AssignmentMarks(CheckerLinks links, CheckerSymbols symbols
 {
     private readonly Dictionary<Symbol, AssignmentMark> marks = [];
     private readonly Dictionary<SyntaxNode, List<SyntaxNode>> activeMarks = new(IdentityKeyComparer<SyntaxNode>.Instance);
+    private readonly ReusableStack<SyntaxNode> someStack = new();
+    private readonly ReusableStack<SyntaxNode> ensureStack = new();
 
     internal async ValueTask<bool> AssignedAsync(Symbol symbol, CancellationToken cancellation = default)
     {
@@ -38,7 +40,7 @@ internal sealed class AssignmentMarks(CheckerLinks links, CheckerSymbols symbols
 
     internal async ValueTask<bool> SomeAsync(SyntaxNode declaration, CancellationToken cancellation = default)
     {
-        var pending = new Stack<SyntaxNode>();
+        using var pendingLease = someStack.Rent(out var pending);
         pending.Push(SemanticSyntax.Name(declaration) ?? throw new InvalidOperationException("Binding declaration has no name"));
         while (pending.TryPop(out var node))
         {
@@ -87,7 +89,7 @@ internal sealed class AssignmentMarks(CheckerLinks links, CheckerSymbols symbols
         Dictionary<Symbol, AssignmentMark?> previous = [];
         try
         {
-            var pending = new Stack<SyntaxNode>();
+            using var pendingLease = ensureStack.Rent(out var pending);
             pending.Push(root);
             while (pending.TryPop(out var node))
             {
@@ -100,7 +102,8 @@ internal sealed class AssignmentMarks(CheckerLinks links, CheckerSymbols symbols
                     var target = references.Resolve(identifier, cancellation);
                     if (!ParameterOrMutableLocal(target))
                         continue;
-                    Save(target);
+                    if (!previous.ContainsKey(target))
+                        previous[target] = marks.TryGetValue(target, out var existingMark) ? existingMark : null;
                     var mark = marks.GetValueOrDefault(target);
                     int position = mark.LastPosition;
                     if (position != int.MaxValue)
@@ -128,7 +131,8 @@ internal sealed class AssignmentMarks(CheckerLinks links, CheckerSymbols symbols
                             cancellation: cancellation).ConfigureAwait(false);
                         if (target is not null && ParameterOrMutableLocal(target))
                         {
-                            Save(target);
+                            if (!previous.ContainsKey(target))
+                                previous[target] = marks.TryGetValue(target, out var savedMark) ? savedMark : null;
                             marks[target] = marks.GetValueOrDefault(target) with { LastPosition = int.MaxValue };
                         }
                     }
@@ -158,11 +162,6 @@ internal sealed class AssignmentMarks(CheckerLinks links, CheckerSymbols symbols
                 activeMarks.Remove(node);
         }
 
-        void Save(Symbol target)
-        {
-            if (!previous.ContainsKey(target))
-                previous[target] = marks.TryGetValue(target, out var mark) ? mark : null;
-        }
     }
 
     internal bool ParameterOrMutableLocal(Symbol symbol)

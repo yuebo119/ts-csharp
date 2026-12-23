@@ -226,7 +226,7 @@ internal sealed partial class Checker : IFlowTypeHost, IFlowReferenceHost, IFlow
         while (node is PropertyAccessExpressionNode or ElementAccessExpressionNode)
         {
             cancellation.ThrowIfCancellationRequested();
-            if (links.SymbolNodes.TryGet(node)?.ResolvedSymbol is not { } property || !IsReadonly(property))
+            if (links.SymbolNodes.ResolvedSymbol(node) is not { } property || !IsReadonly(property))
                 return false;
             node = FlowReferences.Receiver(node)!;
         }
@@ -257,7 +257,7 @@ internal sealed partial class Checker : IFlowTypeHost, IFlowReferenceHost, IFlow
             return await Values.GetAsync(property, cancellation);
         if (includeIndex && await ApplicableIndexAsync(type, name, cancellation) is { } index)
             return context.StrictNullChecks
-                ? await Algebra.UnionAsync([index.ValueType, context.UndefinedOrMissingType], cancellation: cancellation)
+                ? await Algebra.UnionAsync(index.ValueType, context.UndefinedOrMissingType, cancellation: cancellation)
                 : index.ValueType;
         return null;
     }

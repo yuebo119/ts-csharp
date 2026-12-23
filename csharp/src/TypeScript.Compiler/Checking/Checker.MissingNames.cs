@@ -198,7 +198,7 @@ internal sealed partial class Checker
                         && await Declared.GetAsync(symbol).ConfigureAwait(false) is UnionType union)
                     {
                         bool mapped = true;
-                        foreach (var part in union.Types)
+                        foreach (var part in union.TypesSpan)
                             if (!await Predicates.AssignableAsync(part, TypeFlags.StringOrNumberLiteral, strict: true))
                             {
                                 mapped = false;

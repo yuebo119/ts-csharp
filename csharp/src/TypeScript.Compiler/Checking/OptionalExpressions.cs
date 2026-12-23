@@ -22,7 +22,7 @@ internal sealed class OptionalExpressions(TypeContext context, TypeAlgebra algeb
         if (!optional || !context.StrictNullChecks)
             return ValueTask.FromResult(type);
         bool outermost = !Chain(node.Parent) || Root(node.Parent) || Receiver(node.Parent!) != node;
-        return algebra.UnionAsync([type, outermost ? context.UndefinedType : context.OptionalType], cancellation: cancellation);
+        return algebra.UnionAsync(type, outermost ? context.UndefinedType : context.OptionalType, cancellation: cancellation);
     }
 
     private Type Remove(Type type, Type target)
@@ -30,7 +30,7 @@ internal sealed class OptionalExpressions(TypeContext context, TypeAlgebra algeb
         if (type is not UnionType union)
             return type == target ? context.NeverType : type;
         if (union.Origin is UnionType origin && origin.Types.Contains(target))
-            return algebra.Filter(type, t => t != target);
+            return algebra.FilterRemove(type, target);
         if (!union.Types.Contains(target))
             return type;
         return context.GetUnionFromSortedTypes(union.Types.Where(t => t != target).ToArray(),

@@ -139,7 +139,7 @@ internal sealed partial class Checker
         if (signatures.Count == 0 && apparent is UnionType union)
         {
             var lists = new List<IReadOnlyList<Signature>>();
-            foreach (var part in union.Types)
+            foreach (var part in union.TypesSpan)
                 lists.Add(await JsxSignaturesAsync(part, node, cancellation));
             signatures = await SignatureComposition.UnionAsync(lists, cancellation);
         }

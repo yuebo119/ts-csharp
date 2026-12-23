@@ -236,7 +236,7 @@ internal sealed class VariableTypes(TypeContext context, TypeAlgebra algebra, Ty
     private ValueTask<Type> OptionalAsync(Type type, bool property, bool optional, CancellationToken cancellation)
         =>
             context.StrictNullChecks && optional
-                ? algebra.UnionAsync([type, property ? context.UndefinedOrMissingType : context.UndefinedType], cancellation: cancellation)
+                ? algebra.UnionAsync(type, property ? context.UndefinedOrMissingType : context.UndefinedType, cancellation: cancellation)
                 : ValueTask.FromResult(type);
 
     internal static bool Optional(SyntaxNode node) => node switch

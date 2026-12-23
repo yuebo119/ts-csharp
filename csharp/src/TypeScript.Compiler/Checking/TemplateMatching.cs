@@ -75,28 +75,6 @@ internal sealed class TemplateMatching(TypeContext context, TypeAlgebra algebra,
         Utf8String remainder = texts[last][..^end.Length];
         int segment = 0, position = start.Length;
         var result = new List<Type>();
-        Utf8String Text(int index) => index < last ? texts[index] : remainder;
-        async ValueTask Add(int s, int p)
-        {
-            Type type;
-            if (s == segment)
-                type = context.GetStringLiteralType(Wtf8.CombineSurrogatePairs(Text(s)[position..p]));
-            else
-            {
-                var parts = new Utf8String[s - segment + 1];
-                parts[0] = texts[segment][position..];
-                for (int i = segment + 1; i < s; i++)
-                    parts[i - segment] = texts[i];
-                parts[^1] = Text(s)[..p];
-                type = await algebra.TemplateAsync(
-                    parts,
-                    types.Skip(segment).Take(s - segment).ToArray(),
-                    cancellation).ConfigureAwait(false);
-            }
-            result.Add(type);
-            segment = s;
-            position = p;
-        }
         for (int i = 1; i < lastTarget; i++)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -106,7 +84,7 @@ internal sealed class TemplateMatching(TypeContext context, TypeAlgebra algebra,
                 int s = segment, p = position;
                 while (true)
                 {
-                    int found = Text(s).Span[p..].IndexOf(delimiter.Span);
+                    int found = PartText(texts, remainder, last, s).Span[p..].IndexOf(delimiter.Span);
                     if (found >= 0)
                     {
                         p += found;
@@ -116,22 +94,55 @@ internal sealed class TemplateMatching(TypeContext context, TypeAlgebra algebra,
                         return null;
                     p = 0;
                 }
-                await Add(s, p).ConfigureAwait(false);
+                (segment, position) = await AddPartAsync(texts, types, remainder, result, segment, position, s, p, cancellation).ConfigureAwait(false);
                 position += delimiter.Length;
             }
-            else if (position < Text(segment).Length)
+            else if (position < PartText(texts, remainder, last, segment).Length)
             {
-                ReadOnlySpan<byte> rest = Text(segment).Span[position..];
+                ReadOnlySpan<byte> rest = PartText(texts, remainder, last, segment).Span[position..];
                 _ = Wtf8.Decode(rest, out int size);
-                await Add(segment, position + size).ConfigureAwait(false);
+                (segment, position) = await AddPartAsync(texts, types, remainder, result, segment, position, segment, position + size, cancellation).ConfigureAwait(false);
             }
             else if (segment < last)
-                await Add(segment + 1, 0).ConfigureAwait(false);
+                (segment, position) = await AddPartAsync(texts, types, remainder, result, segment, position, segment + 1, 0, cancellation).ConfigureAwait(false);
             else
                 return null;
         }
-        await Add(last, Text(last).Length).ConfigureAwait(false);
+        (segment, position) = await AddPartAsync(texts, types, remainder, result, segment, position, last, PartText(texts, remainder, last, last).Length, cancellation).ConfigureAwait(false);
         return result.AsReadOnly();
+    }
+
+    private static Utf8String PartText(IReadOnlyList<Utf8String> texts, Utf8String remainder, int last, int index) =>
+        index < last ? texts[index] : remainder;
+
+    private async ValueTask<(int Segment, int Position)> AddPartAsync(
+        IReadOnlyList<Utf8String> texts,
+        IReadOnlyList<Type> types,
+        Utf8String remainder,
+        List<Type> result,
+        int segment,
+        int position,
+        int s,
+        int p,
+        CancellationToken cancellation)
+    {
+        Type type;
+        if (s == segment)
+            type = context.GetStringLiteralType(Wtf8.CombineSurrogatePairs(PartText(texts, remainder, texts.Count - 1, s)[position..p]));
+        else
+        {
+            var parts = new Utf8String[s - segment + 1];
+            parts[0] = texts[segment][position..];
+            for (int i = segment + 1; i < s; i++)
+                parts[i - segment] = texts[i];
+            parts[^1] = PartText(texts, remainder, texts.Count - 1, s)[..p];
+            type = await algebra.TemplateAsync(
+                parts,
+                types.Skip(segment).Take(s - segment).ToArray(),
+                cancellation).ConfigureAwait(false);
+        }
+        result.Add(type);
+        return (s, p);
     }
 
     private async ValueTask<bool> PlaceholderAsync(
@@ -144,7 +155,7 @@ internal sealed class TemplateMatching(TypeContext context, TypeAlgebra algebra,
             RuntimeHelpers.TryEnsureSufficientExecutionStack() ? ConfigureAwaitOptions.None : ConfigureAwaitOptions.ForceYielding);
         if (target is IntersectionType intersection)
         {
-            foreach (var part in intersection.Types)
+            foreach (var part in intersection.TypesSpan)
                 if (part != context.EmptyTypeLiteralType
                     && !await PlaceholderAsync(source, part, compare, cancellation).ConfigureAwait(false))
                     return false;

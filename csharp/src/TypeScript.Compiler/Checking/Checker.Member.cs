@@ -294,8 +294,7 @@ internal sealed partial class Checker : ISignatureHost, IStructuredMemberHost, I
             result = await TypeFromNodeAsync(annotation, cancellation);
             if (context.StrictNullChecks && ((symbol.Flags & SymbolFlags.Optional) != 0
                 || declaration is ParameterDeclarationNode { QuestionToken: not null }))
-                result = await Algebra.UnionAsync(
-                    [result, declaration is ParameterDeclarationNode ? context.UndefinedType : context.UndefinedOrMissingType],
+                result = await Algebra.UnionAsync(result, declaration is ParameterDeclarationNode ? context.UndefinedType : context.UndefinedOrMissingType,
                     cancellation: cancellation);
         }
         else

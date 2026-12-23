@@ -9,12 +9,13 @@ namespace TypeScript.Compiler.Checking;
 /// </summary>
 internal sealed class PackedMap
 {
+    private const uint UsedFlag = 0x80000000u;
+
     private struct Slot
     {
         internal RelationKey Key;
-        internal RelationComparisonResult Value;
+        internal uint Value;
         internal int Hash;
-        internal bool Used;
     }
 
     private const int InitialCapacity = 1024;
@@ -31,10 +32,10 @@ internal sealed class PackedMap
         while (true)
         {
             ref var slot = ref slots[index];
-            if (!slot.Used)
+            if ((slot.Value & UsedFlag) == 0)
                 return 0;
             if (slot.Hash == hash && slot.Key.EqualsRef(in key))
-                return slot.Value;
+                return (RelationComparisonResult)(slot.Value & ~UsedFlag);
             index = (index + 1) & mask;
         }
     }
@@ -53,18 +54,17 @@ internal sealed class PackedMap
         while (true)
         {
             ref var slot = ref slots[index];
-            if (!slot.Used)
+            if ((slot.Value & UsedFlag) == 0)
             {
                 slot.Key = key;
-                slot.Value = value;
+                slot.Value = (uint)value | UsedFlag;
                 slot.Hash = hash;
-                slot.Used = true;
                 count++;
                 return;
             }
             if (slot.Hash == hash && slot.Key.EqualsRef(in key))
             {
-                slot.Value = value;
+                slot.Value = (uint)value | UsedFlag;
                 return;
             }
             index = (index + 1) & mask;
@@ -84,19 +84,18 @@ internal sealed class PackedMap
         int hash = key.GetHashCode();
         int mask = slots.Length - 1;
         int index = hash & mask;
-        while (slots[index].Used)
+        while ((slots[index].Value & UsedFlag) != 0)
         {
             if (slots[index].Hash == hash && slots[index].Key.EqualsRef(in key))
             {
-                slots[index].Value = value;
+                slots[index].Value = (uint)value | UsedFlag;
                 return;
             }
             index = (index + 1) & mask;
         }
         slots[index].Key = key;
-        slots[index].Value = value;
+        slots[index].Value = (uint)value | UsedFlag;
         slots[index].Hash = hash;
-        slots[index].Used = true;
         count++;
     }
 
@@ -106,7 +105,7 @@ internal sealed class PackedMap
         slots = new Slot[previous.Length * 2];
         count = 0;
         foreach (var slot in previous)
-            if (slot.Used)
-                Insert(slot.Key, slot.Value);
+            if ((slot.Value & UsedFlag) != 0)
+                Insert(slot.Key, (RelationComparisonResult)(slot.Value & ~UsedFlag));
     }
 }

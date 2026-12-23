@@ -129,8 +129,12 @@ internal sealed class ContextualProperties(TypeContext context, CheckerLinks lin
                 context.RequireOwned(single);
             return single;
         }
-        return await algebra.MapAsync(type, part => ConstituentAsync(part, name, nameType, cancellation), true, cancellation)
-            .ConfigureAwait(false);
+        return await algebra.MapAsync(
+            type,
+            (Self: this, Name: name, NameType: nameType),
+            static (state, part, token) => state.Self.ConstituentAsync(part, state.Name, state.NameType, token),
+            true,
+            cancellation).ConfigureAwait(false);
     }
 
     private async ValueTask<Type?> ConstituentAsync(Type part, Utf8String name, Type? nameType, CancellationToken cancellation)
@@ -152,7 +156,7 @@ internal sealed class ContextualProperties(TypeContext context, CheckerLinks lin
                         continue;
                     if (await GenericMappedAsync(constituent, cancellation).ConfigureAwait(false))
                     {
-                        Add(await MappedAsync((MappedType)constituent, name, nameType, cancellation).ConfigureAwait(false));
+                        AddCandidate(types, await MappedAsync((MappedType)constituent, name, nameType, cancellation).ConfigureAwait(false));
                         continue;
                     }
                     var property = await ConcreteAsync(constituent, name, cancellation).ConfigureAwait(false);
@@ -164,17 +168,12 @@ internal sealed class ContextualProperties(TypeContext context, CheckerLinks lin
                     }
                     ignoreIndexes = true;
                     candidates.Clear();
-                    Add(property);
+                    AddCandidate(types, property);
                 }
                 for (int i = 0; i < candidates.Count; i++)
-                    Add(await IndexAsync(candidates[i], name, nameType, cancellation).ConfigureAwait(false));
+                    AddCandidate(types, await IndexAsync(candidates[i], name, nameType, cancellation).ConfigureAwait(false));
                 return types.Count == 0 ? null : types.Count == 1 ? types[0]
                     : await algebra.IntersectionAsync(types, cancellation: cancellation).ConfigureAwait(false);
-                void Add(Type? value)
-                {
-                    if (value is not null)
-                        types.Add((value.Flags & TypeFlags.Any) != 0 ? context.UnknownType : value);
-                }
             }
             if ((part.Flags & TypeFlags.Object) == 0)
                 return null;
@@ -183,6 +182,12 @@ internal sealed class ContextualProperties(TypeContext context, CheckerLinks lin
             return await ConcreteAsync(part, name, cancellation).ConfigureAwait(false)
                 ?? await IndexAsync(part, name, nameType, cancellation).ConfigureAwait(false);
         }
+    }
+
+    private void AddCandidate(List<Type> types, Type? value)
+    {
+        if (value is not null)
+            types.Add((value.Flags & TypeFlags.Any) != 0 ? context.UnknownType : value);
     }
 
     private ValueTask<bool> GenericMappedAsync(Type type, CancellationToken cancellation) => type is MappedType mapping

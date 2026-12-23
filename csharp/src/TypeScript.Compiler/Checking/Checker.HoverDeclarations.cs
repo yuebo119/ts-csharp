@@ -216,7 +216,7 @@ internal sealed partial class Checker
                 bool same = true;
                 for (int i = 0; i < bases.Count && same; i++)
                     same = await SignatureComparison.CompareAsync(signatures[i], bases[i], ignoreReturn: true, cancellation: cancellation,
-                        compareTypes: async (left, right, ct) => await Relations.RelatedAsync(left, right, RelationKind.Identity, ct) ? Ternary.True : Ternary.False) == Ternary.True;
+                        compareTypes: Relations.IdentityTernary) == Ternary.True;
                 if (same) return [];
             }
             var access = signatures.SelectMany(signature => (signature.Declaration as IModifiedNode)?.Modifiers ?? new([]))

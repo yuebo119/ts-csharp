@@ -299,6 +299,7 @@ internal sealed class TypeWidening(TypeContext context, TypeAlgebra algebra, Typ
     private async ValueTask<Type> LiteralUnionAsync(UnionType union, CancellationToken cancellation, bool regularLiteral = false)
         => await algebra.MapAsync(
             union,
-            async t => await LiteralAsync(t, cancellation, regularLiteral).ConfigureAwait(false),
+            (Self: this, RegularLiteral: regularLiteral),
+            static async (state, t, token) => await state.Self.LiteralAsync(t, token, state.RegularLiteral).ConfigureAwait(false),
             cancellation: cancellation).ConfigureAwait(false) ?? context.NeverType;
 }

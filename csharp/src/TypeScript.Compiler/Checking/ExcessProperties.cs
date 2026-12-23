@@ -132,7 +132,7 @@ internal sealed class ExcessProperties(TypeContext context, TypeAlgebra algebra,
     {
         if (predicates.Maybe(target, TypeFlags.NonPrimitive))
         {
-            var filtered = algebra.Filter(target, t => (t.Flags & TypeFlags.Primitive) == 0);
+            var filtered = algebra.FilterFlag(target, TypeFlags.Primitive);
             if ((filtered.Flags & TypeFlags.Never) == 0)
                 return filtered;
         }

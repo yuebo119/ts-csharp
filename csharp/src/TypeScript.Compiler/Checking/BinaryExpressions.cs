@@ -234,28 +234,20 @@ internal sealed class BinaryExpressions(TypeContext context, TypeAlgebra algebra
             case K.AmpersandAmpersandToken or K.AmpersandAmpersandEqualsToken:
                 var conjunction = leftType;
                 if (await facts.GetAsync(leftType, TypeFacts.Truthy, cancellation).ConfigureAwait(false) != 0)
-                    conjunction = await algebra.UnionAsync(
-                        [
-                                await FalsyAsync(
+                    conjunction = await algebra.UnionAsync(await FalsyAsync(
                                     context.StrictNullChecks
                                         ? leftType
                                         : await widening.LiteralBaseAsync(rightType, cancellation).ConfigureAwait(false),
-                                    cancellation).ConfigureAwait(false),
-                                rightType
-                            ],
+                                    cancellation).ConfigureAwait(false), rightType,
                         cancellation: cancellation).ConfigureAwait(false);
                 await AssignAsync(left, op, right, leftType, rightType, cancellation).ConfigureAwait(false);
                 return conjunction;
             case K.BarBarToken or K.BarBarEqualsToken:
                 var disjunction = leftType;
                 if (await facts.GetAsync(leftType, TypeFacts.Falsy, cancellation).ConfigureAwait(false) != 0)
-                    disjunction = await algebra.UnionAsync(
-                        [
-                                await facts.NonNullableAsync(
+                    disjunction = await algebra.UnionAsync(await facts.NonNullableAsync(
                                     await facts.FilterAsync(leftType, TypeFacts.Truthy, cancellation).ConfigureAwait(false),
-                                    cancellation).ConfigureAwait(false),
-                                rightType
-                            ],
+                                    cancellation).ConfigureAwait(false), rightType,
                         UnionReduction.Subtype,
                         cancellation: cancellation).ConfigureAwait(false);
                 await AssignAsync(left, op, right, leftType, rightType, cancellation).ConfigureAwait(false);
@@ -265,8 +257,7 @@ internal sealed class BinaryExpressions(TypeContext context, TypeAlgebra algebra
                     await checks.NullishOperandsAsync(left, right, cancellation).ConfigureAwait(false);
                 var coalescing = leftType;
                 if (await facts.GetAsync(leftType, TypeFacts.EQUndefinedOrNull, cancellation).ConfigureAwait(false) != 0)
-                    coalescing = await algebra.UnionAsync(
-                        [await facts.NonNullableAsync(leftType, cancellation).ConfigureAwait(false), rightType],
+                    coalescing = await algebra.UnionAsync(await facts.NonNullableAsync(leftType, cancellation).ConfigureAwait(false), rightType,
                         UnionReduction.Subtype,
                         cancellation: cancellation).ConfigureAwait(false);
                 await AssignAsync(left, op, right, leftType, rightType, cancellation).ConfigureAwait(false);
@@ -394,7 +385,8 @@ internal sealed class BinaryExpressions(TypeContext context, TypeAlgebra algebra
         return type is UnionType
             ? await algebra.MapAsync(
                 type,
-                async t => await ComparisonBaseAsync(t, cancellation).ConfigureAwait(false),
+                this,
+                static async (self, t, token) => await self.ComparisonBaseAsync(t, token).ConfigureAwait(false),
                 cancellation: cancellation).ConfigureAwait(false) ?? context.NeverType
             : type;
     }
@@ -402,14 +394,17 @@ internal sealed class BinaryExpressions(TypeContext context, TypeAlgebra algebra
     private async ValueTask<Type> FalsyAsync(Type type, CancellationToken cancellation)
         => await algebra.MapAsync(
             type,
-            t => ValueTask.FromResult<Type?>(
-            (t.Flags & TypeFlags.String) != 0 ? context.GetStringLiteralType(Utf8String.Empty)
-            : (t.Flags & TypeFlags.Number) != 0 ? context.GetNumberLiteralType(0) : (t.Flags & TypeFlags.BigInt) != 0 ? context.GetBigIntLiteralType(BigInteger.Zero)
-            : t == context.RegularFalseType
-                || t == context.FalseType
-                || (t.Flags & (TypeFlags.Void | TypeFlags.Nullable | TypeFlags.AnyOrUnknown)) != 0
-                || t is LiteralType { Value: Utf8String { IsEmpty: true } or 0d } || t is LiteralType { Value: BigInteger integer }
-                    && integer.IsZero ? t : context.NeverType),
+            context,
+            static (ctx, t, _) => ValueTask.FromResult<Type?>(
+                (t.Flags & TypeFlags.String) != 0 ? ctx.GetStringLiteralType(Utf8String.Empty)
+                : (t.Flags & TypeFlags.Number) != 0 ? ctx.GetNumberLiteralType(0)
+                : (t.Flags & TypeFlags.BigInt) != 0 ? ctx.GetBigIntLiteralType(BigInteger.Zero)
+                : t == ctx.RegularFalseType
+                    || t == ctx.FalseType
+                    || (t.Flags & (TypeFlags.Void | TypeFlags.Nullable | TypeFlags.AnyOrUnknown)) != 0
+                    || t is LiteralType { Value: Utf8String { IsEmpty: true } or 0d }
+                    || t is LiteralType { Value: BigInteger integer } && integer.IsZero
+                        ? t : ctx.NeverType),
             cancellation: cancellation).ConfigureAwait(false) ?? context.NeverType;
 
     internal static bool Assignment(K op) => op is >= K.FirstAssignment and <= K.LastAssignment;

@@ -93,8 +93,7 @@ internal sealed class ArrayLiterals(TypeContext context, TypeAlgebra algebra, Ex
             {
                 var type = await contexts.MutableAsync(element, mode, cancellation).ConfigureAwait(false);
                 types[i] = omitted && context.StrictNullChecks
-                    ? await algebra.UnionAsync(
-                        [type, context.UndefinedOrMissingType],
+                    ? await algebra.UnionAsync(type, context.UndefinedOrMissingType,
                         cancellation: cancellation).ConfigureAwait(false) : type;
                 infos[i] = new(omitted ? ElementFlags.Optional : ElementFlags.Required);
                 if (tupleContext && (mode & CheckMode.Inferential) != 0 && (mode & CheckMode.SkipContextSensitive) == 0

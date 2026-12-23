@@ -90,7 +90,7 @@ internal sealed partial class Checker : IAccessExpressionHost, IIndexedAccessVal
         if (type is UnionOrIntersectionType composite)
         {
             bool union = type is UnionType;
-            foreach (var part in composite.Types)
+            foreach (var part in composite.TypesSpan)
                 if (await JsLiteralAsync(part, cancellation) != union)
                     return !union;
             return union;

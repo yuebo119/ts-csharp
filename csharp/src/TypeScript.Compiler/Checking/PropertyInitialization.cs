@@ -103,7 +103,7 @@ internal sealed class PropertyInitialization(TypeContext context, Checker checke
         if (!context.StrictNullChecks)
             throw new InvalidOperationException("Definite property assignment requires strict null checks");
         var reference = Reference(name, container);
-        var initial = await checker.Algebra.UnionAsync([type, context.UndefinedType], cancellation: cancellation).ConfigureAwait(false);
+        var initial = await checker.Algebra.UnionAsync(type, context.UndefinedType, cancellation: cancellation).ConfigureAwait(false);
         var result = await checker.FlowTypes.GetAsync(
             reference,
             type,

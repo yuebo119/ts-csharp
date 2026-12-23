@@ -54,7 +54,7 @@ internal sealed class StructuredMembers(TypeContext context, CheckerSymbols symb
     private readonly IndexInfo enumIndex = context.NewIndexInfo(context.NumberType, context.StringType, true);
     internal IndexInfo EnumNumberIndex => enumIndex;
 
-    private readonly Dictionary<TypeCacheKey, MemberLayout> memberLayoutCache = [];
+    private readonly TypeCacheMap<MemberLayout> memberLayoutCache = new();
     private uint memberLayoutCount;
     private readonly List<ResolvingObjectType> resolvingObjectTypes = [];
 
@@ -271,11 +271,12 @@ internal sealed class StructuredMembers(TypeContext context, CheckerSymbols symb
                 // plus an Any enumerator per inherited entry) over a fresh merged array.
                 var merged = new List<IndexInfo>(indexes.Count + inheritedIndexes.Count);
                 merged.AddRange(indexes);
-                foreach (var next in inheritedIndexes)
+                for (int inheritedIndex = 0; inheritedIndex < inheritedIndexes.Count; inheritedIndex++)
                 {
+                    var next = inheritedIndexes[inheritedIndex];
                     bool duplicate = false;
-                    foreach (var old in indexes)
-                        if (old.KeyType == next.KeyType)
+                    for (int oldIndex = 0; oldIndex < indexes.Count; oldIndex++)
+                        if (indexes[oldIndex].KeyType == next.KeyType)
                         {
                             duplicate = true;
                             break;
@@ -287,13 +288,13 @@ internal sealed class StructuredMembers(TypeContext context, CheckerSymbols symb
             }
             if (type is not TypeReference reference)
                 throw new InvalidOperationException("Class or interface type is not a type reference");
-            var lazy = new LazyState { Layout = layout, Mapper = mapper, BaseTypes = instantiatedBaseTypes };
+            var lazy = new LazyState { Layout = layout, Mapper = mapper, BaseTypes = instantiatedBaseTypes, Owner = type, Members = this };
             type.CallSignatures = calls;
             type.ConstructSignatures = constructors;
             type.IndexInfos = indexes;
             reference.Lazy = lazy;
             type.Members = null;
-            type.Properties = new LazyPropertiesList(type, this, lazy);
+            type.Properties = lazy;
             type.ObjectFlags |= O.MembersResolved;
             PropagateResolvedDeclaredMembers();
         }
@@ -319,8 +320,8 @@ internal sealed class StructuredMembers(TypeContext context, CheckerSymbols symb
     private async ValueTask<TypeCacheKey> GetMemberLayoutKeyAsync(Type source, Type[] baseTypes, CancellationToken cancellation)
     {
         int length = 3 + baseTypes.Length * 2;
-        Span<long> values = length <= 32 ? stackalloc long[length] : new long[length];
-        values[0] = source.Id;
+        Span<int> values = length <= 32 ? stackalloc int[length] : new int[length];
+        values[0] = unchecked((int)source.Id);
         values[1] = ((InterfaceType)source).DeclaredMembers?.Count ?? 0;
         values[2] = baseTypes.Length;
         int offset = 3;
@@ -332,12 +333,12 @@ internal sealed class StructuredMembers(TypeContext context, CheckerSymbols symb
                 await ResolveAsync(reference, cancellation).ConfigureAwait(false);
                 var layout = reference.Lazy ?? throw new InvalidOperationException("Resolved reference has no lazy member layout");
                 values[offset++] = 1;
-                values[offset++] = layout.Layout.Id;
+                values[offset++] = unchecked((int)layout.Layout.Id);
             }
             else
             {
                 values[offset++] = 0;
-                values[offset++] = baseType.Id;
+                values[offset++] = unchecked((int)baseType.Id);
             }
         }
         return TypeCacheKey.Sequence(values);
@@ -361,16 +362,10 @@ internal sealed class StructuredMembers(TypeContext context, CheckerSymbols symb
                 capacity += (await host.PropertiesAsync(baseType, cancellation).ConfigureAwait(false)).Count;
         }
         var members = new Dictionary<Utf8String, MemberInfo>(Math.Max(capacity, 4), Utf8StringComparer.Ordinal);
-        void AddMember(Symbol symbol, int baseIndex)
-        {
-            if (!members.ContainsKey(symbol.Name))
-                members.Add(symbol.Name, new MemberInfo { Symbol = symbol, BaseIndex = baseIndex });
-        }
-        await ResolveDeclaredAsync(sourceInterface, cancellation).ConfigureAwait(false);
         await ResolveDeclaredAsync(sourceInterface, cancellation).ConfigureAwait(false);
         foreach (var (id, symbol) in sourceInterface.DeclaredMembers ?? new Dictionary<Utf8String, Symbol>())
             if (await NamedAsync(id, symbol, cancellation).ConfigureAwait(false))
-                AddMember(symbol, -1);
+                AddMember(members, symbol, -1);
         for (int baseIndex = 0; baseIndex < baseTypes.Length; baseIndex++)
         {
             var baseType = baseTypes[baseIndex];
@@ -380,13 +375,17 @@ internal sealed class StructuredMembers(TypeContext context, CheckerSymbols symb
                 var baseLayout = baseReference.Lazy ?? throw new InvalidOperationException("Resolved base has no lazy member layout");
                 foreach (var info in baseLayout.Layout.MemberInfos)
                     if (!IsStaticPrivateIdentifierProperty(info.Symbol))
-                        AddMember(info.Symbol, baseIndex);
+                        AddMember(members, info.Symbol, baseIndex);
             }
             else
             {
-                foreach (var symbol in await host.PropertiesAsync(baseType, cancellation).ConfigureAwait(false))
+                var baseProperties = await host.PropertiesAsync(baseType, cancellation).ConfigureAwait(false);
+                for (int propertyIndex = 0; propertyIndex < baseProperties.Count; propertyIndex++)
+                {
+                    var symbol = baseProperties[propertyIndex];
                     if (!IsStaticPrivateIdentifierProperty(symbol))
-                        AddMember(symbol, baseIndex);
+                        AddMember(members, symbol, baseIndex);
+                }
             }
         }
         // Keep the insertion order used by the Go checker's member layout: declared members
@@ -408,6 +407,12 @@ internal sealed class StructuredMembers(TypeContext context, CheckerSymbols symb
             MemberInfoMap = members,
             MemberInfos = infos
         };
+    }
+
+    private static void AddMember(Dictionary<Utf8String, MemberInfo> members, Symbol symbol, int baseIndex)
+    {
+        if (!members.ContainsKey(symbol.Name))
+            members.Add(symbol.Name, new MemberInfo { Symbol = symbol, BaseIndex = baseIndex });
     }
 
     private static bool IsStaticPrivateIdentifierProperty(Symbol symbol)
@@ -509,8 +514,8 @@ internal sealed class StructuredMembers(TypeContext context, CheckerSymbols symb
             return members;
         var properties = await GetPropertiesAsync(type, cancellation).ConfigureAwait(false);
         var table = new SymbolTable(properties.Count);
-        foreach (var property in properties)
-            table[property.Name] = property;
+        for (int propertyIndex = 0; propertyIndex < properties.Count; propertyIndex++)
+            table[properties[propertyIndex].Name] = properties[propertyIndex];
         type.Members = table;
         return table;
     }
@@ -546,8 +551,11 @@ internal sealed class StructuredMembers(TypeContext context, CheckerSymbols symb
             await SetAsync(type, null, [], [], [], cancellation).ConfigureAwait(false);
             var targetProperties = await host.PropertiesAsync(target, cancellation).ConfigureAwait(false);
             var members = new SymbolTable(targetProperties.Count);
-            foreach (var property in targetProperties)
+            for (int propertyIndex = 0; propertyIndex < targetProperties.Count; propertyIndex++)
+            {
+                var property = targetProperties[propertyIndex];
                 members[property.Name] = (await instantiation.SymbolAsync(property, type.Mapper!, cancellation).ConfigureAwait(false))!;
+            }
             await SetAsync(type, members,
                 await InstantiateSignaturesAsync(
                     await host.SignaturesAsync(target, false, cancellation).ConfigureAwait(false),
@@ -783,12 +791,15 @@ internal sealed class StructuredMembers(TypeContext context, CheckerSymbols symb
 
     private static void Inherit(SymbolTable members, IReadOnlyList<Symbol> source)
     {
-        foreach (var symbol in source)
+        for (int i = 0; i < source.Count; i++)
+        {
+            var symbol = source[i];
             if (!(symbol.ValueDeclaration is { } declaration
                 && SemanticSyntax.IsStatic(declaration)
                 && (declaration as INamedNode)?.Name is PrivateIdentifierNode)
                 && (!members.TryGetValue(symbol.Name, out var current) || (current.Flags & S.Value) == 0))
                 members[symbol.Name] = symbol;
+        }
     }
 
     private static IReadOnlyList<T> Concatenate<T>(IReadOnlyList<T> left, IReadOnlyList<T> right)
@@ -804,17 +815,3 @@ internal sealed class StructuredMembers(TypeContext context, CheckerSymbols symb
     }
 }
 
-internal sealed class LazyPropertiesList(StructuredType type, StructuredMembers members, LazyState lazy) : IReadOnlyList<Symbol>
-{
-    public int Count => lazy.Layout.MemberInfos.Length;
-
-    public Symbol this[int index] => members.GetPropertyAtSync(type, index, lazy);
-
-    public IEnumerator<Symbol> GetEnumerator()
-    {
-        for (int i = 0; i < Count; i++)
-            yield return this[i];
-    }
-
-    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
-}

@@ -105,7 +105,8 @@ internal sealed class Signatures(TypeContext context, CheckerLinks links, Checke
         if (data.ResolvedSignature is { } cached)
             return cached;
         var declarations = Parameters(declaration);
-        var parameters = new List<Symbol>(declarations?.Count ?? 0);
+        var parameters = declarations is { Count: > 0 } ? new Symbol[declarations.Count] : Array.Empty<Symbol>();
+        int parameterCount = 0;
         SignatureFlags flags = 0;
         Symbol? thisParameter = null;
         int minimum = 0;
@@ -131,13 +132,13 @@ internal sealed class Signatures(TypeContext context, CheckerLinks links, Checke
                 thisParameter = symbols.Binding(parameter)!.Get(parameter)!.Value.Symbol;
             }
             else
-                parameters.Add(symbol);
+                parameters[parameterCount++] = symbol;
             if (parameter.Type is LiteralTypeNode)
                 flags |= SignatureFlags.HasLiteralTypes;
             bool optional = parameter.QuestionToken is not null || parameter.Initializer is not null || parameter.DotDotDotToken is not null
-                || iife is not null && parameters.Count > (iife.Arguments?.Count ?? 0) && parameter.Type is null;
+                || iife is not null && parameterCount > (iife.Arguments?.Count ?? 0) && parameter.Type is null;
             if (!optional)
-                minimum = parameters.Count;
+                minimum = parameterCount;
         }
         if (declaration.Kind is K.GetAccessor or K.SetAccessor && (!hasThis || thisParameter is null)
             && await host.BindableNameAsync(declaration, cancellation).ConfigureAwait(false))
@@ -150,20 +151,20 @@ internal sealed class Signatures(TypeContext context, CheckerLinks links, Checke
                 && otherParameters[0] is ParameterDeclarationNode { Name: IdentifierNode { Text.Span: var matchedText } } otherThis && matchedText.SequenceEqual("this"u8))
                 thisParameter = symbols.Binding(otherThis)?.Get(otherThis)?.Symbol;
         }
-        IReadOnlyList<TypeParameter> typeParameters;
+        TypeParameter[] typeParameterArray;
         if (declaration is ConstructorDeclarationNode)
         {
             var type = await scopes.ClassOrInterfaceAsync(symbols.Declaration(declaration.Parent!)!, cancellation).ConfigureAwait(false);
             int start = type.OuterTypeParameterCount;
             int count = type.AllTypeParameters.Count - start - 1;
             if (count <= 0)
-                typeParameters = [];
+                typeParameterArray = [];
             else
             {
                 var list = new TypeParameter[count];
                 for (int i = 0; i < count; i++)
                     list[i] = (TypeParameter)type.AllTypeParameters[start + i];
-                typeParameters = list;
+                typeParameterArray = list;
             }
         }
         else
@@ -174,21 +175,31 @@ internal sealed class Signatures(TypeContext context, CheckerLinks links, Checke
                 && declaration is IFullSignatureNode { FullSignature: not null })
                 full = await host.FullSignatureAsync(declaration, cancellation).ConfigureAwait(false);
             if (full is not null)
-                typeParameters = full.TypeParameters;
+                typeParameterArray = full.TypeParameters as TypeParameter[] ?? full.TypeParameters.ToArray();
             else if (declaration is IFunctionSignature { TypeParameters: { Count: > 0 } declared })
             {
-                var list = new List<TypeParameter>(declared.Count);
+                var list = new TypeParameter[declared.Count];
+                int count = 0;
                 for (int i = 0; i < declared.Count; i++)
                 {
                     var node = declared[i];
                     var parameter = scopes.Parameter(symbols.Binding(node)!.Get(node)!.Value.Symbol!);
-                    if (!list.Contains(parameter))
-                        list.Add(parameter);
+                    bool duplicate = false;
+                    for (int j = 0; j < count; j++)
+                        if (list[j] == parameter)
+                        {
+                            duplicate = true;
+                            break;
+                        }
+                    if (!duplicate)
+                        list[count++] = parameter;
                 }
-                typeParameters = list;
+                if (count != list.Length)
+                    Array.Resize(ref list, count);
+                typeParameterArray = list;
             }
             else
-                typeParameters = [];
+                typeParameterArray = [];
         }
         if (declarations is { Count: > 0 } && declarations[^1] is ParameterDeclarationNode { DotDotDotToken: not null })
             flags |= SignatureFlags.HasRestParameter;
@@ -198,13 +209,14 @@ internal sealed class Signatures(TypeContext context, CheckerLinks links, Checke
             || declaration.Kind == K.Constructor && SemanticSyntax.HasModifier(declaration.Parent!, K.AbstractKeyword))
             flags |= SignatureFlags.Abstract;
         cancellation.ThrowIfCancellationRequested();
-        TypeParameter[] typeParameterArray = typeParameters as TypeParameter[] ?? typeParameters.ToArray();
-        return data.ResolvedSignature = context.NewSignature(
+        if (parameterCount != parameters.Length)
+            Array.Resize(ref parameters, parameterCount);
+        return data.ResolvedSignature = context.NewSignatureOwned(
             flags,
             declaration,
             typeParameterArray,
             thisParameter,
-            CollectionsMarshal.AsSpan(parameters),
+            parameters,
             null,
             null,
             minimum);
@@ -266,10 +278,10 @@ internal sealed class Signatures(TypeContext context, CheckerLinks links, Checke
             if ((signature.Flags & SignatureFlags.IsInnerCallChain) != 0)
             {
                 if (context.StrictNullChecks)
-                    type = await algebra.UnionAsync([type, context.OptionalType], cancellation: cancellation).ConfigureAwait(false);
+                    type = await algebra.UnionAsync(type, context.OptionalType, cancellation: cancellation).ConfigureAwait(false);
             }
             else if ((signature.Flags & SignatureFlags.IsOuterCallChain) != 0)
-                type = await algebra.UnionAsync([type, context.UndefinedType], cancellation: cancellation).ConfigureAwait(false);
+                type = await algebra.UnionAsync(type, context.UndefinedType, cancellation: cancellation).ConfigureAwait(false);
             context.RequireOwned(type);
             bool resolved = resolutions.Pop();
             active = false;

@@ -251,7 +251,7 @@ internal sealed class TypeViews(TypeContext context, TypeAlgebra algebra, TypeCo
             return true;
         if (type is UnionOrIntersectionType composite)
         {
-            foreach (var part in composite.Types)
+            foreach (var part in composite.TypesSpan)
             {
                 bool empty = await EmptyObjectAsync(part, cancellation).ConfigureAwait(false);
                 if (type is UnionType && empty)
@@ -282,7 +282,7 @@ internal sealed class TypeViews(TypeContext context, TypeAlgebra algebra, TypeCo
                 if (union.Types.Count >= 3
                     && (union.Types[0].Flags & TypeFlags.Undefined) != 0
                     && (union.Types[1].Flags & TypeFlags.Null) != 0)
-                    foreach (var part in union.Types)
+                    foreach (var part in union.TypesSpan)
                         if (await EmptyAnonymousAsync(part, cancellation).ConfigureAwait(false))
                         {
                             type.ObjectFlags |= ObjectFlags.IsUnknownLikeUnion;

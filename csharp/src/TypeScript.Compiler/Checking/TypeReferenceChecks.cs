@@ -20,7 +20,7 @@ internal sealed class TypeReferenceChecks(TypeContext context, CheckerLinks link
             || (type.Flags & TypeFlags.Any) != 0 && type.Alias is not null
             || typeArguments is not { Count: > 0 })
             return;
-        var symbol = links.SymbolNodes.TryGet(node)?.ResolvedSymbol;
+        var symbol = links.SymbolNodes.ResolvedSymbol(node);
         if (symbol is null)
             return;
         IReadOnlyList<TypeParameter> parameters;
@@ -51,7 +51,7 @@ internal sealed class TypeReferenceChecks(TypeContext context, CheckerLinks link
             if (arguments is null)
             {
                 arguments = await references.EffectiveArgumentsAsync(node, parameters, cancellation).ConfigureAwait(false);
-                mapper = TypeMapper.Create(parameters.Cast<Type>().ToArray(), arguments.ToArray());
+                mapper = TypeMapper.Create(parameters, arguments);
             }
             if (!success)
                 continue;

@@ -67,7 +67,7 @@ internal sealed partial class Checker
                         ? null
                         : await Indexed.TryGetAsync(indexedParts, key, cancellation: cancellation);
                     if (indexed is not null && indexed is not IndexedAccessType)
-                        expected = expected is null ? indexed : await Algebra.UnionAsync([expected, indexed], cancellation: cancellation);
+                        expected = expected is null ? indexed : await Algebra.UnionAsync(expected, indexed, cancellation: cancellation);
                     var actual = await Indexed.TryGetAsync(tuple, key, cancellation: cancellation);
                     if (expected is null || actual is null || await Relations.RelatedAsync(actual, expected, relation, cancellation))
                         continue;

@@ -59,7 +59,7 @@ internal sealed partial class Checker
         if (type is UnionType parts)
         {
             Type? function = null;
-            foreach (var part in parts.Types)
+            foreach (var part in parts.TypesSpan)
             {
                 if ((await SignaturesAsync(part, false, cancellation)).Count == 0) continue;
                 if (function is not null) return null;
@@ -154,17 +154,17 @@ internal sealed partial class Checker
             var call = await AcrossSignaturesAsync(await SignaturesAsync(type, false, cancellation));
             var construct = await AcrossSignaturesAsync(await SignaturesAsync(type, true, cancellation));
             return (construct.Flags & TypeFlags.Never) != 0 ? call : (call.Flags & TypeFlags.Never) != 0 ? construct
-                : await Algebra.IntersectionAsync([call, construct], cancellation: cancellation);
+                : await Algebra.IntersectionAsync(call, construct, cancellation: cancellation);
         }
         if (parent is not (TypeReferenceNode or ImportTypeNode or ExpressionWithTypeArgumentsNode)) return null;
         var reference = await Nodes.FromNodeAsync(parent, cancellation);
-        if (reference == context.ErrorType || links.SymbolNodes.TryGet(parent)?.ResolvedSymbol is not { } symbol) return null;
+        if (reference == context.ErrorType || links.SymbolNodes.ResolvedSymbol(parent) is not { } symbol) return null;
         IReadOnlyList<Type> parameters = (symbol.Flags & SymbolFlags.TypeAlias) != 0 ? program.Scopes.Local(symbol, cancellation) : [];
         if (parameters.Count == 0 && reference is TypeReference { Target: InterfaceType target })
             parameters = target.AllTypeParameters.Skip(target.OuterTypeParameterCount).Take(target.AllTypeParameters.Count - target.OuterTypeParameterCount - (target.ThisType is null ? 0 : 1)).ToArray();
         if (index >= parameters.Count || await Instantiation.Constraints.ConstraintAsync(parameters[index], cancellation) is not { } constraint) return null;
         var effective = await References.EffectiveArgumentsAsync(parent, parameters.Cast<TypeParameter>().ToArray(), cancellation);
-        return await Instantiation.Engine.InstantiateAsync(constraint, TypeMapper.Create(parameters.ToArray(), effective.ToArray()), cancellation: cancellation);
+        return await Instantiation.Engine.InstantiateAsync(constraint, TypeMapper.Create(parameters, effective), cancellation: cancellation);
 
         async ValueTask<Type> AcrossSignaturesAsync(IReadOnlyList<Signature> signatures)
         {
@@ -221,7 +221,7 @@ internal sealed partial class Checker
         if (type is not UnionType union) return await GetApparentPropertiesAsync(type, cancellation);
         List<Symbol> result = [];
         HashSet<Utf8String> names = [];
-        foreach (var part in union.Types)
+        foreach (var part in union.TypesSpan)
             foreach (var property in await GetApparentPropertiesAsync(part, cancellation))
                 if (names.Add(property.Name) && await Properties.CachedPropertyAsync(union, property.Name, false, cancellation) is { } combined)
                     result.Add(combined);
@@ -253,11 +253,11 @@ internal sealed partial class Checker
             if (await Awaited.OfPromiseAsync(type, cancellation: cancellation) is null) types.Add(type);
         var filtered = await Algebra.UnionAsync(types, cancellation: cancellation);
         if (distinct && (completions!.Flags & TypeFlags.AnyOrUnknown) == 0)
-            filtered = await Algebra.UnionAsync([filtered, completions], cancellation: cancellation);
+            filtered = await Algebra.UnionAsync(filtered, completions, cancellation: cancellation);
         if (filtered is UnionType composite)
         {
             types.Clear();
-            foreach (var type in composite.Types)
+            foreach (var type in composite.TypesSpan)
             {
                 if ((type.Flags & TypeFlags.Primitive) != 0 || await ArrayLikeAsync(type, cancellation)
                     || await InvalidDiscriminantAsync(type, node, cancellation)

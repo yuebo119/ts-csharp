@@ -34,7 +34,7 @@ internal sealed class ValueExpressionChecks(TypeContext context, CheckerLinks li
         }
         if (expression is PropertyAccessExpressionNode { Name: PrivateIdentifierNode })
             host.ExpressionError(expression, DiagnosticCode.TheOperandOfADeleteOperatorCannotBeAPrivateIdentifier);
-        if (links.SymbolNodes.TryGet(expression)?.ResolvedSymbol is { } resolved && symbols.ExportedValue(resolved) is { } symbol)
+        if (links.SymbolNodes.ResolvedSymbol(expression) is { } resolved && symbols.ExportedValue(resolved) is { } symbol)
         {
             if (host.IsReadonly(symbol))
                 host.ExpressionError(expression, DiagnosticCode.TheOperandOfADeleteOperatorCannotBeAReadOnlyProperty);

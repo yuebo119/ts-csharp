@@ -57,7 +57,7 @@ internal sealed partial class Checker
                 importCallOptionsType ??= await program.Globals.GetAsync(Utf8Literals.ImportCallOptions, 0, true, cancellation);
                 if (importCallOptionsType != context.EmptyObjectType)
                     await RelationDiagnostics.CheckAsync(options,
-                        await Algebra.UnionAsync([importCallOptionsType, context.UndefinedType], cancellation: cancellation),
+                        await Algebra.UnionAsync(importCallOptionsType, context.UndefinedType, cancellation: cancellation),
                         RelationKind.Assignable, arguments[1], null, DiagnosticCode.Type0IsNotAssignableToType1, cancellation);
                 if (arguments[1] is ObjectLiteralExpressionNode literal
                     && literal.Properties!.OfType<PropertyAssignmentNode>().FirstOrDefault(p => (p.Name is IdentifierNode { Text.Span: var matchedText2 } && matchedText2.SequenceEqual("assert"u8))) is { } assertion)

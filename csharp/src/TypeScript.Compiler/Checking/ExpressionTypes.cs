@@ -186,8 +186,7 @@ internal sealed class ExpressionTypes(TypeContext context, TypeAlgebra algebra, 
                 await host.KnownTruthyAsync(condition, conditional.Condition!, conditional.WhenTrue, cancellation).ConfigureAwait(false);
                 var whenTrue = await CheckAsync(conditional.WhenTrue!, mode, cancellation).ConfigureAwait(false);
                 var whenFalse = await CheckAsync(conditional.WhenFalse!, mode, cancellation).ConfigureAwait(false);
-                return await algebra.UnionAsync(
-                    [whenTrue, whenFalse],
+                return await algebra.UnionAsync(whenTrue, whenFalse,
                     UnionReduction.Subtype,
                     cancellation: cancellation).ConfigureAwait(false);
             case TemplateExpressionNode template:

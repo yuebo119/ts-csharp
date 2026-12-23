@@ -264,6 +264,8 @@ internal sealed class CompilationCapture : IAsyncDisposable
         config.Options.Diagnostics == true || config.Options.ExtendedDiagnostics == true || allowTrace && config.Options.GenerateTrace is { IsEmpty: false }
             ? new(fileSystem, currentDirectory, config, warnings ?? TextWriter.Null, allowTrace, deterministic) : null;
 
+    internal bool Tracing => trace is not null;
+
     internal CompilationTrace.TypeRecorder? Register(TypeContext context)
     {
         lock (contexts) contexts.Add(new(context));

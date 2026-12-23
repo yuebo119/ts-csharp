@@ -380,10 +380,15 @@ internal sealed class StructuralRelations(TypeContext context, TypeAlgebra algeb
             return Ternary.False;
         if ((source.Flags & (TypeFlags.Object | TypeFlags.Intersection)) != 0 && target is ObjectType)
         {
-            var result = operation.ReportErrors && (primitive || operation.Explanation != previousExplanation)
-                ? await operation.WithoutErrorsAsync(
-                    () => MembersAsync(operation, source, target, primitive, intersection, cancellation)).ConfigureAwait(false)
-                : await MembersAsync(operation, source, target, primitive, intersection, cancellation).ConfigureAwait(false);
+            Ternary result;
+            if (operation.ReportErrors && (primitive || operation.Explanation != previousExplanation))
+            {
+                operation.BeginSuppressErrors();
+                try { result = await MembersAsync(operation, source, target, primitive, intersection, cancellation).ConfigureAwait(false); }
+                finally { operation.EndSuppressErrors(); }
+            }
+            else
+                result = await MembersAsync(operation, source, target, primitive, intersection, cancellation).ConfigureAwait(false);
             if (result != Ternary.False)
                 return result;
         }
@@ -393,8 +398,11 @@ internal sealed class StructuralRelations(TypeContext context, TypeAlgebra algeb
                 union,
                 t => (t.Flags & (TypeFlags.Object | TypeFlags.Intersection | TypeFlags.Substitution)) != 0);
             if (filtered is UnionType objectUnion)
-                return await operation.WithoutErrorsAsync(
-                    () => host.DiscriminatedAsync(operation, source, objectUnion, cancellation)).ConfigureAwait(false);
+            {
+                operation.BeginSuppressErrors();
+                try { return await host.DiscriminatedAsync(operation, source, objectUnion, cancellation).ConfigureAwait(false); }
+                finally { operation.EndSuppressErrors(); }
+            }
         }
         return Ternary.False;
     }
@@ -543,7 +551,7 @@ internal sealed class StructuralRelations(TypeContext context, TypeAlgebra algeb
     {
         Type stripped = target;
         if (target is UnionType tu && (source.Types[0].Flags & TypeFlags.Undefined) == 0 && (tu.Types[0].Flags & TypeFlags.Undefined) != 0)
-            stripped = algebra.Filter(target, t => (t.Flags & TypeFlags.Undefined) == 0);
+            stripped = algebra.FilterFlag(target, TypeFlags.Undefined);
         Ternary result = Ternary.True;
         for (int i = 0; i < source.Types.Count; i++)
         {

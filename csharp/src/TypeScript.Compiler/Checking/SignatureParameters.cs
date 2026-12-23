@@ -23,7 +23,7 @@ internal sealed class SignatureParameters(TypeContext context, TypeAlgebra algeb
         var type = await values.GetAsync(parameter, cancellation).ConfigureAwait(false);
         return context.StrictNullChecks && parameter.ValueDeclaration is ParameterDeclarationNode declaration
             && (declaration.Initializer is not null || declaration.QuestionToken is not null)
-            ? await algebra.UnionAsync([type, context.UndefinedType], cancellation: cancellation).ConfigureAwait(false) : type;
+            ? await algebra.UnionAsync(type, context.UndefinedType, cancellation: cancellation).ConfigureAwait(false) : type;
     }
 
     internal async ValueTask<Type?> ThisAsync(Signature signature, CancellationToken cancellation = default)

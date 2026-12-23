@@ -63,8 +63,7 @@ internal sealed class TypeNodeFlow(TypeContext context, TypeAlgebra algebra, Map
                         if (constraint is not null
                             && (constraint is UnionType union ? union.Types.All(ArrayOrTuple) : ArrayOrTuple(constraint)))
                             (constraints ??= []).Add(
-                                await algebra.UnionAsync(
-                                    [context.NumberType, context.NumericStringType],
+                                await algebra.UnionAsync(context.NumberType, context.NumericStringType,
                                     cancellation: cancellation).ConfigureAwait(false));
                     }
                 }

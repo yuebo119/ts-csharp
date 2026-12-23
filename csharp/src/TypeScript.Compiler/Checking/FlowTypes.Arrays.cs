@@ -59,7 +59,7 @@ internal sealed partial class FlowTypes
             cancellation).ConfigureAwait(false),
             cancellation).ConfigureAwait(false);
         return await SubsetAsync(element, array.ElementType!, cancellation).ConfigureAwait(false) ? array
-            : Evolving(await algebra.UnionAsync([array.ElementType!, element], cancellation: cancellation).ConfigureAwait(false));
+            : Evolving(await algebra.UnionAsync(array.ElementType!, element, cancellation: cancellation).ConfigureAwait(false));
     }
 
     private async ValueTask<FlowType?> MutationAsync(FlowState state, FlowNode flow, CancellationToken cancellation)

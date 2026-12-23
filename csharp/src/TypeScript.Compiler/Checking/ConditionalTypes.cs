@@ -171,7 +171,7 @@ internal sealed class ConditionalTypes(TypeContext context, TypeAlgebra algebra,
             return cached;
         // The source side of the mapper never changes for a root, so materialize it once on the
         // root instead of rebuilding a Type[] through Cast/ToArray on every miss.
-        var effective = TypeMapper.Create(root.OuterTypeParametersAsTypes, values);
+        var effective = TypeMapper.CreateOwned(root.OuterTypeParametersAsTypes, values);
         var distribution = root.IsDistributive
             ? await views.ReducedAsync(
                 await effective.MapTypeAsync(root.CheckType, cancellation).ConfigureAwait(false),
@@ -179,27 +179,32 @@ internal sealed class ConditionalTypes(TypeContext context, TypeAlgebra algebra,
         Type result;
         if (distribution is not null && distribution != root.CheckType && (distribution.Flags & (TypeFlags.Union | TypeFlags.Never)) != 0)
         {
-            async ValueTask<Type?> MapAsync(Type part) => await EvaluateAsync(root,
-                TypeMapper.Prepend(root.CheckType, part, effective), forConstraint, cancellation: cancellation).ConfigureAwait(false);
             if (distribution is UnionType union && alias is not null)
             {
                 var mappedTypes = new List<Type>();
-                foreach (var part in union.Types)
-                    mappedTypes.Add((await MapAsync(part).ConfigureAwait(false))!);
+                foreach (var part in union.TypesSpan)
+                    mappedTypes.Add((await DistributeAsync(root, effective, forConstraint, part, cancellation).ConfigureAwait(false))!);
                 result = await algebra.UnionAsync(mappedTypes, alias: alias, cancellation: cancellation).ConfigureAwait(false);
             }
             else
                 result = await algebra.MapAsync(
                     distribution,
-                    MapAsync,
+                    (Self: this, Root: root, Effective: effective, ForConstraint: forConstraint),
+                    static async (state, part, token) => await state.Self.DistributeAsync(
+                        state.Root, state.Effective, state.ForConstraint, part, token).ConfigureAwait(false),
                     cancellation: cancellation).ConfigureAwait(false) ?? context.NeverType;
         }
         else
             result = await EvaluateAsync(root, effective, forConstraint, alias, cancellation).ConfigureAwait(false);
         cancellation.ThrowIfCancellationRequested();
-        (root.Instantiations ??= [])[key] = result;
+        (root.Instantiations ??= new())[key] = result;
         return result;
     }
+
+    private async ValueTask<Type?> DistributeAsync(ConditionalRoot root, TypeMapper effective, bool forConstraint,
+        Type part, CancellationToken cancellation) =>
+        await EvaluateAsync(root, TypeMapper.Prepend(root.CheckType, part, effective), forConstraint,
+            cancellation: cancellation).ConfigureAwait(false);
 
     private async ValueTask<(ConditionalRoot Root, TypeMapper Mapper)?> TailAsync(
         Type type,
@@ -214,7 +219,7 @@ internal sealed class ConditionalTypes(TypeContext context, TypeAlgebra algebra,
         var values = new Type[parameters.Count];
         for (int i = 0; i < values.Length; i++)
             values[i] = await combined.MapAsync(parameters[i], cancellation).ConfigureAwait(false);
-        var effective = TypeMapper.Create(conditional.Root.OuterTypeParametersAsTypes, values);
+        var effective = TypeMapper.CreateOwned(conditional.Root.OuterTypeParametersAsTypes, values);
         var check = conditional.Root.IsDistributive
             ? await effective.MapTypeAsync(conditional.Root.CheckType, cancellation).ConfigureAwait(false)
             : null;
@@ -258,8 +263,7 @@ internal sealed class ConditionalTypes(TypeContext context, TypeAlgebra algebra,
 
     private async ValueTask<bool> EmptyIntersectionAsync(Type left, Type right, CancellationToken cancellation)
         =>
-            ((await algebra.UnionAsync(
-                [await algebra.IntersectionAsync([left, right], cancellation: cancellation).ConfigureAwait(false), context.NeverType],
+            ((await algebra.UnionAsync(await algebra.IntersectionAsync(left, right, cancellation: cancellation).ConfigureAwait(false), context.NeverType,
                 cancellation: cancellation).ConfigureAwait(false)).Flags & TypeFlags.Never) != 0;
 
     private async ValueTask<bool> PermissivelyAssignableAsync(Type source, Type target, CancellationToken cancellation)

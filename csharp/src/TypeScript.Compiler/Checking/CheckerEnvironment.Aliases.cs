@@ -257,7 +257,7 @@ internal sealed partial class CheckerEnvironment
     {
         var checker = SemanticChecker ?? throw new InvalidOperationException("Checker requires expression checking for alias targets");
         await checker.CachedExpressionAsync(expression, 0, cancellation).ConfigureAwait(false);
-        return expression is ClassExpressionNode ? Symbols.Declaration(expression) : links.SymbolNodes.TryGet(expression)?.ResolvedSymbol;
+        return expression is ClassExpressionNode ? Symbols.Declaration(expression) : links.SymbolNodes.ResolvedSymbol(expression);
     }
 
     public void TypeOnlyImportAlias(ImportEqualsDeclarationNode declaration, SyntaxNode typeOnlyDeclaration, bool exported)

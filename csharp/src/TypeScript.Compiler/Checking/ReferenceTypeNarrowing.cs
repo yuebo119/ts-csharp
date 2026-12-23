@@ -28,7 +28,8 @@ internal sealed class ReferenceTypeNarrowing(
                 || await ConcreteContextAsync(node, mode, cancellation).ConfigureAwait(false)))
             return await algebra.MapAsync(
                 type,
-                async part => await constraints.BaseConstraintOrTypeAsync(part, cancellation).ConfigureAwait(false),
+                constraints,
+                static async (c, part, token) => await c.BaseConstraintOrTypeAsync(part, token).ConfigureAwait(false),
                 cancellation: cancellation).ConfigureAwait(false) ?? throw new InvalidOperationException("Constraint mapping removed a type");
         return type;
     }

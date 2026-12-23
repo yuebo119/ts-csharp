@@ -51,7 +51,7 @@ internal sealed class TypeVariables(Func<TypeReference, CancellationToken, Value
                 || (flags & (O.Mapped | O.ReverseMapped | O.ObjectRestType | O.InstantiationExpressionType)) != 0;
         }
         if (!result && type is UnionOrIntersectionType composite && (type.Flags & F.EnumLiteral) == 0 && !IsNonGenericTopLevel(type))
-            foreach (var part in composite.Types)
+            foreach (var part in composite.TypesSpan)
                 if (await CouldContainAsync(part, cancellation).ConfigureAwait(false))
                 {
                     result = true;

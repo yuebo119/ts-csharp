@@ -207,7 +207,7 @@ internal sealed class TypeKeys(TypeContext context, TypeAlgebra algebra, TypeVie
                 await AddAsync(part).ConfigureAwait(false);
         var result = await algebra.UnionAsync(keys, cancellation: cancellation).ConfigureAwait(false);
         if ((flags & IndexFlags.NoIndexSignatures) != 0)
-            result = algebra.Filter(result, t => (t.Flags & (TypeFlags.Any | TypeFlags.String)) == 0);
+            result = algebra.FilterFlag(result, TypeFlags.Any | TypeFlags.String);
         return result is UnionType union && constraint is UnionType original && union.Types.SequenceEqual(original.Types)
             ? constraint
             : result;

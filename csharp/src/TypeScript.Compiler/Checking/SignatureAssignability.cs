@@ -91,23 +91,26 @@ internal sealed class SignatureAssignability(TypeContext context, SignatureParam
                 operation.Kind == RelationKind.Comparable,
                 intersection,
                 cancellation).ConfigureAwait(false);
-        foreach (var targetSignature in targets)
+        for (int targetSignatureIndex = 0; targetSignatureIndex < targets.Count; targetSignatureIndex++)
         {
+            var targetSignature = targets[targetSignatureIndex];
             var previousExplanation = operation.Explanation;
             bool first = true;
             Ternary related = Ternary.False;
-            foreach (var sourceSignature in sources)
+            for (int sourceSignatureIndex = 0; sourceSignatureIndex < sources.Count; sourceSignatureIndex++)
             {
-                related = operation.ReportErrors && !first
-                    ? await operation.WithoutErrorsAsync(
-                        () => PairAsync(
-                            operation,
-                            sourceSignature,
-                            targetSignature,
-                            true,
-                            intersection,
-                            cancellation)).ConfigureAwait(false)
-                    : await PairAsync(operation, sourceSignature, targetSignature, true, intersection, cancellation).ConfigureAwait(false);
+                var sourceSignature = sources[sourceSignatureIndex];
+                if (operation.ReportErrors && !first)
+                {
+                    operation.BeginSuppressErrors();
+                    try
+                    {
+                        related = await PairAsync(operation, sourceSignature, targetSignature, true, intersection, cancellation).ConfigureAwait(false);
+                    }
+                    finally { operation.EndSuppressErrors(); }
+                }
+                else
+                    related = await PairAsync(operation, sourceSignature, targetSignature, true, intersection, cancellation).ConfigureAwait(false);
                 if (related != Ternary.False)
                 {
                     operation.RestoreExplanation(previousExplanation);

@@ -47,7 +47,10 @@ internal sealed partial class TypeInference
                 return;
             }
         }
-        foreach (var property in await host.ObjectPropertiesAsync(target, cancellation).ConfigureAwait(false))
+        var targetProperties = await host.ObjectPropertiesAsync(target, cancellation).ConfigureAwait(false);
+        for (int pi = 0; pi < targetProperties.Count; pi++)
+        {
+            var property = targetProperties[pi];
             if (await host.PropertyAsync(source, property.Name, cancellation).ConfigureAwait(false) is { } sourceProperty
                 && !SkippedInference(sourceProperty))
                 await FromAsync(
@@ -59,8 +62,10 @@ internal sealed partial class TypeInference
                         await host.SymbolTypeAsync(property, cancellation).ConfigureAwait(false),
                         (property.Flags & SymbolFlags.Optional) != 0),
                     cancellation).ConfigureAwait(false);
-        foreach (bool construct in new[] { false, true })
+        }
+        for (int constructIndex = 0; constructIndex < 2; constructIndex++)
         {
+            bool construct = constructIndex == 1;
             var sourceSignatures = await host.SignaturesAsync(source, construct, cancellation).ConfigureAwait(false);
             if (sourceSignatures.Count == 0)
                 continue;
@@ -90,9 +95,15 @@ internal sealed partial class TypeInference
         int sourceArity = sourceTuple?.ElementInfos.Count ?? sourceArgs.Count;
         int targetArity = tuple.ElementInfos.Count;
         var infos = tuple.ElementInfos;
-        if (sourceTuple is not null && sourceArity == targetArity
-            && infos.Select(
-                (e, i) => (e.Flags & ElementFlags.Variable) == (sourceTuple.ElementInfos[i].Flags & ElementFlags.Variable)).All(v => v))
+        bool sameVariability = sourceTuple is not null && sourceArity == targetArity;
+        if (sameVariability)
+            for (int i = 0; i < targetArity; i++)
+                if ((infos[i].Flags & ElementFlags.Variable) != (sourceTuple!.ElementInfos[i].Flags & ElementFlags.Variable))
+                {
+                    sameVariability = false;
+                    break;
+                }
+        if (sameVariability)
         {
             for (int i = 0; i < targetArity; i++)
                 await FromAsync(state, sourceArgs[i], targetArgs[i], cancellation).ConfigureAwait(false);
@@ -217,21 +228,31 @@ internal sealed partial class TypeInference
                 await ApplyParametersAsync(
                     source,
                     target,
-                    (s, t) => host.StrictFunctionTypes || (state.Priority & InferencePriority.AlwaysStrict) != 0
-                    ? ContraAsync(state, s, t, cancellation) : FromAsync(state, s, t, cancellation), cancellation).ConfigureAwait(false);
+                    (Self: this, State: state, Host: host, Cancellation: cancellation),
+                    static (context, s, t) => context.Host.StrictFunctionTypes
+                        || (context.State.Priority & InferencePriority.AlwaysStrict) != 0
+                        ? context.Self.ContraAsync(context.State, s, t, context.Cancellation)
+                        : context.Self.FromAsync(context.State, s, t, context.Cancellation),
+                    cancellation).ConfigureAwait(false);
             }
             finally
             {
                 state.Bivariant = bivariant;
             }
         }
-        await ApplyReturnsAsync(source, target, (s, t) => FromAsync(state, s, t, cancellation), cancellation).ConfigureAwait(false);
+        await ApplyReturnsAsync(
+            source,
+            target,
+            (Self: this, State: state, Cancellation: cancellation),
+            static (context, s, t) => context.Self.FromAsync(context.State, s, t, context.Cancellation),
+            cancellation).ConfigureAwait(false);
     }
 
-    internal async ValueTask ApplyParametersAsync(
+    internal async ValueTask ApplyParametersAsync<TState>(
         Signature source,
         Signature target,
-        Func<Type, Type, ValueTask> callback,
+        TState state,
+        Func<TState, Type, Type, ValueTask> callback,
         CancellationToken cancellation = default)
     {
         int sourceCount = await parameters.CountAsync(source, cancellation).ConfigureAwait(false);
@@ -242,31 +263,42 @@ internal sealed partial class TypeInference
         int count = sourceRest is null ? Math.Min(sourceCount, targetFixed) : targetFixed;
         if (await parameters.ThisAsync(source, cancellation).ConfigureAwait(false) is { } sourceThis
             && await parameters.ThisAsync(target, cancellation).ConfigureAwait(false) is { } targetThis)
-            await callback(sourceThis, targetThis).ConfigureAwait(false);
+            await callback(state, sourceThis, targetThis).ConfigureAwait(false);
         for (int i = 0; i < count; i++)
             await callback(
+                state,
                 await parameters.AtAsync(source, i, cancellation).ConfigureAwait(false),
                 await parameters.AtAsync(target, i, cancellation).ConfigureAwait(false)).ConfigureAwait(false);
         if (targetRest is not null)
         {
             bool readOnly = await host.ConstTypeVariableAsync(targetRest, cancellation).ConfigureAwait(false);
             if (readOnly)
-                foreach (var part in Parts(targetRest))
-                    if (await host.MutableArrayLikeAsync(part, cancellation).ConfigureAwait(false))
-                    {
-                        readOnly = false;
-                        break;
-                    }
+            {
+                if (targetRest is UnionType restUnion)
+                {
+                    var restParts = restUnion.TypesSpan;
+                    for (int i = 0; i < restParts.Length; i++)
+                        if (await host.MutableArrayLikeAsync(restParts[i], cancellation).ConfigureAwait(false))
+                        {
+                            readOnly = false;
+                            break;
+                        }
+                }
+                else if (await host.MutableArrayLikeAsync(targetRest, cancellation).ConfigureAwait(false))
+                    readOnly = false;
+            }
             await callback(
+                state,
                 await parameters.RestAtAsync(source, count, readOnly, cancellation).ConfigureAwait(false),
                 targetRest).ConfigureAwait(false);
         }
     }
 
-    internal async ValueTask ApplyReturnsAsync(
+    internal async ValueTask ApplyReturnsAsync<TState>(
         Signature source,
         Signature target,
-        Func<Type, Type, ValueTask> callback,
+        TState state,
+        Func<TState, Type, Type, ValueTask> callback,
         CancellationToken cancellation = default)
     {
         if (await signatures.PredicateAsync(target, cancellation).ConfigureAwait(false) is { } targetPredicate
@@ -274,12 +306,12 @@ internal sealed partial class TypeInference
             && sourcePredicate.Kind == targetPredicate.Kind && sourcePredicate.ParameterIndex == targetPredicate.ParameterIndex
             && sourcePredicate.Type is { } sourceType && targetPredicate.Type is { } targetType)
         {
-            await callback(sourceType, targetType).ConfigureAwait(false);
+            await callback(state, sourceType, targetType).ConfigureAwait(false);
             return;
         }
         var result = await signatures.ReturnAsync(target, cancellation).ConfigureAwait(false);
         if (await variables.CouldContainAsync(result, cancellation).ConfigureAwait(false))
-            await callback(await signatures.ReturnAsync(source, cancellation).ConfigureAwait(false), result).ConfigureAwait(false);
+            await callback(state, await signatures.ReturnAsync(source, cancellation).ConfigureAwait(false), result).ConfigureAwait(false);
     }
 
     internal async ValueTask<Signature> BaseSignatureAsync(Signature signature, CancellationToken cancellation = default)
@@ -296,7 +328,7 @@ internal sealed partial class TypeInference
             bounds[i] = await constraints.ParameterConstraintAsync(
                 (TypeParameter)signature.TypeParameters[i],
                 cancellation).ConfigureAwait(false) ?? context.UnknownType;
-        var mapper = TypeMapper.Create(signature.TypeParameters.ToArray(), bounds);
+        var mapper = TypeMapper.Create(signature.TypeParameters, bounds);
         IReadOnlyList<Type> types = await instantiation.TypesAsync(signature.TypeParameters, mapper, cancellation).ConfigureAwait(false);
         for (int i = 1; i < bounds.Length; i++)
             types = await instantiation.TypesAsync(types, mapper, cancellation).ConfigureAwait(false);
@@ -306,7 +338,7 @@ internal sealed partial class TypeInference
             cancellation).ConfigureAwait(false);
         var result = await instantiation.SignatureAsync(
             signature,
-            TypeMapper.Create(signature.TypeParameters.ToArray(), types.ToArray()),
+            TypeMapper.Create(signature.TypeParameters, types),
             true,
             cancellation).ConfigureAwait(false);
         cancellation.ThrowIfCancellationRequested();
@@ -318,10 +350,15 @@ internal sealed partial class TypeInference
         var priority = (source.ObjectFlags & target.ObjectFlags & ObjectFlags.Mapped) != 0 ? InferencePriority.HomomorphicMappedType : 0;
         var targetIndexes = await host.IndexesAsync(target, cancellation).ConfigureAwait(false);
         if (await host.InferableIndexAsync(source, cancellation).ConfigureAwait(false))
-            foreach (var targetIndex in targetIndexes)
+        {
+            var sourceProperties = await host.PropertiesAsync(source, cancellation).ConfigureAwait(false);
+            for (int ti = 0; ti < targetIndexes.Count; ti++)
             {
+                var targetIndex = targetIndexes[ti];
                 var types = new List<Type>();
-                foreach (var property in await host.PropertiesAsync(source, cancellation).ConfigureAwait(false))
+                for (int pi = 0; pi < sourceProperties.Count; pi++)
+                {
+                    var property = sourceProperties[pi];
                     if (await indexes.ApplicableTypeAsync(
                         await keys.PropertyAsync(
                             property,
@@ -333,13 +370,15 @@ internal sealed partial class TypeInference
                     {
                         var type = await host.SymbolTypeAsync(property, cancellation).ConfigureAwait(false);
                         if ((property.Flags & SymbolFlags.Optional) != 0)
-                            type = context.ExactOptionalPropertyTypes ? algebra.Filter(type, t => t != context.MissingType)
+                            type = context.ExactOptionalPropertyTypes ? algebra.FilterRemove(type, context.MissingType)
                                 : await host.NonUndefinedAsync(type, cancellation).ConfigureAwait(false);
                         types.Add(type);
                     }
-                foreach (var index in await host.IndexesAsync(source, cancellation).ConfigureAwait(false))
-                    if (await indexes.ApplicableTypeAsync(index.KeyType, targetIndex.KeyType, cancellation).ConfigureAwait(false))
-                        types.Add(index.ValueType);
+                }
+                var sourceIndexes = await host.IndexesAsync(source, cancellation).ConfigureAwait(false);
+                for (int ii = 0; ii < sourceIndexes.Count; ii++)
+                    if (await indexes.ApplicableTypeAsync(sourceIndexes[ii].KeyType, targetIndex.KeyType, cancellation).ConfigureAwait(false))
+                        types.Add(sourceIndexes[ii].ValueType);
                 if (types.Count != 0)
                     await PriorityAsync(
                         state,
@@ -348,12 +387,13 @@ internal sealed partial class TypeInference
                         priority,
                         cancellation).ConfigureAwait(false);
             }
-        foreach (var targetIndex in targetIndexes)
+        }
+        for (int ti = 0; ti < targetIndexes.Count; ti++)
             if (await indexes.ApplicableAsync(
                 await host.IndexesAsync(source, cancellation).ConfigureAwait(false),
-                targetIndex.KeyType,
+                targetIndexes[ti].KeyType,
                 cancellation).ConfigureAwait(false) is { } sourceIndex)
-                await PriorityAsync(state, sourceIndex.ValueType, targetIndex.ValueType, priority, cancellation).ConfigureAwait(false);
+                await PriorityAsync(state, sourceIndex.ValueType, targetIndexes[ti].ValueType, priority, cancellation).ConfigureAwait(false);
     }
 
     private async ValueTask<bool> ToMappedAsync(
@@ -366,7 +406,7 @@ internal sealed partial class TypeInference
         if (constraint is UnionOrIntersectionType composite)
         {
             bool result = false;
-            foreach (var part in composite.Types)
+            foreach (var part in composite.TypesSpan)
                 result = await ToMappedAsync(state, source, target, part, cancellation).ConfigureAwait(false) || result;
             return result;
         }
@@ -392,10 +432,15 @@ internal sealed partial class TypeInference
                 && await ToMappedAsync(state, source, target, extended, cancellation).ConfigureAwait(false))
                 return true;
             var types = new List<Type>();
-            foreach (var property in await host.PropertiesAsync(source, cancellation).ConfigureAwait(false))
-                types.Add(await host.SymbolTypeAsync(property, cancellation).ConfigureAwait(false));
-            foreach (var sourceIndex in await host.IndexesAsync(source, cancellation).ConfigureAwait(false))
+            var sourceProperties = await host.PropertiesAsync(source, cancellation).ConfigureAwait(false);
+            for (int i = 0; i < sourceProperties.Count; i++)
+                types.Add(await host.SymbolTypeAsync(sourceProperties[i], cancellation).ConfigureAwait(false));
+            var sourceIndexes = await host.IndexesAsync(source, cancellation).ConfigureAwait(false);
+            for (int i = 0; i < sourceIndexes.Count; i++)
+            {
+                var sourceIndex = sourceIndexes[i];
                 types.Add(sourceIndex != host.EnumNumberIndex ? sourceIndex.ValueType : context.NeverType);
+            }
             await FromAsync(state, await algebra.UnionAsync(types, cancellation: cancellation).ConfigureAwait(false),
                 await mapped.TemplateAsync(target, cancellation).ConfigureAwait(false), cancellation).ConfigureAwait(false);
             return true;
@@ -403,6 +448,11 @@ internal sealed partial class TypeInference
         return false;
     }
 
-    private static int EndFixed(TupleType tuple) =>
-        tuple.ElementInfos.Reverse().TakeWhile(i => (i.Flags & ElementFlags.Fixed) != 0).Count();
+    private static int EndFixed(TupleType tuple)
+    {
+        int count = 0;
+        for (int i = tuple.ElementInfos.Count - 1; i >= 0 && (tuple.ElementInfos[i].Flags & ElementFlags.Fixed) != 0; i--)
+            count++;
+        return count;
+    }
 }

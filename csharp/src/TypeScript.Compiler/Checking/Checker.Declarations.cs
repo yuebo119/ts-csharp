@@ -56,15 +56,7 @@ internal sealed partial class Checker
                         {
                             if (!seen.TryGetValue(property.Name, out var existing))
                                 seen[property.Name] = (property, baseType);
-                            else if (existing.Owner != type && await Identity.PropertyAsync(existing.Property, property,
-                                async (source, target, token) => await Relations.RelatedAsync(
-                                    source,
-                                    target,
-                                    RelationKind.Identity,
-                                    token).ConfigureAwait(false)
-                                    ? Ternary.True
-                                    : Ternary.False,
-                                cancellation).ConfigureAwait(false) == Ternary.False)
+                            else if (existing.Owner != type && await Identity.PropertyAsync(existing.Property, property, Relations.IdentityTernary, cancellation).ConfigureAwait(false) == Ternary.False)
                             {
                                 identical = false;
                                 Utf8String first = await TypeDisplay.GetAsync(existing.Owner, cancellation);

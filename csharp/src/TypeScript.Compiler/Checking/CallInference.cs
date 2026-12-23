@@ -9,15 +9,24 @@ internal sealed class CallInference(TypeInference inference, TypeConstraints con
     CallSignatures rules, CallArguments arguments)
 {
     internal ValueTask<IReadOnlyList<Type>> InferAsync(SyntaxNode node, Signature signature, IReadOnlyList<SyntaxNode> args,
-        CheckMode mode, InferenceContext target, CancellationToken cancellation = default) => target.RunAsync(async () =>
+        CheckMode mode, InferenceContext target, CancellationToken cancellation = default)
+        => target.RunAsync(
+            (Self: this, Node: node, Signature: signature, Args: args, Mode: mode, Target: target, Cancellation: cancellation),
+            static state => state.Self.InferCoreAsync(
+                state.Node, state.Signature, state.Args, state.Mode, state.Target, state.Cancellation),
+            cancellation);
+
+    private async ValueTask<IReadOnlyList<Type>> InferCoreAsync(SyntaxNode node, Signature signature,
+        IReadOnlyList<SyntaxNode> args, CheckMode mode, InferenceContext target, CancellationToken cancellation)
     {
         if (node is JsxOpeningElementNode or JsxSelfClosingElementNode or JsxOpeningFragmentNode)
             return await arguments.InferJsxAsync(node, signature, mode, target, cancellation).ConfigureAwait(false);
         if (node is not DecoratorNode and not BinaryExpressionNode)
         {
             bool skipPatterns = true;
-            foreach (var parameter in signature.TypeParameters)
-                if (await constraints.DefaultAsync(parameter, cancellation).ConfigureAwait(false) is null)
+            var typeParameters = signature.TypeParameters;
+            for (int parameterIndex = 0; parameterIndex < typeParameters.Count; parameterIndex++)
+                if (await constraints.DefaultAsync(typeParameters[parameterIndex], cancellation).ConfigureAwait(false) is null)
                 {
                     skipPatterns = false;
                     break;
@@ -80,9 +89,25 @@ internal sealed class CallInference(TypeInference inference, TypeConstraints con
             : Math.Min(await parameters.CountAsync(signature, cancellation).ConfigureAwait(false) - 1, args.Count);
         if (rest is TypeParameter)
         {
-            var info = target.Inferences.FirstOrDefault(i => i.Parameter == rest);
-            if (info is not null && !args.Skip(count).Any(CallArguments.Spread))
-                info.ImpliedArity = args.Count - count;
+            InferenceInfo? info = null;
+            for (int i = 0; i < target.Inferences.Length; i++)
+                if (target.Inferences[i].Parameter == rest)
+                {
+                    info = target.Inferences[i];
+                    break;
+                }
+            if (info is not null)
+            {
+                bool hasSpread = false;
+                for (int i = count; i < args.Count; i++)
+                    if (CallArguments.Spread(args[i]))
+                    {
+                        hasSpread = true;
+                        break;
+                    }
+                if (!hasSpread)
+                    info.ImpliedArity = args.Count - count;
+            }
         }
         var receiver = await parameters.ThisAsync(signature, cancellation).ConfigureAwait(false);
         if (receiver is not null && await variables.CouldContainAsync(receiver, cancellation).ConfigureAwait(false))
@@ -109,5 +134,5 @@ internal sealed class CallInference(TypeInference inference, TypeConstraints con
                 rest,
                 cancellation: cancellation).ConfigureAwait(false);
         return await inference.GetAllAsync(target, cancellation).ConfigureAwait(false);
-    }, cancellation);
+    }
 }

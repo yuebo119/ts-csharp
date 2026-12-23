@@ -16,6 +16,7 @@ internal sealed class RelationSupport(
     BaseTypes bases,
     IObjectRelationHost host)
 {
+    private readonly ReusableStack<Symbol> underlyingStack = new();
     internal async ValueTask<Type?> EffectiveConstraintAsync(
         IReadOnlyList<Type> types,
         bool targetUnion,
@@ -141,7 +142,7 @@ internal sealed class RelationSupport(
     private async ValueTask<IReadOnlyList<Symbol>> UnderlyingAsync(Symbol symbol, CancellationToken cancellation)
     {
         var result = new List<Symbol>();
-        var pending = new Stack<Symbol>();
+        using var pendingLease = underlyingStack.Rent(out var pending);
         pending.Push(symbol);
         while (pending.TryPop(out var current))
         {
@@ -153,7 +154,7 @@ internal sealed class RelationSupport(
             }
             var containing = links.Values.Get(current).ContainingType as UnionOrIntersectionType ?? throw new InvalidOperationException("Synthetic property has no containing type");
             var children = new List<Symbol>();
-            foreach (var type in containing.Types)
+            foreach (var type in containing.TypesSpan)
                 if (await properties.PropertyAsync(type, current.Name, cancellation: cancellation).ConfigureAwait(false) is { } property)
                     children.Add(property);
             for (int i = children.Count - 1; i >= 0; i--)

@@ -13,7 +13,7 @@ internal sealed partial class Checker
         program.Symbols.Program.Configuration.Options, program.Symbols.Binding, new()
         {
             ResolveName = program.Symbols.NameResolver(cancellation).Resolve,
-            GetResolvedSymbol = node => links.SymbolNodes.TryGet(node)?.ResolvedSymbol,
+            GetResolvedSymbol = node => links.SymbolNodes.ResolvedSymbol(node),
             GetMergedSymbol = program.Symbols.Merger.GetMergedSymbol,
             GetParentOfSymbol = program.Symbols.Parent,
             GetSymbolOfDeclaration = program.Symbols.Declaration,
@@ -49,7 +49,7 @@ internal sealed partial class Checker
         using var query = await EnterQueryAsync(EmitParseNode(node) ? node : null, cancellation);
         if (!EmitParseNode(node))
             return emitImportReferences.GetValueOrDefault(node);
-        var symbol = links.SymbolNodes.TryGet(node)?.ResolvedSymbol;
+        var symbol = links.SymbolNodes.ResolvedSymbol(node);
         if (symbol is null || symbol == UnknownSymbol)
             symbol = program.Symbols.NameResolver(cancellation).Resolve(node, node.Text,
                 SymbolFlags.Value | SymbolFlags.ExportValue | SymbolFlags.Alias);

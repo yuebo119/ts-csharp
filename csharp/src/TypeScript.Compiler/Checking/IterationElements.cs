@@ -136,7 +136,7 @@ internal sealed class IterationElements(TypeContext context, TypeAlgebra algebra
     }
 
     internal ValueTask<Type> IncludeMissingAsync(Type type, CancellationToken cancellation = default) => host.NoUncheckedIndexedAccess
-        ? algebra.UnionAsync([type, context.MissingType], cancellation: cancellation) : ValueTask.FromResult(type);
+        ? algebra.UnionAsync(type, context.MissingType, cancellation: cancellation) : ValueTask.FromResult(type);
 
     internal async ValueTask NotIterableAsync(SyntaxNode node, Type type, bool async, CancellationToken cancellation = default,
         IReadOnlyList<IterationDiagnostic>? related = null)

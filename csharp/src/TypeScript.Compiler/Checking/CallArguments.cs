@@ -211,7 +211,8 @@ internal sealed class CallArguments(TypeContext context, TypeAlgebra algebra, Ex
         if (type is UnionType)
             return (await algebra.MapAsync(
                 type,
-                async part => await MutableAsync(part, cancellation).ConfigureAwait(false),
+                this,
+                static async (self, part, token) => await self.MutableAsync(part, token).ConfigureAwait(false),
                 cancellation: cancellation).ConfigureAwait(false))!;
         var constraint = await constraints.BaseConstraintOrTypeAsync(type, cancellation).ConfigureAwait(false);
         if ((type.Flags & TypeFlags.Any) != 0 || host.IsArray(constraint) && !host.IsReadonlyArray(constraint)

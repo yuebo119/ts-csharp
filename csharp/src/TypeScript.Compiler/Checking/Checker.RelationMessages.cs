@@ -634,7 +634,7 @@ internal sealed partial class Checker
                 continue;
             if (current is UnionOrIntersectionType composite)
             {
-                foreach (var part in composite.Types)
+                foreach (var part in composite.TypesSpan)
                     pending.Push(part);
             }
             else if ((current.Flags & TypeFlags.Instantiable) != 0

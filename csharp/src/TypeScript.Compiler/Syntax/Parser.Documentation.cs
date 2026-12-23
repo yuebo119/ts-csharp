@@ -47,8 +47,9 @@ public sealed partial class Parser
                 {
                     parser.Expected(K.OpenBraceToken);
                     NodeList elements = await parser.DelimitedCore(
+                        parser,
                         K.CloseBraceToken,
-                        () => parser.ImportExportSpecifierCore(false)).ConfigureAwait(false);
+                        static state => state.ImportExportSpecifierCore(false)).ConfigureAwait(false);
                     parser.Expected(K.CloseBraceToken);
                     bindings = parser.Finish(parser.factory.NewNamedImports(elements), bindingsStart);
                 }

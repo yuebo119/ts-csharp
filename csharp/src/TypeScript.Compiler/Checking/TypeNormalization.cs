@@ -125,7 +125,7 @@ internal sealed class TypeNormalization(TypeContext context, TypeAlgebra algebra
                 else
                 {
                     var arguments = await references.TypeArgumentsAsync(reference, cancellation).ConfigureAwait(false);
-                    next = context.CreateTypeReference(
+                    next = context.CreateTypeReferenceOwned(
                         (InterfaceType)reference.ReferencedType,
                         arguments is Type[] array ? array : arguments.ToArray());
                 }
@@ -151,8 +151,7 @@ internal sealed class TypeNormalization(TypeContext context, TypeAlgebra algebra
             else if (type is SubstitutionType substitution)
                 next = writing
                     ? substitution.BaseType
-                    : await algebra.IntersectionAsync(
-                        [substitution.Constraint, substitution.BaseType],
+                    : await algebra.IntersectionAsync(substitution.Constraint, substitution.BaseType,
                         cancellation: cancellation).ConfigureAwait(false);
             else if ((type.Flags & TypeFlags.Simplifiable) != 0)
                 next = await host.SimplifyAsync(type, writing, cancellation).ConfigureAwait(false);

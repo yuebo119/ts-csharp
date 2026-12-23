@@ -13,14 +13,27 @@ internal interface ITypeFactHost
     ValueTask<Type> NonNullableInstantiationAsync(Type type, CancellationToken cancellation);
 }
 
-internal sealed class TypeFactQueries(
-    TypeContext context,
-    TypeAlgebra algebra,
-    TypeConstraints constraints,
-    TypeViews views,
-    StructuredMembers members,
-    ITypeFactHost host)
+internal sealed class TypeFactQueries
 {
+    private readonly TypeContext context;
+    private readonly TypeAlgebra algebra;
+    private readonly TypeConstraints constraints;
+    private readonly TypeViews views;
+    private readonly StructuredMembers members;
+    private readonly ITypeFactHost host;
+    private readonly ReusableStack<Type> maybeKindStack = new();
+
+    internal TypeFactQueries(TypeContext context, TypeAlgebra algebra, TypeConstraints constraints, TypeViews views,
+        StructuredMembers members, ITypeFactHost host)
+    {
+        this.context = context;
+        this.algebra = algebra;
+        this.constraints = constraints;
+        this.views = views;
+        this.members = members;
+        this.host = host;
+    }
+
     internal async ValueTask<TypeFacts> GetAsync(Type type, TypeFacts mask, CancellationToken cancellation = default)
         => await WorkerAsync(type, mask, cancellation).ConfigureAwait(false) & mask;
 
@@ -133,9 +146,9 @@ internal sealed class TypeFactQueries(
                 && await host.SubtypeAsync(type, host.GlobalFunction, cancellation).ConfigureAwait(false);
     }
 
-    private static bool MaybeKind(Type type, TypeFlags kind)
+    private bool MaybeKind(Type type, TypeFlags kind)
     {
-        var pending = new Stack<Type>();
+        using var pendingLease = maybeKindStack.Rent(out var pending);
         pending.Push(type);
         while (pending.TryPop(out var current))
         {
@@ -153,26 +166,61 @@ internal sealed class TypeFactQueries(
 
     internal async ValueTask<Type> FilterAsync(Type type, TypeFacts include, CancellationToken cancellation = default)
     {
-        var decisions = new Dictionary<Type, bool>();
-        if (type is UnionType union)
+        if (type is not UnionType union)
+            return (type.Flags & TypeFlags.Never) != 0
+                || await GetAsync(type, include, cancellation).ConfigureAwait(false) != 0 ? type : context.NeverType;
+        var parts = union.TypesSpan;
+        var keep = new bool[parts.Length];
+        int kept = 0;
+        for (int i = 0; i < parts.Length; i++)
         {
-            var parts = union.TypesSpan;
-            for (int i = 0; i < parts.Length; i++)
-                decisions[parts[i]] = (await GetAsync(parts[i], include, cancellation).ConfigureAwait(false)) != 0;
+            keep[i] = await GetAsync(parts[i], include, cancellation).ConfigureAwait(false) != 0;
+            if (keep[i]) kept++;
         }
-        else
-            decisions[type] = (await GetAsync(type, include, cancellation).ConfigureAwait(false)) != 0;
-        if (type is UnionType { Origin: UnionType origin })
+        if (kept == parts.Length)
+            return type;
+        Type? origin = null;
+        if (union.Origin is UnionType oldOrigin)
         {
-            var originParts = origin.TypesSpan;
-            for (int i = 0; i < originParts.Length; i++)
+            var oldTypes = oldOrigin.TypesSpan;
+            var originList = new List<Type>(oldTypes.Length);
+            for (int i = 0; i < oldTypes.Length; i++)
             {
-                var part = originParts[i];
-                if (part is not UnionType && !decisions.ContainsKey(part))
-                    decisions[part] = (await GetAsync(part, include, cancellation).ConfigureAwait(false)) != 0;
+                var part = oldTypes[i];
+                bool keepPart;
+                if (part is UnionType)
+                    keepPart = true;
+                else
+                {
+                    int found = -1;
+                    for (int j = 0; j < parts.Length; j++)
+                        if (ReferenceEquals(parts[j], part))
+                        {
+                            found = j;
+                            break;
+                        }
+                    keepPart = found >= 0 ? keep[found]
+                        : await GetAsync(part, include, cancellation).ConfigureAwait(false) != 0;
+                }
+                if (keepPart)
+                    originList.Add(part);
+            }
+            if (oldOrigin.Types.Count - originList.Count == parts.Length - kept)
+            {
+                if (originList.Count == 1)
+                    return originList[0];
+                origin = context.NewUnionTypeOwned(originList);
             }
         }
-        return algebra.Filter(type, t => decisions[t]);
+        var filtered = new Type[kept];
+        int index = 0;
+        for (int i = 0; i < parts.Length; i++)
+            if (keep[i])
+                filtered[index++] = parts[i];
+        return context.GetUnionFromSortedTypes(
+            filtered,
+            union.ObjectFlags & (ObjectFlags.PrimitiveUnion | ObjectFlags.ContainsIntersections),
+            origin: origin);
     }
 
     internal ValueTask<Type> NonNullableAsync(Type type, CancellationToken cancellation = default)
@@ -205,10 +253,9 @@ internal sealed class TypeFactQueries(
                 context.UndefinedType,
                 cancellation).ConfigureAwait(false);
         if (facts is TypeFacts.NEUndefinedOrNull or TypeFacts.Truthy)
-            return await algebra.MapAsync(
-                result,
-                async part => (await GetAsync(part, TypeFacts.EQUndefinedOrNull, cancellation).ConfigureAwait(false)) != 0
-                ? await host.NonNullableInstantiationAsync(part, cancellation).ConfigureAwait(false) : part,
+            return await algebra.MapAsync(result, this,
+                static async (self, part, token) => (await self.GetAsync(part, TypeFacts.EQUndefinedOrNull, token).ConfigureAwait(false)) != 0
+                    ? await self.host.NonNullableInstantiationAsync(part, token).ConfigureAwait(false) : part,
                 cancellation: cancellation).ConfigureAwait(false) ?? context.NeverType;
         return result;
     }
@@ -227,15 +274,17 @@ internal sealed class TypeFactQueries(
             cancellation).ConfigureAwait(false);
         if ((facts & target) == 0)
             return type;
-        var nullable = await algebra.UnionAsync([context.EmptyObjectType, otherType], cancellation: cancellation).ConfigureAwait(false);
-        return await algebra.MapAsync(type, async part =>
+        var nullable = await algebra.UnionAsync(context.EmptyObjectType, otherType, cancellation: cancellation).ConfigureAwait(false);
+        return await algebra.MapAsync(type, (Self: this, Facts: facts, Target: target, Other: other, OtherIncludes: otherIncludes, Nullable: nullable),
+            static async (state, part, token) =>
         {
-            if ((await GetAsync(part, target, cancellation).ConfigureAwait(false)) == 0)
+            if ((await state.Self.GetAsync(part, state.Target, token).ConfigureAwait(false)) == 0)
                 return part;
-            var right = (facts & otherIncludes) == 0 && (await GetAsync(part, other, cancellation).ConfigureAwait(false)) != 0
-                ? nullable
-                : context.EmptyObjectType;
-            return await algebra.IntersectionAsync([part, right], cancellation: cancellation).ConfigureAwait(false);
+            var right = (state.Facts & state.OtherIncludes) == 0
+                && (await state.Self.GetAsync(part, state.Other, token).ConfigureAwait(false)) != 0
+                ? state.Nullable
+                : state.Self.context.EmptyObjectType;
+            return await state.Self.algebra.IntersectionAsync(part, right, cancellation: token).ConfigureAwait(false);
         }, cancellation: cancellation).ConfigureAwait(false) ?? context.NeverType;
     }
 }

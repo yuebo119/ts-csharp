@@ -70,7 +70,12 @@ internal sealed class SymbolTable : IReadOnlyDictionary<Utf8String, Symbol>, ICo
     {
         if (entries is Dictionary<Utf8String, Symbol> table)
             return ref CollectionsMarshal.GetValueRefOrAddDefault(table, key, out exists);
-        var group = (Entry[]?)entries ?? [];
+        var group = (Entry[]?)entries;
+        if (group is null)
+        {
+            group = new Entry[4];
+            entries = group;
+        }
         for (int i = 0; i < count; i++)
             if (group[i].Key == key)
             {

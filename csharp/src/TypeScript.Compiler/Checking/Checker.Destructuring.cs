@@ -50,8 +50,7 @@ internal sealed partial class Checker
     }
 
     private async ValueTask<Type> AssignmentDefaultAsync(Type type, SyntaxNode? initializer, CancellationToken cancellation)
-        => initializer is null ? type : await Algebra.UnionAsync([await NonUndefinedAsync(type, cancellation),
-            await ExpressionAsync(initializer, cancellation)], cancellation: cancellation);
+        => initializer is null ? type : await Algebra.UnionAsync(await NonUndefinedAsync(type, cancellation), await ExpressionAsync(initializer, cancellation), cancellation: cancellation);
 
     private async ValueTask<Type> CheckDestructuringAsync(SyntaxNode node, Type source, CheckMode mode, bool rightIsThis,
         CancellationToken cancellation)

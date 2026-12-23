@@ -45,9 +45,11 @@ internal sealed class MemberAccessibility(CheckerSymbols symbols, CheckerLinks l
         if (super)
         {
             if (abstractMember)
-                return await FailAsync(DiagnosticCode.AbstractMethod0InClass1CannotBeAccessedViaSuperExpression);
+                return await FailAsync(host, error, property, containingType, DiagnosticCode.AbstractMethod0InClass1CannotBeAccessedViaSuperExpression,
+                    null, null, cancellation).ConfigureAwait(false);
             if ((flags & CheckFlags.ContainsStatic) == 0 && property.Declarations.Any(host.ClassInstanceProperty))
-                return await FailAsync(DiagnosticCode.ClassField0DefinedByTheParentClassIsNotAccessibleInTheChildClassViaSuper);
+                return await FailAsync(host, error, property, containingType,
+                    DiagnosticCode.ClassField0DefinedByTheParentClassIsNotAccessibleInTheChildClassViaSuper, null, null, cancellation).ConfigureAwait(false);
         }
         if (abstractMember
             && await AnyPropertyAsync(
@@ -58,7 +60,8 @@ internal sealed class MemberAccessibility(CheckerSymbols symbols, CheckerLinks l
                 || node.Parent?.Kind == SyntaxKind.ObjectBindingPattern
                     && node.Parent.Parent is VariableDeclarationNode { Initializer.Kind: SyntaxKind.ThisKeyword })
             && symbols.Parent(property) is { Flags: var parentFlags } && (parentFlags & SymbolFlags.Class) != 0 && UsedDuringInitialization(node))
-            return await FailAsync(DiagnosticCode.AbstractProperty0InClass1CannotBeAccessedInTheConstructor);
+            return await FailAsync(host, error, property, containingType,
+                DiagnosticCode.AbstractProperty0InClass1CannotBeAccessedInTheConstructor, null, null, cancellation).ConfigureAwait(false);
         var privateFlag = writing ? CheckFlags.ContainsWritePrivate : CheckFlags.ContainsPrivate;
         var protectedFlag = writing ? CheckFlags.ContainsWriteProtected : CheckFlags.ContainsProtected;
         if ((flags & (privateFlag | protectedFlag)) == 0)
@@ -67,7 +70,8 @@ internal sealed class MemberAccessibility(CheckerSymbols symbols, CheckerLinks l
         {
             var declaration = symbols.Parent(property)?.Declarations.FirstOrDefault(SemanticSyntax.ClassLike);
             return declaration is not null && DeclarationOrder.Ancestor(node.Parent, n => n == declaration) is not null
-                || await FailAsync(DiagnosticCode.Property0IsPrivateAndOnlyAccessibleWithinClass1);
+                || await FailAsync(host, error, property, containingType,
+                    DiagnosticCode.Property0IsPrivateAndOnlyAccessibleWithinClass1, null, null, cancellation).ConfigureAwait(false);
         }
         if (super)
             return true;
@@ -87,7 +91,8 @@ internal sealed class MemberAccessibility(CheckerSymbols symbols, CheckerLinks l
             if (type is not null && await DerivedFromDeclaringAsync(type, property, writing, cancellation).ConfigureAwait(false))
                 enclosing = type;
             if ((flags & CheckFlags.ContainsStatic) != 0 || enclosing is null)
-                return await FailAsync(DiagnosticCode.Property0IsProtectedAndOnlyAccessibleWithinClass1AndItsSubclasses);
+                return await FailAsync(host, error, property, containingType,
+                    DiagnosticCode.Property0IsProtectedAndOnlyAccessibleWithinClass1AndItsSubclasses, null, null, cancellation).ConfigureAwait(false);
         }
         if ((flags & CheckFlags.ContainsStatic) != 0)
             return true;
@@ -98,26 +103,26 @@ internal sealed class MemberAccessibility(CheckerSymbols symbols, CheckerLinks l
         if (receiver is null || !await bases.HasBaseAsync(receiver, enclosing, cancellation).ConfigureAwait(false))
         {
             if (receiver is not null)
-                await FailAsync(
+                await FailAsync(host, error, property, containingType,
                     DiagnosticCode.Property0IsProtectedAndOnlyAccessibleThroughAnInstanceOfClass1ThisIsAnInstanceOfClass2,
-                    enclosing,
-                    receiver);
+                    enclosing, receiver, cancellation).ConfigureAwait(false);
             return false;
         }
         return true;
+    }
 
-        async ValueTask<bool> FailAsync(DiagnosticCode code, Type? enclosingType = null, Type? receiverType = null)
-        {
-            if (error is not null)
-                await host.MemberErrorAsync(
-                    error,
-                    code,
-                    property,
-                    cancellation,
-                    receiverType ?? containingType,
-                    enclosingType).ConfigureAwait(false);
-            return false;
-        }
+    private static async ValueTask<bool> FailAsync(IMemberAccessibilityHost host, SyntaxNode? error, Symbol property,
+        Type containingType, DiagnosticCode code, Type? enclosingType, Type? receiverType, CancellationToken cancellation)
+    {
+        if (error is not null)
+            await host.MemberErrorAsync(
+                error,
+                code,
+                property,
+                cancellation,
+                receiverType ?? containingType,
+                enclosingType).ConfigureAwait(false);
+        return false;
     }
 
     private async ValueTask<bool> DerivedFromDeclaringAsync(Type type, Symbol property, bool writing, CancellationToken cancellation)
@@ -142,7 +147,7 @@ internal sealed class MemberAccessibility(CheckerSymbols symbols, CheckerLinks l
         if ((property.CheckFlags & CheckFlags.Synthetic) == 0)
             return await predicate(property).ConfigureAwait(false);
         var type = links.Values.Get(property).ContainingType as UnionOrIntersectionType ?? throw new InvalidOperationException("Synthetic property has no containing type");
-        foreach (var part in type.Types)
+        foreach (var part in type.TypesSpan)
             if (await properties.PropertyAsync(part, property.Name, cancellation: cancellation).ConfigureAwait(false) is { } member
                 && await AnyPropertyAsync(member, predicate, cancellation).ConfigureAwait(false))
                 return true;

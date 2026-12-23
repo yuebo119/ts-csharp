@@ -46,6 +46,8 @@ internal sealed class BindingTypes(TypeContext context, CheckerLinks links, Chec
     TupleTypes tuples, VariableTypes variables, AccessNames names, FlowTypes flows, IBindingTypeHost host)
 {
     private readonly ConditionalWeakTable<SyntaxNode, FlowNode> syntheticFlows = new();
+    private readonly ReusableStack<BindingElementNode> initialStack = new();
+    private readonly ReusableStack<SyntaxNode> syntheticStack = new();
 
     internal FlowNode? SyntheticFlow(SyntaxNode node) => syntheticFlows.TryGetValue(node, out var flow) ? flow : null;
 
@@ -58,7 +60,7 @@ internal sealed class BindingTypes(TypeContext context, CheckerLinks links, Chec
 
     internal async ValueTask<Type> InitialAsync(BindingElementNode element, CancellationToken cancellation = default)
     {
-        var pending = new Stack<BindingElementNode>();
+        using var pendingLease = initialStack.Rent(out var pending);
         SyntaxNode node = element;
         while (node is BindingElementNode binding)
         {
@@ -81,8 +83,7 @@ internal sealed class BindingTypes(TypeContext context, CheckerLinks links, Chec
                 type = await tuples.ArrayAsync(await host.BindingIterationAsync(type, null, false, cancellation).ConfigureAwait(false),
                     cancellation: cancellation).ConfigureAwait(false);
             if (binding.Initializer is { } initializer)
-                type = await algebra.UnionAsync([await host.NonUndefinedAsync(type, cancellation).ConfigureAwait(false),
-                    await host.InitializerTypeAsync(initializer, cancellation).ConfigureAwait(false)],
+                type = await algebra.UnionAsync(await host.NonUndefinedAsync(type, cancellation).ConfigureAwait(false), await host.InitializerTypeAsync(initializer, cancellation).ConfigureAwait(false),
                     cancellation: cancellation).ConfigureAwait(false);
         }
         return type;
@@ -115,21 +116,25 @@ internal sealed class BindingTypes(TypeContext context, CheckerLinks links, Chec
                 cancellation: cancellation).ConfigureAwait(false) is { } property)
                 return await values.GetAsync(property, cancellation).ConfigureAwait(false);
             if ((type is UnionType union ? union.Types : [type]).All(t => t is TypeReference { Target: TupleType }))
-                return (await algebra.MapAsync(type, async part =>
-                {
-                    var tuple = (TupleType)((TypeReference)part).Target!;
-                    var rest = await tuples.SliceElementAsync(
-                        (TypeReference)part,
-                        tuple.FixedLength,
-                        cancellation: cancellation).ConfigureAwait(false);
-                    int fixedCount = tuple.ElementInfos.Count(i => (i.Flags & ElementFlags.Fixed) != 0);
-                    return rest is null ? context.UndefinedType : host.NoUncheckedIndexedAccess && index >= fixedCount
-                        ? await algebra.UnionAsync([rest, context.UndefinedType], cancellation: cancellation).ConfigureAwait(false) : rest;
-                }, cancellation: cancellation).ConfigureAwait(false))!;
+                return (await algebra.MapAsync(
+                    type,
+                    (Tuples: tuples, Context: context, Host: host, Algebra: algebra, Index: index),
+                    static async (state, part, token) =>
+                    {
+                        var tuple = (TupleType)((TypeReference)part).Target!;
+                        var rest = await state.Tuples.SliceElementAsync(
+                            (TypeReference)part,
+                            tuple.FixedLength,
+                            cancellation: token).ConfigureAwait(false);
+                        int fixedCount = tuple.ElementInfos.Count(i => (i.Flags & ElementFlags.Fixed) != 0);
+                        return rest is null ? state.Context.UndefinedType : state.Host.NoUncheckedIndexedAccess && state.Index >= fixedCount
+                            ? await state.Algebra.UnionAsync(rest, state.Context.UndefinedType, cancellation: token).ConfigureAwait(false) : rest;
+                    },
+                    cancellation: cancellation).ConfigureAwait(false))!;
         }
         var element = await host.BindingIterationAsync(type, null, false, cancellation).ConfigureAwait(false);
         return host.NoUncheckedIndexedAccess
-            ? await algebra.UnionAsync([element, context.MissingType], cancellation: cancellation).ConfigureAwait(false) : element;
+            ? await algebra.UnionAsync(element, context.MissingType, cancellation: cancellation).ConfigureAwait(false) : element;
     }
 
     internal async ValueTask<Type> DestructuredPropertyAsync(Type type, SyntaxNode name, CancellationToken cancellation = default)
@@ -142,8 +147,7 @@ internal sealed class BindingTypes(TypeContext context, CheckerLinks links, Chec
             return await values.GetAsync(property, cancellation).ConfigureAwait(false);
         if (await host.ApplicableIndexAsync(type, text, cancellation).ConfigureAwait(false) is { } index)
             return host.NoUncheckedIndexedAccess
-                ? await algebra.UnionAsync(
-                    [index.ValueType, context.MissingType],
+                ? await algebra.UnionAsync(index.ValueType, context.MissingType,
                     cancellation: cancellation).ConfigureAwait(false) : index.ValueType;
         return context.ErrorType;
     }
@@ -209,12 +213,19 @@ internal sealed class BindingTypes(TypeContext context, CheckerLinks links, Chec
             int position = pattern.Elements!.IndexOf(element);
             if (element.DotDotDotToken is not null)
             {
-                var baseType = (await algebra.MapAsync(parent, async part => (part.Flags & TypeFlags.InstantiableNonPrimitive) != 0
-                    ? await constraints.BaseConstraintOrTypeAsync(part, cancellation).ConfigureAwait(false) : part,
+                var baseType = (await algebra.MapAsync(
+                    parent,
+                    constraints,
+                    static async (c, part, token) => (part.Flags & TypeFlags.InstantiableNonPrimitive) != 0
+                        ? await c.BaseConstraintOrTypeAsync(part, token).ConfigureAwait(false) : part,
                     cancellation: cancellation).ConfigureAwait(false))!;
                 result = (baseType is UnionType union ? union.Types : [baseType]).All(t => t is TypeReference { Target: TupleType })
-                    ? (await algebra.MapAsync(baseType, async part => await tuples.SliceAsync((TypeReference)part, position,
-                        cancellation: cancellation).ConfigureAwait(false), cancellation: cancellation).ConfigureAwait(false))!
+                    ? (await algebra.MapAsync(
+                        baseType,
+                        (Tuples: tuples, Position: position),
+                        static async (state, part, token) => await state.Tuples.SliceAsync((TypeReference)part, state.Position,
+                            cancellation: token).ConfigureAwait(false),
+                        cancellation: cancellation).ConfigureAwait(false))!
                     : await tuples.ArrayAsync(iterated, cancellation: cancellation).ConfigureAwait(false);
             }
             else if (await host.ArrayLikeAsync(parent, cancellation).ConfigureAwait(false))
@@ -238,7 +249,7 @@ internal sealed class BindingTypes(TypeContext context, CheckerLinks links, Chec
                 ? await host.NonUndefinedAsync(result, cancellation).ConfigureAwait(false) : result;
         var defaultType = await host.DeclarationInitializerAsync(element, 0, cancellation).ConfigureAwait(false);
         return await variables.WidenInitializerAsync(element,
-            await algebra.UnionAsync([await host.NonUndefinedAsync(result, cancellation).ConfigureAwait(false), defaultType],
+            await algebra.UnionAsync(await host.NonUndefinedAsync(result, cancellation).ConfigureAwait(false), defaultType,
                 UnionReduction.Subtype, cancellation: cancellation).ConfigureAwait(false), cancellation).ConfigureAwait(false);
     }
 
@@ -248,14 +259,18 @@ internal sealed class BindingTypes(TypeContext context, CheckerLinks links, Chec
             ? ConfigureAwaitOptions.None : ConfigureAwaitOptions.ForceYielding);
         cancellation.ThrowIfCancellationRequested();
         context.RequireOwned(type);
-        var constraint = (await algebra.MapAsync(type, async part => await constraints.BaseConstraintOrTypeAsync(part, cancellation)
-            .ConfigureAwait(false), cancellation: cancellation).ConfigureAwait(false))!;
+        var constraint = (await algebra.MapAsync(
+            type,
+            constraints,
+            static async (c, part, token) => await c.BaseConstraintOrTypeAsync(part, token)
+                .ConfigureAwait(false),
+            cancellation: cancellation).ConfigureAwait(false))!;
         var result = await facts.FilterAsync(constraint, TypeFacts.Truthy, cancellation).ConfigureAwait(false);
         if ((result.Flags & (TypeFlags.Any | TypeFlags.NonPrimitive | TypeFlags.Object | TypeFlags.InstantiableNonPrimitive)) != 0)
             return true;
         if (result is not UnionOrIntersectionType composite)
             return false;
-        foreach (var part in composite.Types)
+        foreach (var part in composite.TypesSpan)
             if (!await ValidSpreadAsync(part, cancellation).ConfigureAwait(false))
                 return false;
         return true;
@@ -266,13 +281,14 @@ internal sealed class BindingTypes(TypeContext context, CheckerLinks links, Chec
     {
         cancellation.ThrowIfCancellationRequested();
         context.RequireOwned(source);
-        source = algebra.Filter(source, t => (t.Flags & TypeFlags.Nullable) == 0);
+        source = algebra.FilterFlag(source, TypeFlags.Nullable);
         if ((source.Flags & TypeFlags.Never) != 0)
             return context.EmptyObjectType;
         if (source is UnionType)
             return (await algebra.MapAsync(
                 source,
-                async part => await RestAsync(part, excluded, symbol, cancellation).ConfigureAwait(false),
+                (Self: this, Excluded: excluded, Symbol: symbol),
+                static async (state, part, token) => await state.Self.RestAsync(part, state.Excluded, state.Symbol, token).ConfigureAwait(false),
                 cancellation: cancellation).ConfigureAwait(false))!;
         var keyTypes = new List<Type>();
         foreach (var name in excluded)
@@ -341,7 +357,7 @@ internal sealed class BindingTypes(TypeContext context, CheckerLinks links, Chec
     private async ValueTask<SyntaxNode?> SyntheticAccessAsync(SyntaxNode node, CancellationToken cancellation)
     {
         // Build outer-to-inner accesses iteratively so deeply nested patterns do not consume the native stack.
-        var pending = new Stack<SyntaxNode>();
+        using var pendingLease = syntheticStack.Rent(out var pending);
         SyntaxNode? parent;
         while (true)
         {

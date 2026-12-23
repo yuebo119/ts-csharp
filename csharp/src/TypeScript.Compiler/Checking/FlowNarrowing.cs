@@ -39,10 +39,39 @@ internal interface IFlowNarrowingHost
         CancellationToken cancellation);
 }
 
-internal sealed partial class FlowNarrowing(TypeContext context, TypeAlgebra algebra, TypeFactQueries facts, TypeRelations relations,
-    TypeConstraints constraints, TypeViews views, TypePredicates predicates, CheckerSymbols symbols, FlowReferences references,
-    DiscriminantRelations discriminants, FlowTypes flows, IFlowNarrowingHost host)
+internal sealed partial class FlowNarrowing
 {
+    private readonly TypeContext context;
+    private readonly TypeAlgebra algebra;
+    private readonly TypeFactQueries facts;
+    private readonly TypeRelations relations;
+    private readonly TypeConstraints constraints;
+    private readonly TypeViews views;
+    private readonly TypePredicates predicates;
+    private readonly CheckerSymbols symbols;
+    private readonly FlowReferences references;
+    private readonly DiscriminantRelations discriminants;
+    private readonly FlowTypes flows;
+    private readonly IFlowNarrowingHost host;
+
+    internal FlowNarrowing(TypeContext context, TypeAlgebra algebra, TypeFactQueries facts, TypeRelations relations,
+        TypeConstraints constraints, TypeViews views, TypePredicates predicates, CheckerSymbols symbols, FlowReferences references,
+        DiscriminantRelations discriminants, FlowTypes flows, IFlowNarrowingHost host)
+    {
+        this.context = context;
+        this.algebra = algebra;
+        this.facts = facts;
+        this.relations = relations;
+        this.constraints = constraints;
+        this.views = views;
+        this.predicates = predicates;
+        this.symbols = symbols;
+        this.references = references;
+        this.discriminants = discriminants;
+        this.flows = flows;
+        this.host = host;
+    }
+
     private int inlineLevel;
     internal int InlineLevel => inlineLevel;
 
@@ -105,12 +134,7 @@ internal sealed partial class FlowNarrowing(TypeContext context, TypeAlgebra alg
         var include = present ? TypeFacts.NEUndefinedOrNull : TypeFacts.EQUndefinedOrNull;
         return await references.MatchesAsync(state.Reference, expression, cancellation).ConfigureAwait(false)
             ? await facts.AdjustAsync(type, include, cancellation).ConfigureAwait(false)
-            : await DiscriminantAsync(
-                state,
-                type,
-                expression,
-                t => facts.FilterAsync(t, include, cancellation),
-                cancellation).ConfigureAwait(false);
+            : await DiscriminantFactsAsync(state, type, expression, include, cancellation).ConfigureAwait(false);
     }
 
     private async ValueTask<Type> TruthinessAsync(
@@ -169,8 +193,7 @@ internal sealed partial class FlowNarrowing(TypeContext context, TypeAlgebra alg
                         state,
                         await NarrowAsync(state, type, node.Left!, assumeTrue, cancellation).ConfigureAwait(false),
                         node.Right!, assumeTrue, cancellation).ConfigureAwait(false);
-                return await algebra.UnionAsync([await NarrowAsync(state, type, node.Left!, assumeTrue, cancellation).ConfigureAwait(false),
-                    await NarrowAsync(state, type, node.Right!, assumeTrue, cancellation).ConfigureAwait(false)],
+                return await algebra.UnionAsync(await NarrowAsync(state, type, node.Left!, assumeTrue, cancellation).ConfigureAwait(false), await NarrowAsync(state, type, node.Right!, assumeTrue, cancellation).ConfigureAwait(false),
                     cancellation: cancellation).ConfigureAwait(false);
             default:
                 return type;
@@ -199,8 +222,7 @@ internal sealed partial class FlowNarrowing(TypeContext context, TypeAlgebra alg
                     binary.Right!,
                     cancellation).ConfigureAwait(false);
             if (binary.OperatorToken.Kind == SyntaxKind.BarBarToken)
-                return await algebra.UnionAsync([await AssertionAsync(state, type, binary.Left!, cancellation).ConfigureAwait(false),
-                    await AssertionAsync(state, type, binary.Right!, cancellation).ConfigureAwait(false)],
+                return await algebra.UnionAsync(await AssertionAsync(state, type, binary.Left!, cancellation).ConfigureAwait(false), await AssertionAsync(state, type, binary.Right!, cancellation).ConfigureAwait(false),
                     cancellation: cancellation).ConfigureAwait(false);
         }
         return await NarrowAsync(state, type, expression, true, cancellation).ConfigureAwait(false);
@@ -217,12 +239,7 @@ internal sealed partial class FlowNarrowing(TypeContext context, TypeAlgebra alg
         if (context.StrictNullChecks && await references.ContainsAsync(target, state.Reference, true, cancellation).ConfigureAwait(false)
             && assumeTrue == (literal != Utf8Literals.Undefined))
             type = await facts.AdjustAsync(type, TypeFacts.NEUndefinedOrNull, cancellation).ConfigureAwait(false);
-        return await DiscriminantAsync(
-            state,
-            type,
-            target,
-            t => TypeNameAsync(t, literal, assumeTrue, cancellation),
-            cancellation).ConfigureAwait(false);
+        return await DiscriminantTypeNameAsync(state, type, target, literal, assumeTrue, cancellation).ConfigureAwait(false);
     }
 
     internal async ValueTask<Type> TypeNameAsync(Type type, Utf8String name, bool assumeTrue, CancellationToken cancellation = default)
@@ -243,9 +260,7 @@ internal sealed partial class FlowNarrowing(TypeContext context, TypeAlgebra alg
         if ((name.Span.SequenceEqual("object"u8) || name.Span.SequenceEqual("function"u8)) && (type.Flags & TypeFlags.Any) != 0)
             return type;
         if (name == Utf8Literals.Object)
-            return await algebra.UnionAsync(
-                [await TypeFactsAsync(type, context.NonPrimitiveType, TypeFacts.TypeofEQObject, cancellation).ConfigureAwait(false),
-                await TypeFactsAsync(type, context.NullType, TypeFacts.EQNull, cancellation).ConfigureAwait(false)],
+            return await algebra.UnionAsync(await TypeFactsAsync(type, context.NonPrimitiveType, TypeFacts.TypeofEQObject, cancellation).ConfigureAwait(false), await TypeFactsAsync(type, context.NullType, TypeFacts.EQNull, cancellation).ConfigureAwait(false),
                 cancellation: cancellation).ConfigureAwait(false);
         var (implied, include) = name.Span switch
         {
@@ -262,15 +277,18 @@ internal sealed partial class FlowNarrowing(TypeContext context, TypeAlgebra alg
     }
 
     private async ValueTask<Type> TypeFactsAsync(Type type, Type implied, TypeFacts include, CancellationToken cancellation)
-        => await algebra.MapAsync(type, async part =>
-        {
-            if (await relations.RelatedAsync(part, implied, RelationKind.StrictSubtype, cancellation).ConfigureAwait(false))
-                return await facts.GetAsync(part, include, cancellation).ConfigureAwait(false) != 0 ? part : context.NeverType;
-            if (await relations.RelatedAsync(implied, part, RelationKind.Subtype, cancellation).ConfigureAwait(false))
-                return implied;
-            return await facts.GetAsync(part, include, cancellation).ConfigureAwait(false) != 0
-                ? await algebra.IntersectionAsync([part, implied], cancellation: cancellation).ConfigureAwait(false) : context.NeverType;
-        }, cancellation: cancellation).ConfigureAwait(false) ?? context.NeverType;
+        => await algebra.MapAsync(type, (Relations: relations, Facts: facts, Context: context, Algebra: algebra, Implied: implied, Include: include),
+            static async (state, part, token) =>
+            {
+                if (await state.Relations.RelatedAsync(part, state.Implied, RelationKind.StrictSubtype, token).ConfigureAwait(false))
+                    return await state.Facts.GetAsync(part, state.Include, token).ConfigureAwait(false) != 0
+                        ? part : state.Context.NeverType;
+                if (await state.Relations.RelatedAsync(state.Implied, part, RelationKind.Subtype, token).ConfigureAwait(false))
+                    return state.Implied;
+                return await state.Facts.GetAsync(part, state.Include, token).ConfigureAwait(false) != 0
+                    ? await state.Algebra.IntersectionAsync(part, state.Implied, cancellation: token).ConfigureAwait(false)
+                    : state.Context.NeverType;
+            }, cancellation: cancellation).ConfigureAwait(false) ?? context.NeverType;
 
     private static Utf8String? StringLike(SyntaxNode node) => node switch
     { StringLiteralNode literal => literal.Text, NoSubstitutionTemplateLiteralNode literal => literal.Text, _ => (Utf8String?)null };

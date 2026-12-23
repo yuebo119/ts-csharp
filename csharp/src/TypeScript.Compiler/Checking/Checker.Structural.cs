@@ -236,7 +236,7 @@ internal sealed partial class Checker : IStructuralRelationHost, IObjectRelation
             if (links.TypeAliases.Get(symbol).TypeParameters?.Count == 1)
                 return await References.AliasInstantiationAsync(symbol, [type], cancellation: cancellation);
         }
-        return await Algebra.IntersectionAsync([type, context.EmptyObjectType], cancellation: cancellation);
+        return await Algebra.IntersectionAsync(type, context.EmptyObjectType, cancellation: cancellation);
     }
 
     public ValueTask<Signature> ContextualInstantiationAsync(
@@ -248,6 +248,6 @@ internal sealed partial class Checker : IStructuralRelationHost, IObjectRelation
             Inference.ContextualSignatureAsync(
                 source,
                 target,
-                compare: (s, t, token) => operation.CompareAsync(s, t, cancellation: token),
+                compare: operation.Comparer,
                 cancellation: cancellation);
 }

@@ -128,7 +128,7 @@ internal sealed partial class Checker : IBinaryExpressionHost, IAwaitedTypeHost
             if (code == DiagnosticCode.ThisConditionWillAlwaysReturn0 && node is BinaryExpressionNode comparison)
             {
                 bool IsNaN(SyntaxNode expression) => MemberAccessRules.SkipParentheses(expression) is IdentifierNode { Text.Span: var matchedText } identifier && matchedText.SequenceEqual("NaN"u8)
-                    && links.SymbolNodes.TryGet(identifier)?.ResolvedSymbol == program.Symbols.Globals.GetValueOrDefault(Utf8Literals.NaN);
+                    && links.SymbolNodes.ResolvedSymbol(identifier) == program.Symbols.Globals.GetValueOrDefault(Utf8Literals.NaN);
                 bool left = IsNaN(comparison.Left!), right = IsNaN(comparison.Right!);
                 var diagnostic = CheckerDiagnostic.Create(node, Messages.This_condition_will_always_return_0, arguments);
                 if (left != right)
@@ -206,7 +206,7 @@ Utf8String.ConcatMany(prefix, Utf8Literals.NumberIsNaN, name, Utf8Literals.Close
             {
                 if (TargetYear < int.MaxValue || !UseDefineForClassFields)
                     await PrivateEmitHelpersAsync(node.Left, false, false, cancellation);
-                if (links.SymbolNodes.TryGet(node.Left)?.ResolvedSymbol is null && PrivateAccess.ContainingClass(node.Left) is not null)
+                if (links.SymbolNodes.ResolvedSymbol(node.Left) is null && PrivateAccess.ContainingClass(node.Left) is not null)
                     MissingProperty(node.Left, right, await UncheckedJsAsync(node.Left, right.Symbol, cancellation));
             }
             else

@@ -228,7 +228,7 @@ internal sealed partial class Checker
         else if (type is IntersectionType intersection)
         {
             var parts = new List<Type>();
-            foreach (var part in intersection.Types)
+            foreach (var part in intersection.TypesSpan)
                 parts.Add(await WithoutSignaturesAsync(part, cancellation).ConfigureAwait(false));
             return await Algebra.IntersectionAsync(parts, cancellation: cancellation).ConfigureAwait(false);
         }

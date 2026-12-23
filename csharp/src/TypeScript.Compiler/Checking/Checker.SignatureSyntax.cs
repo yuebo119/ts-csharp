@@ -339,7 +339,7 @@ internal sealed partial class Checker
                 ? union.Types.All(t => (t.Flags & TypeFlags.Undefined) == 0) : (annotated.Flags & TypeFlags.Undefined) == 0);
         }
         if (addUndefined)
-            value = await Algebra.UnionAsync([value, context.UndefinedType], cancellation: cancellation);
+            value = await Algebra.UnionAsync(value, context.UndefinedType, cancellation: cancellation);
         var type = await DeclarationTypeSyntaxAsync(
             value,
             declaration ?? symbol.ValueDeclaration,

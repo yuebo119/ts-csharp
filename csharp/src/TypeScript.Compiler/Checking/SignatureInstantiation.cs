@@ -7,8 +7,8 @@ namespace TypeScript.Compiler.Checking;
 internal sealed class SignatureInstantiation(TypeContext context, TypeInstantiation instantiation, TypeConstraints constraints,
     Signatures signatures, StructuredMembers members, CheckerSymbols symbols, TypeRelations relations)
 {
-    private readonly Dictionary<(Signature, TypeCacheKey), Signature> cache = [];
-    private readonly Dictionary<Signature, Signature> canonical = [];
+    private readonly TypeCacheMap2<Signature, Signature> cache = new();
+    private readonly RefMap<Signature, Signature> canonical = new();
 
     // Canonical signatures reuse the original type identity for unconstrained type parameters.
     // Instantiated generics clone type parameters, so comparing two unrelated instantiations of the
@@ -20,7 +20,7 @@ internal sealed class SignatureInstantiation(TypeContext context, TypeInstantiat
             throw new ArgumentException("Signature belongs to another checker", nameof(signature));
         if (signature.TypeParameters.Count == 0)
             return signature;
-        if (canonical.TryGetValue(signature, out var cached))
+        if (canonical.TryGet(signature) is { } cached)
             return cached;
         var typeArguments = new Type[signature.TypeParameters.Count];
         for (int i = 0; i < typeArguments.Length; i++)
@@ -35,7 +35,8 @@ internal sealed class SignatureInstantiation(TypeContext context, TypeInstantiat
             typeArguments,
             signature.Declaration is { } declaration && (declaration.Flags & NodeFlags.JavaScriptFile) != 0,
             cancellation: cancellation).ConfigureAwait(false);
-        return canonical[signature] = result;
+        canonical.Set(signature, result);
+        return result;
     }
 
     internal async ValueTask<IReadOnlyList<Type>> ParametersAsync(Signature signature, CancellationToken cancellation = default)
@@ -60,7 +61,7 @@ internal sealed class SignatureInstantiation(TypeContext context, TypeInstantiat
         if (signature.Context != context)
             throw new ArgumentException("Signature belongs to another checker", nameof(signature));
         var types = await constraints.FillMissingArgumentsAsync(arguments, signature.TypeParameters, javaScript,
-            (s, t, token) => relations.RelatedAsync(s, t, RelationKind.Identity, token), cancellation).ConfigureAwait(false);
+            relations.IdentityPredicate, cancellation).ConfigureAwait(false);
         var result = await WithoutFillingAsync(signature, types, cancellation).ConfigureAwait(false);
         if (inferredParameters is { Count: > 0 }
             && await SingleAsync(
@@ -88,12 +89,13 @@ internal sealed class SignatureInstantiation(TypeContext context, TypeInstantiat
             throw new ArgumentException("Signature belongs to another checker", nameof(signature));
         foreach (var argument in arguments)
             context.RequireOwned(argument);
-        var key = (signature, TypeCacheKey.FromList(arguments));
-        if (cache.TryGetValue(key, out var result))
+        var key = TypeCacheKey.FromList(arguments);
+        if (cache.TryGetValue(key, signature, out var result))
             return result;
         result = await CreateAsync(signature, arguments, cancellation).ConfigureAwait(false);
         cancellation.ThrowIfCancellationRequested();
-        return cache[key] = result;
+        cache.Set(key, signature, result);
+        return result;
     }
 
     internal async ValueTask<Signature> CreateAsync(Signature signature, IReadOnlyList<Type> arguments,

@@ -43,9 +43,54 @@ internal sealed partial class TypeAlgebra(TypeContext context, TypeOrder order, 
     internal TypeOrder Order => order;
     private readonly Dictionary<(uint First, uint Second, UnionReduction Reduction, TypeCacheKey Alias), Type> unionPairs = [];
     private readonly UnionPairCache pairCache = new();
-    private readonly Dictionary<(TypeCacheKey Types, IntersectionFlags Flags), Type> intersections = [];
-    private readonly Dictionary<TypeCacheKey, List<Type>> subtypeReductions = [];
+    private readonly TypeCacheMap2<IntersectionFlags, Type> intersections = new();
+    private readonly TypeCacheMap<List<Type>> subtypeReductions = new();
+    private readonly Stack<List<Type>> pairInputPool = new();
     private List<Type> mergeScratch = [];
+
+    internal ValueTask<Type> UnionAsync(Type first, Type second, UnionReduction reduction = UnionReduction.Literal,
+        TypeAlias? alias = null, Type? origin = null, CancellationToken cancellation = default)
+        => UnionSmallAsync(first, second, null, reduction, alias, origin, cancellation);
+
+    internal ValueTask<Type> UnionAsync(Type first, Type second, Type third, UnionReduction reduction = UnionReduction.Literal,
+        TypeAlias? alias = null, Type? origin = null, CancellationToken cancellation = default)
+        => UnionSmallAsync(first, second, third, reduction, alias, origin, cancellation);
+
+    private ValueTask<Type> UnionSmallAsync(Type first, Type second, Type? third, UnionReduction reduction,
+        TypeAlias? alias, Type? origin, CancellationToken cancellation)
+    {
+        var list = pairInputPool.Count != 0 ? pairInputPool.Pop() : new List<Type>(3);
+        list.Add(first);
+        list.Add(second);
+        if (third is not null)
+            list.Add(third);
+        var pending = UnionAsync(list, reduction, alias, origin, cancellation);
+        if (pending.IsCompletedSuccessfully)
+        {
+            var result = pending.Result;
+            ReturnPairInput(list);
+            return ValueTask.FromResult(result);
+        }
+        return AwaitPairInputAsync(pending, list);
+    }
+
+    private async ValueTask<Type> AwaitPairInputAsync(ValueTask<Type> pending, List<Type> list)
+    {
+        try
+        {
+            return await pending.ConfigureAwait(false);
+        }
+        finally
+        {
+            ReturnPairInput(list);
+        }
+    }
+
+    private void ReturnPairInput(List<Type> list)
+    {
+        list.Clear();
+        pairInputPool.Push(list);
+    }
     private List<int> runs = [];
     private List<int> nextRuns = [];
 
@@ -87,38 +132,38 @@ internal sealed partial class TypeAlgebra(TypeContext context, TypeOrder order, 
             return context.NeverType;
         if (types.Count == 1)
             return types[0];
+        bool cacheable = UnionPairCache.Enabled && types.Count <= 4;
+        if (cacheable && pairCache.TryGet(types, reduction, alias, origin, out var direct))
+            return direct!;
         if (types.Count == 2 && origin is null)
         {
             uint first = types[0].Id, second = types[1].Id;
             if (first > second)
                 (first, second) = (second, first);
-            // r90 T2-2：无别名的两类型联合先查 1024 槽直接映射，命中即跳过字典探查。
-            // r129: 覆盖任意两类型（此前仅在操作数为 UnionType 时生效），使 [T, undefined]
-            // 这类高频联合免去 List/数组分配与完整归约路径。
-            bool cacheable = alias is null && UnionPairCache.Enabled;
-            if (cacheable && pairCache.TryGet(first, second, reduction, out var direct))
-                return direct!;
             if (types[0] is UnionType || types[1] is UnionType)
             {
                 var key = (first, second, reduction, alias is null ? default : TypeCacheKey.Union([], null, alias));
                 if (unionPairs.TryGetValue(key, out var cached))
                 {
-                    if (cacheable)
-                        pairCache.Set(first, second, reduction, cached);
+                    if (cacheable && cached != context.ErrorType)
+                        pairCache.Set(types, reduction, alias, null, cached);
                     return cached;
                 }
                 var result = await UnionWorker(types, reduction, alias, null, cancellation).ConfigureAwait(false);
                 unionPairs[key] = result;
-                if (cacheable)
-                    pairCache.Set(first, second, reduction, result);
+                if (cacheable && result != context.ErrorType)
+                    pairCache.Set(types, reduction, alias, null, result);
                 return result;
             }
             var plain = await UnionWorker(types, reduction, alias, null, cancellation).ConfigureAwait(false);
-            if (cacheable)
-                pairCache.Set(first, second, reduction, plain);
+            if (cacheable && plain != context.ErrorType)
+                pairCache.Set(types, reduction, alias, null, plain);
             return plain;
         }
-        return await UnionWorker(types, reduction, alias, origin, cancellation).ConfigureAwait(false);
+        var computed = await UnionWorker(types, reduction, alias, origin, cancellation).ConfigureAwait(false);
+        if (cacheable && computed != context.ErrorType)
+            pairCache.Set(types, reduction, alias, origin, computed);
+        return computed;
     }
 
     private async ValueTask<Type> UnionWorker(IReadOnlyList<Type> types, UnionReduction reduction, TypeAlias? alias,
@@ -181,21 +226,32 @@ internal sealed partial class TypeAlgebra(TypeContext context, TypeOrder order, 
         if (origin is null && (includes & F.Union) != 0)
         {
             var named = NamedUnions(types, cancellation);
-            var covered = new HashSet<Type>(named.SelectMany(t => t.Types));
-            var remaining = set.Where(t => !covered.Contains(t)).ToList();
+            var covered = new HashSet<Type>();
+            long namedCount = 0;
+            for (int i = 0; i < named.Count; i++)
+            {
+                var parts = named[i].Types;
+                namedCount += parts.Count;
+                for (int j = 0; j < parts.Count; j++)
+                    covered.Add(parts[j]);
+            }
+            var remaining = new List<Type>(set.Count);
+            for (int i = 0; i < set.Count; i++)
+                if (!covered.Contains(set[i]))
+                    remaining.Add(set[i]);
             if (alias is null && named.Count == 1 && remaining.Count == 0)
                 return named[0];
-            if (named.Sum(t => (long)t.Types.Count) + remaining.Count == set.Count)
+            if (namedCount + remaining.Count == set.Count)
             {
-                foreach (var type in named)
-                    Insert(remaining, type);
-                origin = context.NewUnionType(remaining.ToArray());
+                for (int i = 0; i < named.Count; i++)
+                    Insert(remaining, named[i]);
+                origin = context.NewUnionTypeOwned(remaining);
             }
         }
         var objectFlags = (includes & F.NotPrimitiveUnion) == 0 ? O.PrimitiveUnion : O.None;
         if ((includes & F.Intersection) != 0)
             objectFlags |= O.ContainsIntersections;
-        return context.GetUnionFromSortedTypes(CollectionsMarshal.AsSpan(set), objectFlags, alias, origin);
+        return context.GetUnionFromSortedTypesOwned(set, objectFlags, alias, origin);
     }
 
     private (List<Type> Types, F Includes) AddUnionTypes(IReadOnlyList<Type> source, CancellationToken cancellation)
@@ -219,16 +275,16 @@ internal sealed partial class TypeAlgebra(TypeContext context, TypeOrder order, 
                 var a = left is null ? source[0] : left.Types[i];
                 var b = right is null ? source[1] : right.Types[j];
                 int comparison = order.Compare(a, b);
-                Add(comparison <= 0 ? a : b);
+                AddUnionType(types, ref includes, comparison <= 0 ? a : b);
                 if (comparison <= 0)
                     i++;
                 if (comparison >= 0)
                     j++;
             }
             for (; i < leftCount; i++)
-                Add(left is null ? source[0] : left.Types[i]);
+                AddUnionType(types, ref includes, left is null ? source[0] : left.Types[i]);
             for (; j < rightCount; j++)
-                Add(right is null ? source[1] : right.Types[j]);
+                AddUnionType(types, ref includes, right is null ? source[1] : right.Types[j]);
             return (types, includes);
         }
         Type? previous = null;
@@ -244,10 +300,10 @@ internal sealed partial class TypeAlgebra(TypeContext context, TypeOrder order, 
                     includes |= F.Union;
                 var constituents = union.TypesSpan;
                 for (int k = 0; k < constituents.Length; k++)
-                    Add(constituents[k]);
+                    AddUnionType(types, ref includes, constituents[k]);
             }
             else
-                Add(type);
+                AddUnionType(types, ref includes, type);
             previous = type;
         }
         // Flattened unions frequently arrive as a sequence of ascending runs: the inputs are
@@ -273,29 +329,29 @@ internal sealed partial class TypeAlgebra(TypeContext context, TypeOrder order, 
         }
         return (types, includes);
 
+    }
 
-        void Add(Type type)
+    private void AddUnionType(List<Type> types, ref F includes, Type type)
+    {
+        F flags = type.Flags;
+        if ((flags & F.Never) != 0)
+            return;
+        includes |= flags & F.IncludesMask;
+        if ((flags & F.Instantiable) != 0)
+            includes |= F.IncludesInstantiable;
+        if (IsConstrainedVariable(type))
+            includes |= F.IncludesConstrainedTypeVariable;
+        if (type == context.WildcardType)
+            includes |= F.IncludesWildcard;
+        if (IsError(type))
+            includes |= F.IncludesError;
+        if (!context.StrictNullChecks && (flags & F.Nullable) != 0)
         {
-            F flags = type.Flags;
-            if ((flags & F.Never) != 0)
-                return;
-            includes |= flags & F.IncludesMask;
-            if ((flags & F.Instantiable) != 0)
-                includes |= F.IncludesInstantiable;
-            if (IsConstrainedVariable(type))
-                includes |= F.IncludesConstrainedTypeVariable;
-            if (type == context.WildcardType)
-                includes |= F.IncludesWildcard;
-            if (IsError(type))
-                includes |= F.IncludesError;
-            if (!context.StrictNullChecks && (flags & F.Nullable) != 0)
-            {
-                if ((type.ObjectFlags & O.ContainsWideningType) == 0)
-                    includes |= F.IncludesNonWideningType;
-            }
-            else
-                types.Add(type);
+            if ((type.ObjectFlags & O.ContainsWideningType) == 0)
+                includes |= F.IncludesNonWideningType;
         }
+        else
+            types.Add(type);
     }
 
     // Merges the ascending runs whose start offsets are in runStarts, pairwise and bottom-up.
@@ -362,7 +418,9 @@ internal sealed partial class TypeAlgebra(TypeContext context, TypeOrder order, 
     {
         var result = new List<UnionType>();
         var seen = new HashSet<UnionType>();
-        var pending = new Stack<Type>(types.Reverse());
+        var pending = new Stack<Type>(types.Count);
+        for (int i = types.Count - 1; i >= 0; i--)
+            pending.Push(types[i]);
         while (pending.TryPop(out var type))
         {
             cancellation.ThrowIfCancellationRequested();
@@ -405,18 +463,49 @@ internal sealed partial class TypeAlgebra(TypeContext context, TypeOrder order, 
 
     private async ValueTask RemoveConstrainedVariables(List<Type> types, CancellationToken cancellation)
     {
-        var variables = types.Where(IsConstrainedVariable).Select(t => ConstrainedParts(t).Variable).Distinct().ToArray();
-        foreach (var variable in variables)
+        var variables = new List<Type>();
+        for (int i = 0; i < types.Count; i++)
+            if (IsConstrainedVariable(types[i]))
+            {
+                var variable = ConstrainedParts(types[i]).Variable;
+                if (!variables.Contains(variable))
+                    variables.Add(variable);
+            }
+        for (int vi = 0; vi < variables.Count; vi++)
         {
             cancellation.ThrowIfCancellationRequested();
-            var primitives = new HashSet<Type>(types.Where(IsConstrainedVariable).Select(ConstrainedParts)
-                .Where(p => p.Variable == variable).Select(p => p.Primitive));
+            var variable = variables[vi];
+            var primitives = new HashSet<Type>();
+            for (int i = 0; i < types.Count; i++)
+                if (IsConstrainedVariable(types[i]))
+                {
+                    var parts = ConstrainedParts(types[i]);
+                    if (parts.Variable == variable)
+                        primitives.Add(parts.Primitive);
+                }
             var constraint = await host.GetBaseConstraintAsync(variable, cancellation).ConfigureAwait(false)
                 ?? throw new InvalidOperationException("Constrained intersection has no base constraint");
-            if (Every(constraint, primitives.Contains))
+            bool all = true;
+            if (constraint is UnionType constraintUnion)
             {
-                types.RemoveAll(t => IsConstrainedVariable(t) && ConstrainedParts(t) is var parts
-                    && parts.Variable == variable && primitives.Contains(parts.Primitive));
+                for (int i = 0; i < constraintUnion.Types.Count; i++)
+                    if (!primitives.Contains(constraintUnion.Types[i]))
+                    {
+                        all = false;
+                        break;
+                    }
+            }
+            else
+                all = primitives.Contains(constraint);
+            if (all)
+            {
+                for (int i = types.Count - 1; i >= 0; i--)
+                    if (IsConstrainedVariable(types[i]))
+                    {
+                        var parts = ConstrainedParts(types[i]);
+                        if (parts.Variable == variable && primitives.Contains(parts.Primitive))
+                            types.RemoveAt(i);
+                    }
                 Insert(types, variable);
             }
         }
@@ -446,7 +535,9 @@ internal sealed partial class TypeAlgebra(TypeContext context, TypeOrder order, 
                 continue;
             if (source is TypeParameter && await host.GetBaseConstraintAsync(source, cancellation).ConfigureAwait(false) is UnionType)
             {
-                var others = types.Select(t => t == source ? context.NeverType : t).ToArray();
+                var others = new Type[types.Count];
+                for (int j = 0; j < others.Length; j++)
+                    others[j] = types[j] == source ? context.NeverType : types[j];
                 if (await host.IsSubtypeAsync(
                     source,
                     await UnionAsync(others, cancellation: cancellation).ConfigureAwait(false),
@@ -528,12 +619,20 @@ internal sealed partial class TypeAlgebra(TypeContext context, TypeOrder order, 
 
     private async ValueTask<Type> RegularUnionAsync(UnionType union, CancellationToken cancellation)
     {
-        var result = await MapAsync(
-            union,
-            async t => await RegularTypeAsync(t, cancellation).ConfigureAwait(false),
-            cancellation: cancellation).ConfigureAwait(false)
-            ?? throw new InvalidOperationException("Regular literal mapping removed all constituents");
-        return union.RegularType = result;
+        var source = union.Origin is UnionType origin ? origin.Types : union.Types;
+        var result = new List<Type>(source.Count);
+        bool changed = false;
+        for (int i = 0; i < source.Count; i++)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var constituent = source[i];
+            var mapped = await RegularTypeAsync(constituent, cancellation).ConfigureAwait(false);
+            changed |= mapped != constituent;
+            result.Add(mapped);
+        }
+        var regular = !changed ? (Type)union
+            : await UnionAsync(result, UnionReduction.Literal, cancellation: cancellation).ConfigureAwait(false);
+        return union.RegularType = regular;
     }
 
     internal ValueTask<Type?> MapAsync(Type type, Func<Type, ValueTask<Type?>> map, bool noReductions = false,
@@ -588,6 +687,120 @@ internal sealed partial class TypeAlgebra(TypeContext context, TypeOrder order, 
                 cancellation: cancellation).ConfigureAwait(false);
     }
 
+    internal Type FilterFlag(Type type, F flag)
+    {
+        context.RequireOwned(type);
+        if (type is not UnionType union)
+            return (type.Flags & F.Never) != 0 || (type.Flags & flag) == 0 ? type : context.NeverType;
+        var types = union.Types;
+        int count = 0;
+        for (int i = 0; i < types.Count; i++)
+            if ((types[i].Flags & flag) == 0)
+                count++;
+        if (count == types.Count)
+            return type;
+        var filtered = new Type[count];
+        int index = 0;
+        for (int i = 0; i < types.Count; i++)
+            if ((types[i].Flags & flag) == 0)
+                filtered[index++] = types[i];
+        Type? origin = null;
+        if (union.Origin is UnionType oldOrigin)
+        {
+            var originList = new List<Type>(oldOrigin.Types.Count);
+            for (int i = 0; i < oldOrigin.Types.Count; i++)
+            {
+                var part = oldOrigin.Types[i];
+                if (part is UnionType || (part.Flags & flag) == 0)
+                    originList.Add(part);
+            }
+            var originTypes = originList.ToArray();
+            if (oldOrigin.Types.Count - originTypes.Length == types.Count - filtered.Length)
+            {
+                if (originTypes.Length == 1)
+                    return originTypes[0];
+                origin = context.NewUnionTypeOwned(originTypes);
+            }
+        }
+        return context.GetUnionFromSortedTypes(filtered, union.ObjectFlags & (O.PrimitiveUnion | O.ContainsIntersections), origin: origin);
+    }
+
+    internal Type FilterFlags(Type type, F flags)
+    {
+        context.RequireOwned(type);
+        if (type is not UnionType union)
+            return (type.Flags & F.Never) != 0 || (type.Flags & flags) != 0 ? type : context.NeverType;
+        var types = union.Types;
+        int count = 0;
+        for (int i = 0; i < types.Count; i++)
+            if ((types[i].Flags & flags) != 0)
+                count++;
+        if (count == types.Count)
+            return type;
+        var filtered = new Type[count];
+        int index = 0;
+        for (int i = 0; i < types.Count; i++)
+            if ((types[i].Flags & flags) != 0)
+                filtered[index++] = types[i];
+        Type? origin = null;
+        if (union.Origin is UnionType oldOrigin)
+        {
+            var originList = new List<Type>(oldOrigin.Types.Count);
+            for (int i = 0; i < oldOrigin.Types.Count; i++)
+            {
+                var part = oldOrigin.Types[i];
+                if (part is UnionType || (part.Flags & flags) != 0)
+                    originList.Add(part);
+            }
+            var originTypes = originList.ToArray();
+            if (oldOrigin.Types.Count - originTypes.Length == types.Count - filtered.Length)
+            {
+                if (originTypes.Length == 1)
+                    return originTypes[0];
+                origin = context.NewUnionTypeOwned(originTypes);
+            }
+        }
+        return context.GetUnionFromSortedTypes(filtered, union.ObjectFlags & (O.PrimitiveUnion | O.ContainsIntersections), origin: origin);
+    }
+
+    internal Type FilterRemove(Type type, Type removed)
+    {
+        context.RequireOwned(type);
+        if (type is not UnionType union)
+            return (type.Flags & F.Never) != 0 || !ReferenceEquals(type, removed) ? type : context.NeverType;
+        var types = union.Types;
+        int count = 0;
+        for (int i = 0; i < types.Count; i++)
+            if (!ReferenceEquals(types[i], removed))
+                count++;
+        if (count == types.Count)
+            return type;
+        var filtered = new Type[count];
+        int index = 0;
+        for (int i = 0; i < types.Count; i++)
+            if (!ReferenceEquals(types[i], removed))
+                filtered[index++] = types[i];
+        Type? origin = null;
+        if (union.Origin is UnionType oldOrigin)
+        {
+            var originList = new List<Type>(oldOrigin.Types.Count);
+            for (int i = 0; i < oldOrigin.Types.Count; i++)
+            {
+                var part = oldOrigin.Types[i];
+                if (part is UnionType || !ReferenceEquals(part, removed))
+                    originList.Add(part);
+            }
+            var originTypes = originList.ToArray();
+            if (oldOrigin.Types.Count - originTypes.Length == types.Count - filtered.Length)
+            {
+                if (originTypes.Length == 1)
+                    return originTypes[0];
+                origin = context.NewUnionTypeOwned(originTypes);
+            }
+        }
+        return context.GetUnionFromSortedTypes(filtered, union.ObjectFlags & (O.PrimitiveUnion | O.ContainsIntersections), origin: origin);
+    }
+
     internal Type Filter(Type type, Func<Type, bool> predicate)
     {
         context.RequireOwned(type);
@@ -610,12 +823,19 @@ internal sealed partial class TypeAlgebra(TypeContext context, TypeOrder order, 
         Type? origin = null;
         if (union.Origin is UnionType oldOrigin)
         {
-            var originTypes = oldOrigin.Types.Where(t => t is UnionType || predicate(t)).ToArray();
+            var originList = new List<Type>(oldOrigin.Types.Count);
+            for (int i = 0; i < oldOrigin.Types.Count; i++)
+            {
+                var part = oldOrigin.Types[i];
+                if (part is UnionType || predicate(part))
+                    originList.Add(part);
+            }
+            var originTypes = originList.ToArray();
             if (oldOrigin.Types.Count - originTypes.Length == types.Count - filtered.Length)
             {
                 if (originTypes.Length == 1)
                     return originTypes[0];
-                origin = context.NewUnionType(originTypes);
+                origin = context.NewUnionTypeOwned(originTypes);
             }
         }
         return context.GetUnionFromSortedTypes(filtered, union.ObjectFlags & (O.PrimitiveUnion | O.ContainsIntersections), origin: origin);
@@ -653,7 +873,99 @@ internal sealed partial class TypeAlgebra(TypeContext context, TypeOrder order, 
             {
                 if (originTypes.Count == 1)
                     return originTypes[0];
-                origin = context.NewUnionType(originTypes.ToArray());
+                origin = context.NewUnionTypeOwned(originTypes);
+            }
+        }
+        return context.GetUnionFromSortedTypes(
+            filtered.ToArray(),
+            union.ObjectFlags & (O.PrimitiveUnion | O.ContainsIntersections),
+            origin: origin);
+    }
+
+    internal ValueTask<Type?> MapAsync<TState>(Type type, TState state,
+        Func<TState, Type, CancellationToken, ValueTask<Type?>> map, bool noReductions = false, CancellationToken cancellation = default)
+    {
+        if (Diagnostics.CompilationCapture.StackGuard() != ConfigureAwaitOptions.None)
+            return MapYieldedAsync(type, state, map, noReductions, cancellation);
+        return MapCoreAsync(type, state, map, noReductions, cancellation);
+    }
+
+    private async ValueTask<Type?> MapYieldedAsync<TState>(Type type, TState state,
+        Func<TState, Type, CancellationToken, ValueTask<Type?>> map, bool noReductions, CancellationToken cancellation)
+    {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return await MapCoreAsync(type, state, map, noReductions, cancellation).ConfigureAwait(false);
+    }
+
+    private async ValueTask<Type?> MapCoreAsync<TState>(Type type, TState state,
+        Func<TState, Type, CancellationToken, ValueTask<Type?>> map, bool noReductions, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        context.RequireOwned(type);
+        if ((type.Flags & F.Never) != 0)
+            return type;
+        if (type is not UnionType union)
+        {
+            var single = await map(state, type, cancellation).ConfigureAwait(false);
+            if (single is not null)
+                context.RequireOwned(single);
+            return single;
+        }
+        var source = union.Origin is UnionType origin ? origin.Types : union.Types;
+        var result = new List<Type>(source.Count);
+        bool changed = false;
+        for (int i = 0; i < source.Count; i++)
+        {
+            var constituent = source[i];
+            cancellation.ThrowIfCancellationRequested();
+            var mapped = constituent is UnionType
+                ? await MapAsync(constituent, state, map, noReductions, cancellation).ConfigureAwait(false)
+                : await map(state, constituent, cancellation).ConfigureAwait(false);
+            changed |= mapped != constituent;
+            if (mapped is not null)
+            {
+                context.RequireOwned(mapped);
+                result.Add(mapped);
+            }
+        }
+        return !changed ? type : result.Count == 0 ? null
+            : await UnionAsync(result, noReductions ? UnionReduction.None : UnionReduction.Literal, cancellation: cancellation).ConfigureAwait(false);
+    }
+
+    internal async ValueTask<Type> FilterAsync<TState>(Type type, TState state,
+        Func<TState, Type, CancellationToken, ValueTask<bool>> predicate, CancellationToken cancellation = default)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        context.RequireOwned(type);
+        if (type is not UnionType union)
+            return (type.Flags & F.Never) != 0 || await predicate(state, type, cancellation).ConfigureAwait(false) ? type : context.NeverType;
+        var unionTypes = union.TypesSpan;
+        var filtered = new List<Type>(unionTypes.Length);
+        for (int i = 0; i < unionTypes.Length; i++)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var part = unionTypes[i];
+            if (await predicate(state, part, cancellation).ConfigureAwait(false))
+                filtered.Add(part);
+        }
+        if (filtered.Count == unionTypes.Length)
+            return type;
+        Type? origin = null;
+        if (union.Origin is UnionType oldOrigin)
+        {
+            var originTypes = new List<Type>(oldOrigin.TypesSpan.Length);
+            var oldTypes = oldOrigin.TypesSpan;
+            for (int i = 0; i < oldTypes.Length; i++)
+            {
+                var part = oldTypes[i];
+                if (part is UnionType || await predicate(state, part, cancellation).ConfigureAwait(false))
+                    originTypes.Add(part);
+            }
+            if (oldOrigin.Types.Count - originTypes.Count == union.Types.Count - filtered.Count)
+            {
+                if (originTypes.Count == 1)
+                    return originTypes[0];
+                origin = context.NewUnionTypeOwned(originTypes);
             }
         }
         return context.GetUnionFromSortedTypes(

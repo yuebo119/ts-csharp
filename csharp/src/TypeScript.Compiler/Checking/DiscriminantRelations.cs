@@ -160,7 +160,7 @@ internal sealed class DiscriminantRelations(TypeContext context, TypeAlgebra alg
                 remaining /= candidates[j].Count;
             }
             bool found = false;
-            foreach (var type in target.Types)
+            foreach (var type in target.TypesSpan)
             {
                 bool match = true;
                 for (int i = 0; i < sourceProperties.Count; i++)

@@ -10,6 +10,22 @@ internal sealed partial class TypeAlgebra
     private Stack<Type>? intersectionPending;
     private HashSet<Type>? intersectionSeen;
 
+    internal ValueTask<Type> IntersectionAsync(Type first, Type second, IntersectionFlags flags = 0,
+        TypeAlias? alias = null, CancellationToken cancellation = default)
+    {
+        var list = pairInputPool.Count != 0 ? pairInputPool.Pop() : new List<Type>(3);
+        list.Add(first);
+        list.Add(second);
+        var pending = IntersectionAsync(list, flags, alias, cancellation);
+        if (pending.IsCompletedSuccessfully)
+        {
+            var result = pending.Result;
+            ReturnPairInput(list);
+            return ValueTask.FromResult(result);
+        }
+        return AwaitPairInputAsync(pending, list);
+    }
+
     internal ValueTask<Type> IntersectionAsync(IReadOnlyList<Type> types, IntersectionFlags flags = 0,
         TypeAlias? alias = null, CancellationToken cancellation = default)
     {
@@ -41,7 +57,15 @@ internal sealed partial class TypeAlgebra
             return context.NeverType;
         if ((includes & (F.TemplateLiteral | F.StringMapping)) != 0 && (includes & F.StringLiteral) != 0)
         {
-            var literals = set.Where(t => (t.Flags & F.StringLiteral) != 0).ToArray();
+            int literalCount = 0;
+            for (int i = 0; i < set.Count; i++)
+                if ((set[i].Flags & F.StringLiteral) != 0)
+                    literalCount++;
+            var literals = new Type[literalCount];
+            int literalIndex = 0;
+            for (int i = 0; i < set.Count; i++)
+                if ((set[i].Flags & F.StringLiteral) != 0)
+                    literals[literalIndex++] = set[i];
             for (int i = set.Count - 1; i >= 0; i--)
             {
                 var pattern = set[i];
@@ -107,7 +131,7 @@ internal sealed partial class TypeAlgebra
                     // comparing every preceding member of a large union.
                     bool someSubtype = constraint is UnionType knownUnion && knownUnion.TypesSpan.BinarySearch(primitive, order) >= 0;
                     if (!someSubtype && constraint is UnionType union)
-                        foreach (var constituent in union.Types)
+                        foreach (var constituent in union.TypesSpan)
                             if (await host.IsSubtypeAsync(constituent, primitive, true, cancellation).ConfigureAwait(false))
                             {
                                 someSubtype = true;
@@ -122,8 +146,8 @@ internal sealed partial class TypeAlgebra
         // NoSupertypeReduction has already affected the constituent set. Only
         // NoConstraintReduction distinguishes cache entries, and suppresses the alias key.
         var cacheFlags = flags & IntersectionFlags.NoConstraintReduction;
-        var key = (TypeCacheKey.Union(CollectionsMarshal.AsSpan(set), null, cacheFlags == 0 ? alias : null), cacheFlags);
-        if (intersections.TryGetValue(key, out var existing))
+        var key = TypeCacheKey.Union(CollectionsMarshal.AsSpan(set), null, cacheFlags == 0 ? alias : null);
+        if (intersections.TryGetValue(key, cacheFlags, out var existing))
             return existing;
         Type result;
         if ((includes & F.Union) == 0)
@@ -132,23 +156,34 @@ internal sealed partial class TypeAlgebra
             for (int i = 0; i < types.Count; i++)
                 if ((types[i].Flags & F.Nullable) == 0)
                     propagated |= types[i].ObjectFlags;
-            result = context.NewIntersectionType(CollectionsMarshal.AsSpan(set), objectFlags | propagated & O.PropagatingFlags);
+            result = context.NewIntersectionTypeOwned(set, objectFlags | propagated & O.PropagatingFlags);
             result.Alias = alias;
         }
         else if (IntersectPrimitiveUnions(set))
             result = await IntersectionAsync(set, flags, alias, cancellation).ConfigureAwait(false);
-        else if (set.All(t => t is UnionType union && (union.Types[0].Flags & F.Undefined) != 0))
+        else if (AllUndefinedUnions(set))
         {
-            var undefined = set.Any(ContainsMissing) ? context.MissingType : context.UndefinedType;
-            var filtered = set.Select(t => Filter(t, t => (t.Flags & F.Undefined) == 0)).ToArray();
+            bool missing = false;
+            for (int i = 0; i < set.Count; i++)
+                if (ContainsMissing(set[i]))
+                {
+                    missing = true;
+                    break;
+                }
+            var undefined = missing ? context.MissingType : context.UndefinedType;
+            var filtered = new Type[set.Count];
+            for (int i = 0; i < set.Count; i++)
+                filtered[i] = FilterFlag(set[i], F.Undefined);
             var intersection = await IntersectionAsync(filtered, flags, cancellation: cancellation).ConfigureAwait(false);
-            result = await UnionAsync([intersection, undefined], alias: alias, cancellation: cancellation).ConfigureAwait(false);
+            result = await UnionAsync(intersection, undefined, alias: alias, cancellation: cancellation).ConfigureAwait(false);
         }
-        else if (set.All(t => t is UnionType union && ((union.Types[0].Flags & F.Null) != 0 || (union.Types[1].Flags & F.Null) != 0)))
+        else if (AllNullUnions(set))
         {
-            var filtered = set.Select(t => Filter(t, t => (t.Flags & F.Null) == 0)).ToArray();
+            var filtered = new Type[set.Count];
+            for (int i = 0; i < set.Count; i++)
+                filtered[i] = FilterFlag(set[i], F.Null);
             var intersection = await IntersectionAsync(filtered, flags, cancellation: cancellation).ConfigureAwait(false);
-            result = await UnionAsync([intersection, context.NullType], alias: alias, cancellation: cancellation).ConfigureAwait(false);
+            result = await UnionAsync(intersection, context.NullType, alias: alias, cancellation: cancellation).ConfigureAwait(false);
         }
         else if (set.Count >= 3 && types.Count > 2)
         {
@@ -158,22 +193,45 @@ internal sealed partial class TypeAlgebra
                 set.GetRange(middle, set.Count - middle),
                 flags,
                 cancellation: cancellation).ConfigureAwait(false);
-            result = await IntersectionAsync([left, right], flags, alias, cancellation).ConfigureAwait(false);
+            result = await IntersectionAsync(left, right, flags, alias, cancellation).ConfigureAwait(false);
         }
         else
         {
             if (!CheckCrossProduct(set))
                 return context.ErrorType;
             var constituents = await CrossProductIntersections(set, flags, cancellation).ConfigureAwait(false);
-            Type? origin = constituents.Any(t => t is IntersectionType) && ConstituentCount(constituents) > ConstituentCount(set)
-                ? context.NewIntersectionType(CollectionsMarshal.AsSpan(set)) : null;
+            bool hasIntersection = false;
+            for (int i = 0; i < constituents.Count; i++)
+                if (constituents[i] is IntersectionType)
+                {
+                    hasIntersection = true;
+                    break;
+                }
+            Type? origin = hasIntersection && ConstituentCount(constituents) > ConstituentCount(set)
+                ? context.NewIntersectionTypeOwned(set) : null;
             result = await UnionAsync(constituents, alias: alias, origin: origin, cancellation: cancellation).ConfigureAwait(false);
         }
-        intersections[key] = result;
+        intersections.Set(key, cacheFlags, result);
         return result;
     }
 
     private static bool Disjoint(F includes, F domain) => (includes & domain) != 0 && (includes & (F.DisjointDomains & ~domain)) != 0;
+
+    private static bool AllUndefinedUnions(List<Type> set)
+    {
+        for (int i = 0; i < set.Count; i++)
+            if (set[i] is not UnionType union || (union.Types[0].Flags & F.Undefined) == 0)
+                return false;
+        return true;
+    }
+
+    private static bool AllNullUnions(List<Type> set)
+    {
+        for (int i = 0; i < set.Count; i++)
+            if (set[i] is not UnionType union || ((union.Types[0].Flags & F.Null) == 0 && (union.Types[1].Flags & F.Null) == 0))
+                return false;
+        return true;
+    }
 
     private bool ContainsMissing(Type type) =>
         type == context.MissingType || type is UnionType union && union.Types[0] == context.MissingType;
@@ -189,7 +247,7 @@ internal sealed partial class TypeAlgebra
 
     private async ValueTask<bool> PrimitiveOrEmptyUnion(UnionType union, CancellationToken cancellation)
     {
-        foreach (var constituent in union.Types)
+        foreach (var constituent in union.TypesSpan)
             if ((constituent.Flags & (F.Primitive | F.NonPrimitive)) == 0
                 && !await EmptyAnonymous(constituent, cancellation).ConfigureAwait(false))
                 return false;
@@ -325,7 +383,7 @@ internal sealed partial class TypeAlgebra
             if (!equal)
                 throw new InvalidOperationException($"Primitive union membership mask differs from legacy result: unions={unions.Count}, legacy=[{string.Join(",", legacy.Select(t => $"{t.Id}:{t.Flags}"))}], mask=[{string.Join(",", result.Select(t => $"{t.Id}:{t.Flags}"))}]");
         }
-        types[index] = context.GetUnionFromSortedTypes(CollectionsMarshal.AsSpan(result), O.PrimitiveUnion);
+        types[index] = context.GetUnionFromSortedTypesOwned(result, O.PrimitiveUnion);
         return true;
     }
 
@@ -334,7 +392,7 @@ internal sealed partial class TypeAlgebra
         var seen = new HashSet<Type>();
         var result = new List<Type>();
         foreach (var union in unions)
-            foreach (var type in union.Types)
+            foreach (var type in union.TypesSpan)
                 if (seen.Add(type) && EachUnionContains(unions, type))
                 {
                     if (type == context.UndefinedType && result.Count != 0 && result[0] == context.MissingType)
@@ -370,7 +428,7 @@ internal sealed partial class TypeAlgebra
     private static bool HasEnumLiteral(List<UnionType> unions)
     {
         foreach (var union in unions)
-            foreach (var type in union.Types)
+            foreach (var type in union.TypesSpan)
                 if ((type.Flags & F.EnumLiteral) != 0)
                     return true;
         return false;
@@ -383,7 +441,7 @@ internal sealed partial class TypeAlgebra
             return false;
         var masks = new Dictionary<Type, ulong>();
         for (int i = 0; i < unions.Count; i++)
-            foreach (var type in unions[i].Types)
+            foreach (var type in unions[i].TypesSpan)
             {
                 if ((type.Flags & (F.AnyOrUnknown | F.Undefined)) != 0
                     && type != context.UndefinedType && type != context.MissingType)
@@ -396,7 +454,7 @@ internal sealed partial class TypeAlgebra
         {
             int start = result.Count;
             ulong earlier = (1UL << i) - 1;
-            foreach (var type in unions[i].Types)
+            foreach (var type in unions[i].TypesSpan)
             {
                 ulong mask = masks[type];
                 if ((mask & earlier) != 0)
@@ -481,7 +539,9 @@ internal sealed partial class TypeAlgebra
     private static long ConstituentCount(IReadOnlyList<Type> types)
     {
         long count = 0;
-        var pending = new Stack<Type>(types);
+        var pending = new Stack<Type>(types.Count);
+        for (int i = 0; i < types.Count; i++)
+            pending.Push(types[i]);
         while (pending.TryPop(out var type))
         {
             if (type is not UnionOrIntersectionType composite || type.Alias is not null)
@@ -489,7 +549,7 @@ internal sealed partial class TypeAlgebra
             else if (type is UnionType { Origin: { } origin })
                 pending.Push(origin);
             else
-                foreach (var part in composite.Types)
+                foreach (var part in composite.TypesSpan)
                     pending.Push(part);
         }
         return count;
@@ -504,10 +564,15 @@ internal sealed partial class TypeAlgebra
 
     // Evaluate the mutually recursive pattern predicates without an input-shaped
     // native call chain. False is a definitive result, not a relation-cache state.
+    [ThreadStatic] private static ReusableStack<(Type Type, bool Placeholder, bool Finish)>? patternStack;
+    [ThreadStatic] private static Dictionary<(Type, bool), bool>? patternValues;
+
     private static bool Pattern(Type root, bool placeholder)
     {
-        var values = new Dictionary<(Type, bool), bool>();
-        var pending = new Stack<(Type Type, bool Placeholder, bool Finish)>();
+        var scratch = patternStack ??= new();
+        using var pendingLease = scratch.Rent(out var pending);
+        var values = patternValues ??= new();
+        values.Clear();
         pending.Push((root, placeholder, false));
         while (pending.TryPop(out var frame))
         {
@@ -520,14 +585,14 @@ internal sealed partial class TypeAlgebra
                 if (!frame.Finish)
                 {
                     pending.Push((type, true, true));
-                    foreach (var part in intersection.Types)
+                    foreach (var part in intersection.TypesSpan)
                         if ((part.Flags & (F.Literal | F.Nullable)) == 0)
                             pending.Push((part, true, false));
                 }
                 else
                 {
                     bool seen = false, valid = true;
-                    foreach (var part in intersection.Types)
+                    foreach (var part in intersection.TypesSpan)
                     {
                         if ((part.Flags & (F.Literal | F.Nullable)) != 0 || values[(part, true)])
                             seen = true;
@@ -547,7 +612,7 @@ internal sealed partial class TypeAlgebra
                 if (!frame.Finish)
                 {
                     pending.Push((type, frame.Placeholder, true));
-                    foreach (var part in template.Types)
+                    foreach (var part in template.TypesSpan)
                         pending.Push((part, true, false));
                 }
                 else

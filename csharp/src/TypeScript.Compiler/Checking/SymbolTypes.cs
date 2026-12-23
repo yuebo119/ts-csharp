@@ -201,7 +201,7 @@ internal sealed class SymbolTypes(TypeContext context, CheckerLinks links, Check
     }
 
     internal Type NonMissing(Type type, bool optional)
-        => context.ExactOptionalPropertyTypes && optional ? algebra.Filter(type, t => t != context.MissingType) : type;
+        => context.ExactOptionalPropertyTypes && optional ? algebra.FilterRemove(type, context.MissingType) : type;
 
     private async ValueTask<Type> DeferredAsync(Symbol symbol, bool write, CancellationToken cancellation)
     {
@@ -311,10 +311,10 @@ internal sealed class SymbolTypes(TypeContext context, CheckerLinks links, Check
                 : (baseConstructor as IntersectionType)?.Types.FirstOrDefault(t => (t.Flags & TypeFlags.TypeVariable) != 0);
             return baseVariable is null
                 ? type
-                : await algebra.IntersectionAsync([type, baseVariable], cancellation: cancellation).ConfigureAwait(false);
+                : await algebra.IntersectionAsync(type, baseVariable, cancellation: cancellation).ConfigureAwait(false);
         }
         return context.StrictNullChecks && (symbol.Flags & S.Optional) != 0
-            ? await algebra.UnionAsync([type, context.UndefinedOrMissingType], cancellation: cancellation).ConfigureAwait(false) : type;
+            ? await algebra.UnionAsync(type, context.UndefinedOrMissingType, cancellation: cancellation).ConfigureAwait(false) : type;
     }
 
     private async ValueTask<Type> AliasAsync(Symbol symbol, CancellationToken cancellation)

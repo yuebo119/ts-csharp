@@ -22,6 +22,8 @@ internal readonly record struct RecursionIdentity
 
 internal sealed class TypeRecursion(Func<MappedType, CancellationToken, ValueTask<Type?>> getMappedModifiers)
 {
+    private readonly ReusableStack<Type> matchesStack = new();
+    private readonly ReusableStack<Type> deeplyNestedStack = new();
     internal async ValueTask<Type> TargetAsync(Type type, CancellationToken cancellation = default)
     {
         while (true)
@@ -73,20 +75,21 @@ internal sealed class TypeRecursion(Func<MappedType, CancellationToken, ValueTas
     {
         // The work list is only needed once an intersection constituent appears; the single-type
         // input that dominates this call used to allocate a Stack and its backing array for nothing.
+        using var pendingLease = matchesStack.Rent(out var pending);
+        bool queued = false;
         Type current = type;
-        Stack<Type>? pending = null;
         while (true)
         {
             var target = await TargetAsync(current, cancellation).ConfigureAwait(false);
             if (target is IntersectionType intersection)
             {
-                pending ??= new Stack<Type>();
+                queued = true;
                 for (int i = 0; i < intersection.Types.Count; i++)
                     pending.Push(intersection.Types[i]);
             }
             else if (FromTarget(target) == identity)
                 return true;
-            if (pending is null || !pending.TryPop(out current!))
+            if (!queued || !pending.TryPop(out current!))
                 return false;
         }
     }
@@ -108,14 +111,15 @@ internal sealed class TypeRecursion(Func<MappedType, CancellationToken, ValueTas
     {
         // Same lazy work list: most inputs are not intersections, so the stack is only created when
         // one is actually seen.
+        using var pendingLease = deeplyNestedStack.Rent(out var pending);
+        bool queued = false;
         Type current = type;
-        Stack<Type>? pending = null;
         while (true)
         {
             var target = await TargetAsync(current, cancellation).ConfigureAwait(false);
             if (target is IntersectionType intersection)
             {
-                pending ??= new Stack<Type>();
+                queued = true;
                 for (int i = 0; i < intersection.Types.Count; i++)
                     pending.Push(intersection.Types[i]);
             }
@@ -124,15 +128,18 @@ internal sealed class TypeRecursion(Func<MappedType, CancellationToken, ValueTas
                 var identity = FromTarget(target);
                 int count = 0;
                 uint lastId = 0;
-                foreach (var entry in stack)
+                for (int i = 0; i < stack.Count; i++)
+                {
+                    var entry = stack[i];
                     if (await MatchesAsync(entry, identity, cancellation).ConfigureAwait(false))
                     {
                         if (entry.Id >= lastId && ++count >= maximumDepth)
                             return true;
                         lastId = entry.Id;
                     }
+                }
             }
-            if (pending is null || !pending.TryPop(out current!))
+            if (!queued || !pending.TryPop(out current!))
                 return false;
         }
     }

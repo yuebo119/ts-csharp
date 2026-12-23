@@ -78,6 +78,15 @@ public sealed partial class IncrementalProgram
     private async ValueTask InitializeAsync(IncrementalSnapshot? previous, CancellationToken cancellation)
     {
         if (!CanUseState) { snapshot.BuildInfoPending = true; return; }
+        // One-shot noEmit builds without build info never consult the incremental file state:
+        // skip reference collection and snapshot bookkeeping entirely.
+        if (previous is null && BuildInfoFileName.Length == 0 && Options.NoEmit == true
+            && Options.Declaration != true && Options.Composite != true
+            && CompilationCapture.Current?.Tracing != true)
+        {
+            snapshot.BuildInfoPending = false;
+            return;
+        }
         if (previous is not null)
         {
             snapshot.BuildInfoPending = previous.BuildInfoPending;

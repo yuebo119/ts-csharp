@@ -117,7 +117,7 @@ internal sealed class TypeNodes(TypeContext context, CheckerLinks links, Checker
             case K.JSDocNullableType:
                 var nullable = await FromNodeAsync(((ITypedNode)node).Type!, cancellation).ConfigureAwait(false);
                 return context.StrictNullChecks
-                    ? await algebra.UnionAsync([nullable, context.NullType], cancellation: cancellation).ConfigureAwait(false)
+                    ? await algebra.UnionAsync(nullable, context.NullType, cancellation: cancellation).ConfigureAwait(false)
                     : nullable;
             case K.JSDocVariadicType:
                 return await tuples.ArrayAsync(
@@ -443,7 +443,7 @@ internal sealed class TypeNodes(TypeContext context, CheckerLinks links, Checker
             return ValueTask.FromResult(type);
         var missing = property ? context.UndefinedOrMissingType : context.UndefinedType;
         return type == missing || type is UnionType union && union.Types[0] == missing ? ValueTask.FromResult(type)
-            : algebra.UnionAsync([type, missing], cancellation: cancellation);
+            : algebra.UnionAsync(type, missing, cancellation: cancellation);
     }
 
     internal Type UniqueSymbol(SyntaxNode? node)

@@ -99,6 +99,12 @@ internal abstract class TypeMapper
             type.Context.RequireOwned(mapped);
             return mapped;
         }
+        if (this is InferenceMapper inferenceMapper)
+        {
+            var mapped = await inferenceMapper.MapValueAsync(type, cancellation).ConfigureAwait(false);
+            type.Context.RequireOwned(mapped);
+            return mapped;
+        }
         if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
             await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
         if (this is not (Merged or Composite))
@@ -136,6 +142,9 @@ internal abstract class TypeMapper
                     case AsyncFunctionMapper function:
                         result = await function.Callback(result, cancellation).ConfigureAwait(false);
                         break;
+                    case InferenceMapper inferenceStep:
+                        result = await inferenceStep.MapValueAsync(result, cancellation).ConfigureAwait(false);
+                        break;
                     default:
                         result = mapper.MapLeaf(result);
                         break;
@@ -161,6 +170,14 @@ internal abstract class TypeMapper
     {
         Validate(sources, targets);
         return sources.Length == 1 ? new Simple(sources[0], targets[0]) : new Direct(sources.ToArray(), targets.ToArray());
+    }
+
+    // Type arrays handed to a mapper are treated as immutable once created; all callers build
+    // fresh arrays or pass type-parameter lists that never change. Avoid copying them twice.
+    internal static TypeMapper CreateOwned(Type[] sources, Type[] targets)
+    {
+        Validate(sources, targets);
+        return sources.Length == 1 ? new Simple(sources[0], targets[0]) : new Direct(sources, targets);
     }
 
     // IReadOnlyList inputs are immutable type-parameter lists or freshly built argument arrays.
@@ -199,6 +216,9 @@ internal abstract class TypeMapper
     internal static TypeMapper Function(Func<Type, Type> map) => new FunctionMapper(map);
 
     internal static TypeMapper FunctionAsync(Func<Type, CancellationToken, ValueTask<Type>> map) => new AsyncFunctionMapper(map);
+
+    internal static TypeMapper Inference(TypeInference inference, InferenceContext context, bool fixing)
+        => new InferenceMapper(inference, context, fixing);
 
     internal static TypeMapper Merge(TypeMapper? first, TypeMapper second) => first is null ? second : new Merged(first, second);
 
@@ -297,6 +317,15 @@ internal abstract class TypeMapper
 
         private protected override Type MapLeaf(Type type) =>
             throw new InvalidOperationException("Asynchronous mapper requires a continuation");
+    }
+
+    private sealed class InferenceMapper(TypeInference inference, InferenceContext context, bool fixing) : TypeMapper
+    {
+        internal override TypeMapperKind Kind => TypeMapperKind.Inference;
+        internal ValueTask<Type> MapValueAsync(Type type, CancellationToken cancellation)
+            => inference.MapForMapperAsync(context, type, fixing, cancellation);
+        private protected override Type MapLeaf(Type type) =>
+            throw new InvalidOperationException("Inference mapper requires a continuation");
     }
 
     private sealed class Merged(TypeMapper first, TypeMapper second) : TypeMapper

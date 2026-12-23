@@ -152,7 +152,7 @@ internal sealed class InstantiationExpressions(TypeContext context, TypeAlgebra 
                 else if (part is IntersectionType intersection)
                 {
                     var types = new List<Type>();
-                    foreach (var constituent in intersection.Types)
+                    foreach (var constituent in intersection.TypesSpan)
                         types.Add(await PartAsync(constituent).ConfigureAwait(false));
                     return await algebra.IntersectionAsync(types, cancellation: cancellation).ConfigureAwait(false);
                 }

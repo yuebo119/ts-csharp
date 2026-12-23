@@ -28,7 +28,7 @@ internal sealed class SignatureComparison(TypeContext context, SignatureParamete
             return Ternary.False;
         if (target.TypeParameters.Count != 0)
         {
-            var mapper = TypeMapper.Create(source.TypeParameters.ToArray(), target.TypeParameters.ToArray());
+            var mapper = TypeMapper.Create(source.TypeParameters, target.TypeParameters);
             for (int i = 0; i < target.TypeParameters.Count; i++)
             {
                 var s = source.TypeParameters[i];
@@ -161,7 +161,7 @@ internal sealed class SignatureComparison(TypeContext context, SignatureParamete
             context.RequireOwned(parameter);
         if (source.Count != target.Count)
             return false;
-        var mapper = TypeMapper.Create(target.ToArray(), source.ToArray());
+        var mapper = TypeMapper.Create(target, source);
         for (int i = 0; i < source.Count; i++)
         {
             if (source[i] == target[i])

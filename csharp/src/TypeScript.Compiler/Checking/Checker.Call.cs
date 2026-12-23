@@ -242,7 +242,7 @@ internal sealed partial class Checker : ICallArgumentHost, ICallSignatureHost, I
         if (type is UnionType union)
         {
             bool callable = false;
-            foreach (var part in union.Types)
+            foreach (var part in union.TypesSpan)
             {
                 if ((await SignaturesAsync(part, construct, cancellation)).Count != 0)
                     callable = true;
@@ -275,7 +275,7 @@ internal sealed partial class Checker : ICallArgumentHost, ICallSignatureHost, I
             detail = await Detail(construct ? DiagnosticCode.Type0HasNoConstructSignatures : DiagnosticCode.Type0HasNoCallSignatures, type);
         DiagnosticCode code = construct ? DiagnosticCode.ThisExpressionIsNotConstructable : DiagnosticCode.ThisExpressionIsNotCallable;
         if (node.Parent is CallExpressionNode { Arguments.Count: 0 }
-            && links.SymbolNodes.TryGet(node)?.ResolvedSymbol is { } resolved && (resolved.Flags & SymbolFlags.GetAccessor) != 0)
+            && links.SymbolNodes.ResolvedSymbol(node) is { } resolved && (resolved.Flags & SymbolFlags.GetAccessor) != 0)
             code = DiagnosticCode.ThisExpressionIsNotCallableBecauseItIsAGetAccessorDidYouMeanToUseItWithout;
         var related = new List<Diagnostic>();
         if (missingAwait)

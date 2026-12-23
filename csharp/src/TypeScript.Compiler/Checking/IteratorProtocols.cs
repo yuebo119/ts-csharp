@@ -51,7 +51,7 @@ internal sealed class IteratorProtocols(TypeContext context, TypeAlgebra algebra
     TypeProperties properties, SymbolTypes values, SignatureParameters parameters, Signatures signatures,
     TypeRelations relations, AwaitedTypes awaited, IIteratorProtocolHost host)
 {
-    private readonly Dictionary<(Type Type, IterationUse Use), IterationTypes> cache = [];
+    private readonly IterationCache cache = new();
     internal int CacheCount => cache.Count;
     private IterationTypes Any => new(context.AnyType, context.AnyType, context.AnyType);
 
@@ -79,9 +79,9 @@ internal sealed class IteratorProtocols(TypeContext context, TypeAlgebra algebra
         type = await views.ReducedAsync(type, cancellation).ConfigureAwait(false);
         if ((type.Flags & TypeFlags.Any) != 0)
             return Any;
-        var key = (type, use & IterationUse.CacheFlags);
+        var key = use & IterationUse.CacheFlags;
         bool noCache = false;
-        if (cache.TryGetValue(key, out var cached))
+        if (cache.TryGetValue(type, key, out var cached))
         {
             if (errorNode is null || cached.HasTypes)
                 return cached;
@@ -90,7 +90,7 @@ internal sealed class IteratorProtocols(TypeContext context, TypeAlgebra algebra
         var result = await IterableWorkerAsync(type, use, errorNode, cancellation).ConfigureAwait(false);
         cancellation.ThrowIfCancellationRequested();
         if (!noCache)
-            cache[key] = result;
+            cache.Set(type, key, result);
         return result;
     }
 
@@ -105,7 +105,7 @@ internal sealed class IteratorProtocols(TypeContext context, TypeAlgebra algebra
         if (type is UnionType union)
         {
             var all = new List<IterationTypes>();
-            foreach (var part in union.Types)
+            foreach (var part in union.TypesSpan)
             {
                 var result = await IterableWorkerAsync(part, use, null, cancellation).ConfigureAwait(false);
                 if (!result.HasTypes)

@@ -63,9 +63,18 @@ internal sealed class IdentifierTypes(TypeContext context, CheckerLinks links, C
             await host.CheckDeprecatedAsync(node, target, cancellation).ConfigureAwait(false);
         var declaration = exported.ValueDeclaration;
         var immediateDeclaration = declaration;
-        if (declaration is BindingElementNode && host.ContextualBindingPattern(declaration.Parent!)
-            && DeclarationOrder.Ancestor(node, p => p == declaration.Parent) is not null)
-            return context.NonInferrableAnyType;
+        if (declaration is BindingElementNode && host.ContextualBindingPattern(declaration.Parent!))
+        {
+            bool insidePattern = false;
+            for (SyntaxNode? ancestor = node; ancestor is not null; ancestor = ancestor.Parent)
+                if (ancestor == declaration.Parent)
+                {
+                    insidePattern = true;
+                    break;
+                }
+            if (insidePattern)
+                return context.NonInferrableAnyType;
+        }
         var type = await host.NarrowedSymbolAsync(exported, node, cancellation).ConfigureAwait(false);
         int assignmentKind = ReferenceSyntax.AssignmentKind(node);
         if (assignmentKind != 0)
@@ -136,7 +145,7 @@ internal sealed class IdentifierTypes(TypeContext context, CheckerLinks links, C
         else if (automatic)
             initial = context.UndefinedType;
         else
-            initial = await algebra.UnionAsync([type, context.UndefinedType], cancellation: cancellation).ConfigureAwait(false);
+            initial = await algebra.UnionAsync(type, context.UndefinedType, cancellation: cancellation).ConfigureAwait(false);
         var flowType = await flows.GetAsync(node, type, initial, flowContainer, cancellation: cancellation).ConfigureAwait(false);
         if (automaticNonNull)
             flowType = await facts.NonNullableAsync(flowType, cancellation).ConfigureAwait(false);

@@ -176,7 +176,7 @@ internal sealed class AccessExpressions(TypeContext context, CheckerLinks links,
             await ReadonlyIndexAsync(index, apparent, node, cancellation).ConfigureAwait(false);
             type = index.ValueType;
             if (host.NoUncheckedIndexedAccess && assignment != 1)
-                type = await algebra.UnionAsync([type, context.MissingType], cancellation: cancellation).ConfigureAwait(false);
+                type = await algebra.UnionAsync(type, context.MissingType, cancellation: cancellation).ConfigureAwait(false);
             if (host.NoPropertyAccessFromIndexSignature && node is PropertyAccessExpressionNode)
                 await host.AccessErrorAsync(
                     right,

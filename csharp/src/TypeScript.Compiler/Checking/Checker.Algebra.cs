@@ -42,9 +42,7 @@ internal sealed partial class Checker : ITypeAlgebraHost
             ? Templates.MatchesAsync(
                 literal,
                 template,
-                async (source, target, token) => await AssignableAsync(source, target, token).ConfigureAwait(false)
-                    ? Ternary.True
-                    : Ternary.False,
+                Relations.AssignableTernary,
                 cancellation)
             : Templates.MemberAsync(literal, pattern, cancellation);
 
@@ -69,21 +67,21 @@ internal sealed partial class Checker : ITypeAlgebraHost
         context.RequireOwned(target);
         if (source is UnionType sourceUnion)
         {
-            foreach (var part in sourceUnion.Types)
+            foreach (var part in sourceUnion.TypesSpan)
                 if (!await DerivedAsync(part, target, cancellation).ConfigureAwait(false))
                     return false;
             return true;
         }
         if (target is UnionType targetUnion)
         {
-            foreach (var part in targetUnion.Types)
+            foreach (var part in targetUnion.TypesSpan)
                 if (await DerivedAsync(source, part, cancellation).ConfigureAwait(false))
                     return true;
             return false;
         }
         if (source is IntersectionType intersection)
         {
-            foreach (var part in intersection.Types)
+            foreach (var part in intersection.TypesSpan)
                 if (await DerivedAsync(part, target, cancellation).ConfigureAwait(false))
                     return true;
             return false;
